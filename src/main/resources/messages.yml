@@ -1,0 +1,24 @@
+# ======================================================================== #
+# SHCasino, textes
+#
+# Messages de chat rangés par type : le préfixe prend la couleur du type (succes, info, alerte, erreur).
+# Codes couleur avec &, variables entre accolades ({saisie}, {base}…).
+# Une clé absente reprend le texte livré avec le plugin ; une chaîne vide rend le message muet.
+# ======================================================================== #
+
+prefixe: "&7&l« &{couleur}&lSH &8&l» &7"
+couleurs:
+  succes: a
+  info: e
+  alerte: '6'
+  erreur: c
+
+erreur:
+  prix-vide: "&7Indiquez un &cmontant&7."
+  prix-invalide: "&c{saisie} &7n'est pas un montant valable. Exemples acceptés &e250&7, &e1 000&7, &e12 500&7."
+  prix-negatif: "&7Un montant ne peut pas être &cnégatif&7."
+  prix-decimales: "&7Deux chiffres au plus après la virgule."
+
+# Journal de la console
+console:
+  pret: "SHCasino prêt (base : {base})"

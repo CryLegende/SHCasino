@@ -1,0 +1,51 @@
+name: SHCasino
+version: '${project.version}'
+main: org.Cry_Legende.sHCasino.SHCasino
+api-version: '1.21'
+author: Cry_Legende
+description: "Machines à sous et roulettes en décorations, jouées par les visiteurs des îles."
+# Vault : argent des joueurs et des caisses ; SuperiorSkyblock2 : privilège et propriétaire d'île ;
+# BlockDisplayCreator : décorations des machines et des roulettes ; SHLogs : journal des parties.
+softdepend: [SuperiorSkyblock2, BlockDisplayCreator, Vault, SHLogs]
+# Chargées par Paper dans le classloader du plugin.
+libraries:
+  - com.zaxxer:HikariCP:5.1.0
+  - org.mariadb.jdbc:mariadb-java-client:3.4.1
+
+commands:
+  shcasino:
+    description: Administration de SHCasino.
+    usage: /<command> <reload|info|cashbox|close|pause|resume>
+
+permissions:
+  shcasino.play:
+    description: Jouer aux machines à sous et aux roulettes des îles.
+    default: true
+  shcasino.admin:
+    description: Toutes les sous-commandes de /shcasino.
+    default: op
+    children:
+      shcasino.admin.reload: true
+      shcasino.admin.info: true
+      shcasino.admin.cashbox: true
+      shcasino.admin.close: true
+      shcasino.admin.pause: true
+      shcasino.admin.resume: true
+  shcasino.admin.reload:
+    description: /shcasino reload, recharge les fichiers de configuration.
+    default: op
+  shcasino.admin.info:
+    description: /shcasino info, fiche de la machine ou de la roulette visée.
+    default: op
+  shcasino.admin.cashbox:
+    description: /shcasino cashbox <joueur> [add|remove <montant>], caisse d'un joueur.
+    default: op
+  shcasino.admin.close:
+    description: /shcasino close, ferme la machine ou la roulette visée.
+    default: op
+  shcasino.admin.pause:
+    description: /shcasino pause, coupe toutes les parties du serveur.
+    default: op
+  shcasino.admin.resume:
+    description: /shcasino resume, rouvre les parties.
+    default: op

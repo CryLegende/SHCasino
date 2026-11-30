@@ -1,0 +1,80 @@
+package org.Cry_Legende.sHCasino;
+
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.prix.PrixInvalide;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class MessagesTest {
+
+    private static Messages depuis(File dossier, String contenuServeur) throws Exception {
+        File fichier = new File(dossier, "messages.yml");
+        Files.writeString(fichier.toPath(), contenuServeur, StandardCharsets.UTF_8);
+        try (InputStream copie = MessagesTest.class.getResourceAsStream("/messages.yml")) {
+            return Messages.charger(fichier, copie);
+        }
+    }
+
+    /** Un fichier livré illisible rendrait tous les messages vides sans autre signe. */
+    @Test
+    void lesFichiersLivresSontLisibles() throws Exception {
+        for (String fichier : List.of("/messages.yml", "/config.yml", "/plugin.yml")) {
+            String texte = new String(MessagesTest.class.getResourceAsStream(fichier).readAllBytes(), StandardCharsets.UTF_8);
+            new YamlConfiguration().loadFromString(texte);
+        }
+    }
+
+    /** Chaque refus que Prix.lire peut lever a son texte dans le fichier livré, sinon le joueur ne lit rien. */
+    @Test
+    void chaqueRefusDePrixATonTexteLivre(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Set<String> cles = new TreeSet<>();
+        for (String saisie : List.of("", "-5", "abc", "1,005", "0,001")) {
+            try {
+                Prix.lire(saisie);
+            } catch (PrixInvalide e) {
+                cles.add(e.cleMessage());
+            }
+        }
+        assertEquals(Set.of("erreur.prix-vide", "erreur.prix-negatif", "erreur.prix-invalide", "erreur.prix-decimales"), cles);
+        for (String cle : cles) {
+            assertFalse(messages.brut(cle, Map.of("saisie", "abc")).isEmpty(), cle);
+        }
+    }
+
+    @Test
+    void uneCleAbsenteReprendLeTexteLivreEtUneChaineVideReste(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "erreur:\n  prix-vide: \"\"\n");
+        assertEquals("", messages.brut("erreur.prix-vide", Map.of()));
+        assertFalse(messages.brut("erreur.prix-negatif", Map.of()).isEmpty());
+    }
+
+    @Test
+    void lePrefixeVientDuFichierLivre(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        String texte = PlainTextComponentSerializer.plainText().serialize(messages.chat("erreur.prix-negatif", Map.of()));
+        assertTrue(texte.startsWith("« SH » "), texte);
+        assertEquals("", PlainTextComponentSerializer.plainText().serialize(messages.chat("erreur.inconnue", Map.of())));
+    }
+
+    @Test
+    void remplaceLesVariablesConnuesEtLaisseLesAutres() {
+        assertEquals("Mise 1 500", Messages.remplacer("Mise {mise}", Map.of("mise", "1 500")));
+        assertEquals("Texte {inconnu} reste", Messages.remplacer("Texte {inconnu} reste", Map.of("mise", "1")));
+    }
+}

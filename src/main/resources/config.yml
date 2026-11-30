@@ -1,0 +1,121 @@
+# ======================================================================== #
+# SHCasino
+#
+# Machines à sous et roulettes en décorations. Le propriétaire d'une île pose une machine ou une roulette, l'ouvre aux
+# visiteurs et l'alimente par sa caisse ; un visiteur clique sur la décoration, choisit sa mise et joue. Chaque île a
+# une caisse : les mises y entrent, les gains en sortent, et elle couvre toujours le plus gros gain possible avant
+# d'accepter une mise. Une taxe est prélevée sur la part du propriétaire. Tout se joue sur la décoration : il n'y a
+# aucune commande pour les joueurs.
+#
+# Administration (/shcasino, utilisable depuis la console) :
+#   reload                          Recharge config.yml, messages.yml et les fichiers de jeu.
+#                                   Un fichier illisible ne change rien et le message donne le fichier et l'erreur.
+#                                   La section base-de-donnees demande un redémarrage.
+#   info                            Fiche de la machine ou de la roulette visée.
+#   cashbox <joueur> [add|remove <montant>]
+#                                   Caisse de l'île d'un joueur : la lire, y ajouter ou en retirer de la Monnaie.
+#   close                           Ferme la machine ou la roulette visée.
+#   pause | resume                  Coupe ou rouvre toutes les parties du serveur ; celles en cours se terminent.
+#
+# Permissions :
+#   shcasino.play                   Jouer aux machines et aux roulettes (tout le monde).
+#   shcasino.admin                  Toutes les sous-commandes d'administration, une par permission
+#                                   shcasino.admin.<sous-commande>.
+# ======================================================================== #
+
+# Nom de ce serveur dans la base (plusieurs serveurs peuvent partager les mêmes tables).
+serveur: opale
+
+base-de-donnees:
+  # Adresse et port de MariaDB
+  hote: localhost
+  port: 3306
+  # Base de données, compte et mot de passe
+  nom: minecraft
+  utilisateur: minecraft
+  mot-de-passe: CHANGE_ME
+  # Préfixe des tables du plugin (minuscules, chiffres et _).
+  prefixe: casino_
+
+jouer:
+  # Permission qu'il faut pour jouer (vide = aucune)
+  permission: ""
+  # Le premier clic sur une machine ne joue pas : il demande de recliquer pour confirmer
+  confirmation-premier-clic: true
+  # Temps laissé pour recliquer et confirmer, en secondes
+  confirmation-secondes: 5
+
+machines:
+  # Nombre de machines et de roulettes ouvertes en même temps sur une île
+  max-ouvertes-par-ile: 12
+  # Mises proposées, de la plus petite à la plus grande, en Monnaie
+  mises:
+    - "1 000"
+    - "5 000"
+    - "25 000"
+    - "125 000"
+    - "500 000"
+  # Mise d'une machine neuve (une des mises ci-dessus)
+  mise-par-defaut: "5 000"
+  # Profil de machine à sous d'une machine neuve (jeux/machine-a-sous.yml)
+  profil-machine-a-sous: classique
+  # Profil de roulette d'une roulette neuve (jeux/roulette.yml)
+  profil-roulette: europeenne
+
+taxe:
+  # Part de chaque mise prélevée sur la part du propriétaire, en pourcent ; l'argent prélevé disparaît
+  pourcent: 2
+
+retour:
+  # Retour au joueur le plus bas qu'un profil puisse avoir, en pourcent des mises
+  minimum: 85
+  # Retour au joueur le plus haut qu'un profil puisse avoir, en pourcent des mises ; un profil au-dessus est refusé
+  maximum: 97.5
+
+gros-gain:
+  # Un gain d'au moins ce multiple de la mise est un gros gain (son, particules et message dans l'île)
+  multiplicateur: 20
+
+roulette:
+  # Durée de la prise des mises avant « Rien ne va plus », en secondes
+  decompte-secondes: 20
+  # Jetons qu'un joueur peut poser sur une manche
+  jetons-max-par-joueur: 10
+  # Temps d'affichage du numéro sorti avant la manche suivante, en secondes
+  resultat-secondes: 3
+
+rendu:
+  # Distance en blocs à laquelle un joueur voit tourner une machine ou une roulette
+  distance: 24
+  # Distance en blocs à laquelle l'étiquette d'une machine s'affiche
+  distance-etiquette: 16
+
+gains-dus:
+  # Attente après la connexion d'un joueur avant de lui verser ses gains dus, en ticks
+  delai-connexion-ticks: 100
+
+# Sons, écrits « NOM;volume;hauteur ». NOM est un nom de son de Minecraft (ENTITY_VILLAGER_NO ou entity.villager.no),
+# la hauteur va de 0.5 à 2.
+sons:
+  # Lancement d'une partie
+  lancement: "BLOCK_LEVER_CLICK;0.8;0.9"
+  # Arrêt d'un rouleau
+  arret-rouleau: "BLOCK_NOTE_BLOCK_HAT;0.7;1.4"
+  # Partie gagnée
+  gain: "ENTITY_PLAYER_LEVELUP;0.7;1.2"
+  # Gros gain
+  gros-gain: "UI_TOAST_CHALLENGE_COMPLETE;0.8;1.0"
+  # Partie perdue
+  perte: "BLOCK_NOTE_BLOCK_BASS;0.5;0.8"
+  # Partie refusée, bouton impossible
+  refus: "ENTITY_VILLAGER_NO;0.6;1.0"
+  # Pose d'un jeton sur la roulette
+  jeton: "BLOCK_CHAIN_PLACE;0.7;1.3"
+  # Fin de la prise des mises à la roulette
+  rien-ne-va-plus: "BLOCK_BELL_USE;0.7;1.2"
+  # Choix confirmé dans un menu (seul le joueur l'entend)
+  validation: "entity.experience_orb.pickup;0.35;1.2"
+  # Clic sur un bouton qui change un réglage
+  clic: "ui.button.click;0.25;1.0"
+  # Passage d'un menu à un autre
+  navigation: "item.book.page_turn;0.8;1.0"

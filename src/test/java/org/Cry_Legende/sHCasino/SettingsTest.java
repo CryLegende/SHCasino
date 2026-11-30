@@ -1,0 +1,176 @@
+package org.Cry_Legende.sHCasino;
+
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SettingsTest {
+
+    private static YamlConfiguration jar() throws Exception {
+        YamlConfiguration c = new YamlConfiguration();
+        c.load(new InputStreamReader(SettingsTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+        return c;
+    }
+
+    private static void egaux(String attendu, BigDecimal lu) {
+        assertEquals(0, new BigDecimal(attendu).compareTo(lu), attendu + " attendu, " + lu + " lu");
+    }
+
+    private static String refus(YamlConfiguration c) {
+        return assertThrows(IllegalArgumentException.class, () -> Settings.lire(c)).getMessage();
+    }
+
+    @Test
+    void valeursLivrees() throws Exception {
+        Settings s = Settings.lire(jar());
+        assertEquals("opale", s.serveur());
+        assertEquals(new Settings.BaseConfig("localhost", 3306, "minecraft", "minecraft", "CHANGE_ME", "casino_"), s.base());
+        assertEquals("", s.permissionJouer());
+        assertTrue(s.confirmationPremierClic());
+        assertEquals(5, s.confirmationSecondes());
+        assertEquals(12, s.maxOuvertesParIle());
+        assertEquals(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), s.mises());
+        assertEquals(500_000L, s.miseParDefaut());
+        assertEquals("classique", s.profilSousParDefaut());
+        assertEquals("europeenne", s.profilRouletteParDefaut());
+        egaux("2", s.taxePourcent());
+        egaux("85", s.retourMinimum());
+        egaux("97.5", s.retourMaximum());
+        assertEquals(20, s.grosGainMultiplicateur());
+        assertEquals(20, s.decompteRouletteSecondes());
+        assertEquals(10, s.jetonsMaxParJoueur());
+        assertEquals(3, s.resultatRouletteSecondes());
+        assertEquals(24, s.distanceRendu());
+        assertEquals(16, s.distanceEtiquette());
+        assertEquals(100, s.delaiGainsDusTicks());
+    }
+
+    @Test
+    void sonsLivres() throws Exception {
+        var sons = Settings.lire(jar()).sons();
+        assertEquals(Set.of("lancement", "arret-rouleau", "gain", "gros-gain", "perte", "refus", "jeton",
+                "rien-ne-va-plus", "validation", "clic", "navigation"), sons.keySet());
+        assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), sons.get("gain"));
+        assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 0.6f, 1.0f), sons.get("refus"));
+        assertEquals(new Settings.Son("entity.experience_orb.pickup", 0.35f, 1.2f), sons.get("validation"));
+        assertEquals(new Settings.Son("ui.button.click", 0.25f, 1.0f), sons.get("clic"));
+        assertEquals(new Settings.Son("item.book.page_turn", 0.8f, 1.0f), sons.get("navigation"));
+    }
+
+    @Test
+    void miseParDefautHorsListeRefusee() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("machines.mise-par-defaut", "7 000");
+        assertTrue(refus(c).contains("machines.mise-par-defaut"));
+    }
+
+    @Test
+    void misesRangeesParOrdreCroissant() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("machines.mises", List.of("25 000", "1 000", "5 000"));
+        assertEquals(List.of(100_000L, 500_000L, 2_500_000L), Settings.lire(c).mises());
+    }
+
+    @Test
+    void misesEnDoubleIllisiblesOuVidesRefusees() throws Exception {
+        for (List<String> mises : List.of(List.of("1 000", "5 000", "1000"), List.of("1 000", "beaucoup"), List.<String>of(),
+                List.of("0", "5 000"))) {
+            YamlConfiguration c = jar();
+            c.set("machines.mises", mises);
+            assertTrue(refus(c).contains("machines.mises"), mises.toString());
+        }
+    }
+
+    @Test
+    void retourMinimumAuDessusDuMaximumRefuse() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("retour.minimum", 99);
+        assertTrue(refus(c).contains("retour.minimum"));
+    }
+
+    @Test
+    void retourHorsZeroCentRefuse() throws Exception {
+        YamlConfiguration trop = jar();
+        trop.set("retour.maximum", 101);
+        assertTrue(refus(trop).contains("retour.maximum"));
+        YamlConfiguration negatif = jar();
+        negatif.set("retour.minimum", -1);
+        assertTrue(refus(negatif).contains("retour.minimum"));
+    }
+
+    @Test
+    void taxeDecimaleLueSansArrondiEtTaxeHorsBornesRefusee() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("taxe.pourcent", 2.5);
+        egaux("2.5", Settings.lire(c).taxePourcent());
+        for (Object invalide : List.of("beaucoup", 100, -1)) {
+            c.set("taxe.pourcent", invalide);
+            assertTrue(refus(c).contains("taxe.pourcent"), invalide.toString());
+        }
+    }
+
+    @Test
+    void sonIllisibleRefuse() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("sons.gain", "ENTITY_PLAYER_LEVELUP;fort");
+        assertTrue(refus(c).contains("sons.gain"));
+    }
+
+    @Test
+    void sonAuxValeursHorsBornesRefuse() throws Exception {
+        for (String son : List.of("ENTITY_PLAYER_LEVELUP;-1;1.0", "ENTITY_PLAYER_LEVELUP;1;0.1", "ENTITY_PLAYER_LEVELUP;1;2.5",
+                ";1;1", "ENTITY_PLAYER_LEVELUP;1;1;1", "ENTITY PLAYER;1;1")) {
+            YamlConfiguration c = jar();
+            c.set("sons.perte", son);
+            assertTrue(refus(c).contains("sons.perte"), son);
+        }
+    }
+
+    @Test
+    void valeursIncoherentesNommentLaCle() throws Exception {
+        for (String cle : List.of("base-de-donnees.port", "jouer.confirmation-secondes", "machines.max-ouvertes-par-ile",
+                "gros-gain.multiplicateur", "roulette.decompte-secondes", "roulette.jetons-max-par-joueur",
+                "roulette.resultat-secondes", "rendu.distance", "rendu.distance-etiquette")) {
+            YamlConfiguration c = jar();
+            c.set(cle, 0);
+            assertTrue(refus(c).contains(cle), cle);
+        }
+        YamlConfiguration delai = jar();
+        delai.set("gains-dus.delai-connexion-ticks", -1);
+        assertTrue(refus(delai).contains("gains-dus.delai-connexion-ticks"));
+        YamlConfiguration prefixe = jar();
+        prefixe.set("base-de-donnees.prefixe", "Casino-");
+        assertTrue(refus(prefixe).contains("base-de-donnees.prefixe"));
+        YamlConfiguration profil = jar();
+        profil.set("machines.profil-roulette", " ");
+        assertTrue(refus(profil).contains("machines.profil-roulette"));
+    }
+
+    @Test
+    void uneCleAbsenteReprendLaValeurDuJar() throws Exception {
+        YamlConfiguration serveur = new YamlConfiguration();
+        serveur.set("taxe.pourcent", 5);
+        serveur.set("sons.refus", "ENTITY_VILLAGER_NO;1;1");
+        serveur.setDefaults(jar());
+        Settings s = Settings.lire(serveur);
+        egaux("5", s.taxePourcent());
+        assertEquals(12, s.maxOuvertesParIle());
+        assertEquals(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), s.mises());
+        assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 1.0f, 1.0f), s.sons().get("refus"));
+        assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), s.sons().get("gain"));
+    }
+
+    @Test
+    void uneCleSansValeurNiDefautRefusee() {
+        assertTrue(refus(new YamlConfiguration()).contains("serveur"));
+    }
+}
