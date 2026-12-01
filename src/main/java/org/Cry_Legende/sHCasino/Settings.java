@@ -38,6 +38,8 @@ import java.util.Set;
  * @param distanceRendu   distance en blocs à laquelle un joueur voit tourner une machine et entend ses rouleaux
  * @param distanceSymboles distance en blocs à laquelle les symboles d'une machine au repos s'affichent (la portée de leurs
  *                         affichages, qui ne coûte aucun paquet)
+ * @param distanceEtiquette distance en blocs à laquelle l'étiquette d'une machine s'affiche
+ * @param echelleEtiquette taille du texte des étiquettes, 1 = la taille d'un nom de joueur
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
  * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
@@ -50,7 +52,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
-                       int distanceRendu, int distanceSymboles, int distanceEtiquette, int delaiGainsDusTicks,
+                       int distanceRendu, int distanceSymboles, int distanceEtiquette, double echelleEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
                        Roulette roulette, PileOuFace pileOuFace, boolean reconciliation, int delaiReconciliationTicks) {
@@ -203,6 +205,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "rendu.distance", 1),
                 entier(c, "rendu.distance-symboles", 1),
                 entier(c, "rendu.distance-etiquette", 1),
+                plusQueZero(c, "etiquette.echelle", 4),
                 entier(c, "gains-dus.delai-connexion-ticks", 0),
                 entier(c, "base.refus-apres-secondes", 1),
                 entier(c, "base.verification-verrou-secondes", 1),

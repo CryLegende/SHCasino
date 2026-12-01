@@ -28,13 +28,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * L'étiquette au-dessus d'une machine à sous ouverte : son nom, sa mise et le plus gros multiple qu'elle paie, la part des
- * mises qu'elle rend, son record, et si elle peut jouer (« Caisse vide » quand la caisse de l'île ne couvre pas son plus
- * gros gain, au même seuil que la partie). Ce qu'elle montre se lit d'abord en valeurs brutes ({@link Etat}), comparées avant
+ * L'étiquette au-dessus d'une machine à sous ouverte : son nom quand le propriétaire en a donné un, sa mise, le plus gros
+ * multiple qu'elle paie, et si elle peut jouer (« Caisse vide » quand la caisse de l'île ne couvre pas son plus gros gain, au
+ * même seuil que la partie). Ce qu'elle montre se lit d'abord en valeurs brutes ({@link Etat}), comparées avant
  * tout paquet : une étiquette qui ne change pas n'envoie rien.
  *
  * <p>Au-dessus d'une table de roulette ouverte ({@link EtatTable}) : son nom, la valeur d'un jeton et la meilleure part des
@@ -46,12 +45,14 @@ public final class Etiquette {
     private Etiquette() {
     }
 
-    /** What the label shows, raw values only (compared before any packet). */
-    public record Etat(boolean ouverte, String nom, long mise, int multiplicateurMaxCentiemes, double retour, long recordGain,
-                       UUID recordJoueur, boolean couverte) { }
+    /**
+     * What the label shows, raw values only (compared before any packet). {@code nom} : le nom que le propriétaire a donné à
+     * la machine, null quand il n'en a pas donné (la ligne du nom ne se montre alors pas).
+     */
+    public record Etat(boolean ouverte, String nom, long mise, int multiplicateurMaxCentiemes, boolean couverte) { }
 
     /**
-     * Server thread: nom = MenuProprietaire.nom(plugin, machine); profile = JeuMachineASous.profil(plugin.profilsSous(),
+     * Server thread: nom = MenuProprietaire.nomDonne(machine); profile = JeuMachineASous.profil(plugin.profilsSous(),
      * machine.profil(), plugin.settings().profilSousParDefaut()); couverte = the island's caisse exists and its disponible()
      * >= ProfilSous.gain(mise, multiplicateurMaxCentiemes) (the same test as ServiceParties.jouer).
      */
@@ -60,15 +61,16 @@ public final class Etiquette {
                 plugin.settings().profilSousParDefaut());
         Caisses caisses = plugin.caisses();
         Caisse caisse = caisses == null ? null : caisses.existante(machine.ile()).orElse(null);
-        return etat(machine, MenuProprietaire.nom(plugin, machine), profil, caisse);
+        return etat(machine, MenuProprietaire.nomDonne(machine), profil, caisse);
     }
 
-    /** L'état d'une machine sous ce nom, avec ce profil (null : aucun, elle ne joue pas) et la caisse de son île (null : aucune). */
+    /**
+     * L'état d'une machine sous ce nom (null : aucun donné), avec ce profil (null : aucun, elle ne joue pas) et la caisse de
+     * son île (null : aucune).
+     */
     static Etat etat(Machine machine, String nom, ProfilSous profil, Caisse caisse) {
         int max = profil == null ? 0 : profil.multiplicateurMaxCentiemes();
-        Machine.RecordGain record = machine.record();
-        return new Etat(machine.ouverte(), nom, machine.mise(), max, profil == null ? 0 : profil.retour(), record.gain(),
-                record.joueur(), profil != null && couverte(caisse, machine.mise(), max));
+        return new Etat(machine.ouverte(), nom, machine.mise(), max, profil != null && couverte(caisse, machine.mise(), max));
     }
 
     /** Ce que la caisse doit avoir de disponible pour qu'une partie se joue à cette mise : son plus gros gain possible. */
@@ -84,21 +86,18 @@ public final class Etiquette {
         return caisse != null && caisse.disponible() >= couverture(mise, multiplicateurMaxCentiemes);
     }
 
-    /** Pure: the lines joined by newlines; nomRecord null when the record holder's name is unknown. */
-    public static Component texte(Messages messages, Etat etat, String nomRecord) {
-        List<Component> lignes = new ArrayList<>(5);
-        ajouter(lignes, messages, "etiquette.nom", Map.of("nom", etat.nom()));
-        ajouter(lignes, messages, "etiquette.mise", Map.of("mise", Prix.ecrireInsecable(etat.mise()),
-                "max", JeuMachineASous.multiplicateur(etat.multiplicateurMaxCentiemes())));
-        ajouter(lignes, messages, "etiquette.retour", Map.of("retour", pourcent(etat.retour())));
-        if (etat.recordGain() > 0) {
-            String gain = Prix.ecrireInsecable(etat.recordGain());
-            if (nomRecord != null) {
-                ajouter(lignes, messages, "etiquette.record", Map.of("gain", gain, "joueur", nomRecord));
-            } else {
-                ajouter(lignes, messages, "etiquette.record-sans-nom", Map.of("gain", gain));
-            }
+    /**
+     * Pure: the lines joined by newlines, courtes pour tenir sur la largeur d'une rangée de machines côte à côte : le nom
+     * donné par le propriétaire (rien quand il n'en a pas donné), la mise, le plus gros multiple, puis « Clic droit » ou
+     * « Caisse vide ». La part rendue et le record sont sur la fiche des gains.
+     */
+    public static Component texte(Messages messages, Etat etat) {
+        List<Component> lignes = new ArrayList<>(4);
+        if (etat.nom() != null && !etat.nom().isBlank()) {
+            ajouter(lignes, messages, "etiquette.nom", Map.of("nom", etat.nom()));
         }
+        ajouter(lignes, messages, "etiquette.mise", Map.of("mise", Prix.ecrireInsecable(etat.mise())));
+        ajouter(lignes, messages, "etiquette.jusqua", Map.of("max", JeuMachineASous.multiplicateur(etat.multiplicateurMaxCentiemes())));
         ajouter(lignes, messages, etat.couverte() ? "etiquette.jouer" : "etiquette.caisse-vide", Map.of());
         return Component.join(JoinConfiguration.newlines(), lignes);
     }

@@ -316,7 +316,7 @@ public final class Affichage implements Listener {
             }
             Object paquet = null;
             if (etat.ouverte()) {
-                vue.etiquette.text(Etiquette.texte(this.plugin.messages(), etat, nomRecord(etat)));
+                vue.etiquette.text(Etiquette.texte(this.plugin.messages(), etat));
                 boolean montree = vue.etiquetteMontree;
                 paquet = montree ? this.paquets.donnees(vue.etiquette, vue.ids[ROULEAUX])
                         : this.paquets.groupe(apparitionEtiquette(vue));
@@ -429,12 +429,12 @@ public final class Affichage implements Listener {
     /**
      * L'état à montrer : celui qui vient d'être lu, sauf sa couverture tant qu'une partie tourne sur l'île (la caisse, réglée
      * au clic, dirait son résultat avant le dernier rouleau). Elle reste alors celle d'avant, ou couverte sans état d'avant
-     * (vue construite pendant la partie) ; le reste se lit (le record de la machine dont la partie vient de finir).
+     * (vue construite pendant la partie) ; le reste se lit.
      */
     static Etiquette.Etat etatMontre(Etiquette.Etat lu, Etiquette.Etat avant, boolean ileAuRepos) {
         boolean couverte = ileAuRepos ? lu.couverte() : avant == null || avant.couverte();
         return couverte == lu.couverte() ? lu : new Etiquette.Etat(lu.ouverte(), lu.nom(), lu.mise(),
-                lu.multiplicateurMaxCentiemes(), lu.retour(), lu.recordGain(), lu.recordJoueur(), couverte);
+                lu.multiplicateurMaxCentiemes(), couverte);
     }
 
     /**
@@ -450,14 +450,6 @@ public final class Affichage implements Listener {
         }
         PoseRouleau milieu = vue.poses[1];
         return Optional.of(new Location(monde, milieu.x(), milieu.y(), milieu.z()));
-    }
-
-    /** Le nom de qui détient le record ; null sans record ou quand le serveur ne le connaît pas. */
-    private String nomRecord(Etiquette.Etat etat) {
-        if (etat.recordGain() <= 0 || etat.recordJoueur() == null) {
-            return null;
-        }
-        return this.plugin.getServer().getOfflinePlayer(etat.recordJoueur()).getName();
     }
 
     /**
@@ -688,7 +680,7 @@ public final class Affichage implements Listener {
                 try {
                     Etiquette.Etat etat = etatMontre(Etiquette.etat(this.plugin, machine), null, ileAuRepos(machine.ile()));
                     if (etat.ouverte()) {
-                        etiquette.text(Etiquette.texte(this.plugin.messages(), etat, nomRecord(etat)));
+                        etiquette.text(Etiquette.texte(this.plugin.messages(), etat));
                     }
                     vue.etat = etat;
                     vue.etiquetteMontree = etat.ouverte();
@@ -746,6 +738,8 @@ public final class Affichage implements Listener {
         etiquette.setSeeThrough(false);
         etiquette.setBrightness(new Display.Brightness(15, 15));
         etiquette.setViewRange(settings.distanceEtiquette() / 64f);
+        float e = (float) settings.echelleEtiquette();
+        etiquette.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(e, e, e), new Quaternionf()));
         return etiquette;
     }
 

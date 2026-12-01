@@ -108,25 +108,22 @@ class MessagesTest {
         assertTrue(inconnu.contains("etoile") && inconnu.contains("minecraft:etoile_filante"), inconnu);
     }
 
-    /** Les sept lignes de l'étiquette d'une machine ouverte sont livrées, sans « label : texte », variables remplacées. */
+    /** Les lignes de l'étiquette d'une machine ouverte sont livrées, sans « label : texte », variables remplacées. */
     @Test
     void lesLignesDeLEtiquetteSontLivrees(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
-        Map<String, String> valeurs = Map.of("nom", "La Chance", "mise", "5 000", "max", "5", "retour", "93,3 %",
-                "gain", "250 000", "joueur", "LAPRAI");
-        for (String cle : List.of("etiquette.nom", "etiquette.mise", "etiquette.retour", "etiquette.record",
-                "etiquette.record-sans-nom", "etiquette.jouer", "etiquette.caisse-vide")) {
+        Map<String, String> valeurs = Map.of("nom", "La Chance", "mise", "5 000", "max", "5");
+        for (String cle : List.of("etiquette.nom", "etiquette.mise", "etiquette.jusqua", "etiquette.jouer", "etiquette.caisse-vide")) {
             String texte = messages.brut(cle, valeurs);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains("{"), cle + " : " + texte);
             assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
         }
         assertTrue(messages.brut("etiquette.nom", valeurs).contains("La Chance"));
-        assertTrue(messages.brut("etiquette.mise", valeurs).contains("5 000") && messages.brut("etiquette.mise", valeurs).contains("5"));
-        assertTrue(messages.brut("etiquette.retour", valeurs).contains("93,3 %"));
-        String record = messages.brut("etiquette.record", valeurs);
-        assertTrue(record.contains("250 000") && record.contains("LAPRAI"), record);
-        assertTrue(messages.brut("etiquette.record-sans-nom", valeurs).contains("250 000"));
+        assertTrue(messages.brut("etiquette.mise", valeurs).contains("5 000"));
+        assertTrue(messages.brut("etiquette.jusqua", valeurs).contains("×5"));
+        assertTrue(messages.brut("etiquette.jouer", valeurs).startsWith("&a"), "« Clic droit » en vert");
+        assertTrue(messages.brut("etiquette.caisse-vide", valeurs).startsWith("&c"), "« Caisse vide » en rouge");
     }
 
     /**

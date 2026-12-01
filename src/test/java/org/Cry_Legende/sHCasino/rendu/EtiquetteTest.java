@@ -50,12 +50,12 @@ class EtiquetteTest {
         }
     }
 
-    private static List<String> lignes(Messages messages, Etiquette.Etat etat, String nomRecord) {
-        return List.of(PlainTextComponentSerializer.plainText().serialize(Etiquette.texte(messages, etat, nomRecord)).split("\n", -1));
+    private static List<String> lignes(Messages messages, Etiquette.Etat etat) {
+        return List.of(PlainTextComponentSerializer.plainText().serialize(Etiquette.texte(messages, etat)).split("\n", -1));
     }
 
-    private static Etiquette.Etat etat(long recordGain, UUID recordJoueur, boolean couverte) {
-        return new Etiquette.Etat(true, "Machine à sous Classique", 500_000, 500, 0.933236, recordGain, recordJoueur, couverte);
+    private static Etiquette.Etat etat(String nom, boolean couverte) {
+        return new Etiquette.Etat(true, nom, 500_000, 500, couverte);
     }
 
     /** Le profil classique livré : charbon 2 et diamant 1, trois pareils ×1,5 et ×5, deux premiers ×1 et ×2. */
@@ -65,36 +65,40 @@ class EtiquetteTest {
                 new int[]{100, 200}, BigDecimal.valueOf(85), new BigDecimal("97.5"));
     }
 
-    @Test void uneMachineOuverteSePresente(@TempDir File dossier) throws Exception {
-        assertEquals(List.of("Machine à sous Classique", "Mise 5" + INSECABLE + "000 · jusqu'à ×5",
-                        "Rend 93,3" + INSECABLE + "% des mises", "Clic droit pour jouer"),
-                lignes(messages(dossier), etat(0, null, true), null));
+    /** Sans nom donné par le propriétaire : la mise, le plus gros multiple, puis « Clic droit », rien d'autre. */
+    @Test void uneMachineSansNomDonneSePresenteEnTroisLignes(@TempDir File dossier) throws Exception {
+        assertEquals(List.of("Mise 5" + INSECABLE + "000", "jusqu'à ×5", "Clic droit"),
+                lignes(messages(dossier), etat(null, true)));
+        assertEquals(List.of("Mise 5" + INSECABLE + "000", "jusqu'à ×5", "Clic droit"),
+                lignes(messages(dossier), etat("  ", true)), "un nom vide n'est pas un nom");
+    }
+
+    @Test void unNomDonneSeMetAuDessus(@TempDir File dossier) throws Exception {
+        assertEquals(List.of("La Chance", "Mise 5" + INSECABLE + "000", "jusqu'à ×5", "Clic droit"),
+                lignes(messages(dossier), etat("La Chance", true)));
     }
 
     @Test void uneCaisseQuiNeCouvrePasDitCaisseVide(@TempDir File dossier) throws Exception {
-        List<String> lignes = lignes(messages(dossier), etat(0, null, false), null);
+        List<String> lignes = lignes(messages(dossier), etat(null, false));
         assertEquals("Caisse vide", lignes.get(lignes.size() - 1));
-        assertFalse(lignes.contains("Clic droit pour jouer"));
+        assertFalse(lignes.contains("Clic droit"));
     }
 
-    @Test void leRecordDitSonGagnant(@TempDir File dossier) throws Exception {
-        List<String> lignes = lignes(messages(dossier), etat(25_000_000, LAPRAI, true), "LAPRAI");
-        assertEquals(5, lignes.size(), lignes.toString());
-        assertEquals("Record 250" + INSECABLE + "000 par LAPRAI", lignes.get(3), "juste avant la dernière ligne");
-        assertEquals("Clic droit pour jouer", lignes.get(4));
+    /** La part rendue et le record sont sur la fiche des gains : l'étiquette d'une machine ne les dit plus. */
+    @Test void lEtiquetteNeDitNiLaPartRendueNiLeRecord(@TempDir File dossier) throws Exception {
+        for (Etiquette.Etat etat : List.of(etat(null, true), etat("La Chance", false))) {
+            for (String ligne : lignes(messages(dossier), etat)) {
+                assertFalse(ligne.startsWith("Rend") || ligne.startsWith("Record"), ligne);
+                assertFalse(ligne.contains("%"), ligne);
+            }
+        }
     }
 
-    /** Le nom du gagnant inconnu du serveur : le record se dit sans lui. */
-    @Test void unRecordSansNomSeDitSeul(@TempDir File dossier) throws Exception {
-        List<String> lignes = lignes(messages(dossier), etat(25_000_000, LAPRAI, false), null);
-        assertEquals(List.of("Machine à sous Classique", "Mise 5" + INSECABLE + "000 · jusqu'à ×5",
-                "Rend 93,3" + INSECABLE + "% des mises", "Record 250" + INSECABLE + "000", "Caisse vide"), lignes);
-    }
-
-    @Test void sansRecordPasDeLigne(@TempDir File dossier) throws Exception {
-        List<String> lignes = lignes(messages(dossier), etat(0, null, true), "LAPRAI");
-        assertEquals(4, lignes.size(), lignes.toString());
-        assertTrue(lignes.stream().noneMatch(l -> l.startsWith("Record")), lignes.toString());
+    /** Aucune ligne ne dépasse ce qui tient sur une machine d'un bloc de large à l'échelle 0,5 (rangée de machines côte à côte). */
+    @Test void lesLignesSontCourtes(@TempDir File dossier) throws Exception {
+        for (String ligne : lignes(messages(dossier), etat("Machine à sous Classique", true))) {
+            assertTrue(ligne.length() <= 24, ligne);
+        }
     }
 
     @Test void leRetourNeSArronditJamaisVersLeHaut() {
@@ -107,9 +111,8 @@ class EtiquetteTest {
 
     @Test void aucuneLigneNEstUnLabelDeuxPoints(@TempDir File dossier) throws Exception {
         Messages messages = messages(dossier);
-        for (Etiquette.Etat etat : List.of(etat(0, null, true), etat(0, null, false), etat(25_000_000, LAPRAI, true),
-                etat(25_000_000, LAPRAI, false))) {
-            for (String ligne : lignes(messages, etat, etat.recordGain() > 0 && etat.couverte() ? "LAPRAI" : null)) {
+        for (Etiquette.Etat etat : List.of(etat(null, true), etat(null, false), etat("La Chance", true), etat("La Chance", false))) {
+            for (String ligne : lignes(messages, etat)) {
                 assertFalse(ligne.isBlank(), etat.toString());
                 assertFalse(ligne.contains(":"), "pas de « label : texte » : " + ligne);
                 assertFalse(ligne.contains("{"), "variable pas remplacée : " + ligne);
@@ -141,7 +144,7 @@ class EtiquetteTest {
         Machine machine = new Machine(3, new CleBloc("superiorworld", 1, 64, 1), "casino_machine_classique", ILE, true, 500_000,
                 "classique", null, new Machine.RecordGain(1_500_000, LAPRAI, 99L), 0L);
         Etiquette.Etat etat = Etiquette.etat(machine, "La Chance", profil, new Caisse(ILE, 2_500_000));
-        assertEquals(new Etiquette.Etat(true, "La Chance", 500_000, 500, profil.retour(), 1_500_000, LAPRAI, true), etat);
+        assertEquals(new Etiquette.Etat(true, "La Chance", 500_000, 500, true), etat);
         assertFalse(Etiquette.etat(machine, "La Chance", profil, new Caisse(ILE, 2_499_999)).couverte());
         assertFalse(Etiquette.etat(machine, "La Chance", profil, null).couverte());
         assertFalse(Etiquette.etat(machine, "La Chance", null, new Caisse(ILE, 99_000_000)).couverte(),

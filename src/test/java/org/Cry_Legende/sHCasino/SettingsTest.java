@@ -54,7 +54,8 @@ class SettingsTest {
         assertEquals(3, s.resultatRouletteSecondes());
         assertEquals(24, s.distanceRendu());
         assertEquals(32, s.distanceSymboles());
-        assertEquals(16, s.distanceEtiquette());
+        assertEquals(12, s.distanceEtiquette());
+        assertEquals(0.5, s.echelleEtiquette(), 1e-9);
         assertEquals(100, s.delaiGainsDusTicks());
         assertTrue(s.reconciliation());
         assertEquals(600, s.delaiReconciliationTicks());
@@ -242,6 +243,14 @@ class SettingsTest {
             c.set(cle, 0);
             assertTrue(refus(c).contains(cle), cle);
         }
+        for (Object mauvaise : List.of(0, -1, 5, "grand")) {
+            YamlConfiguration echelle = jar();
+            echelle.set("etiquette.echelle", mauvaise);
+            assertTrue(refus(echelle).contains("etiquette.echelle"), String.valueOf(mauvaise));
+        }
+        YamlConfiguration petite = jar();
+        petite.set("etiquette.echelle", "0.25");
+        assertEquals(0.25, Settings.lire(petite).echelleEtiquette(), 1e-9);
         YamlConfiguration delai = jar();
         delai.set("gains-dus.delai-connexion-ticks", -1);
         assertTrue(refus(delai).contains("gains-dus.delai-connexion-ticks"));

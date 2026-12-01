@@ -81,6 +81,15 @@ public final class MenuProprietaire extends Menu {
         dessiner();
     }
 
+    /** Le nom que le propriétaire a donné à la machine, sans ses codes &, ou null quand il n'en a pas donné. */
+    public static String nomDonne(Machine machine) {
+        if (machine.nom() == null || machine.nom().isBlank()) {
+            return null;
+        }
+        String nom = sansCodes(machine.nom());
+        return nom.isEmpty() ? null : nom;
+    }
+
     /**
      * Le nom donné à la machine, sinon celui de son modèle, sinon celui de son jeu (messages.yml, section noms). Le nom
      * donné par un joueur est rendu sans ses codes & : il ne colore pas le titre (ni l'étiquette au-dessus de la machine).

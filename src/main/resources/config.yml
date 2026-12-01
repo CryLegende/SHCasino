@@ -185,8 +185,13 @@ rendu:
   # Distance en blocs à laquelle les symboles d'une machine au repos s'affichent (32 = la distance d'affichage des modèles
   # BlockDisplayCreator : les fenêtres ne sont jamais vides là où la machine se voit)
   distance-symboles: 32
-  # Distance en blocs à laquelle l'étiquette d'une machine s'affiche
-  distance-etiquette: 16
+  # Distance en blocs à laquelle l'étiquette d'une machine s'affiche (12 : une rangée de machines ne se lit que de près)
+  distance-etiquette: 12
+
+etiquette:
+  # Taille du texte des étiquettes (machines, roulettes, Pile ou Face), 1 = la taille du nom d'un joueur. À 0,5 les étiquettes de
+  # machines côte à côte ne se recouvrent pas.
+  echelle: 0.5
 
 animation:
   rouleaux:

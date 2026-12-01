@@ -191,16 +191,14 @@ sous-titres:
   # Au lancer, à celui qui relève le défi. {joueur}
   duel-releve: "&7Tu relèves le défi de &f{joueur}"
 
-# Étiquette au-dessus d'une machine ouverte, une ligne par clé dans cet ordre. {nom} = nom de la machine, {mise} = sa mise,
-# {max} = le plus gros multiple de la mise qu'elle paie, {retour} = la part des mises rendue aux joueurs en moyenne,
-# {gain} = son plus gros gain, {joueur} = qui l'a fait. La dernière ligne dit si elle peut jouer.
+# Étiquette au-dessus d'une machine à sous ouverte, une ligne par clé dans cet ordre, courtes pour tenir côte à côte. {nom} =
+# le nom donné par le propriétaire (la ligne manque quand il n'en a pas donné), {mise} = sa mise, {max} = le plus gros multiple
+# de la mise qu'elle paie. La dernière ligne dit si elle peut jouer. La part rendue et le record sont sur la fiche des gains.
 etiquette:
   nom: "&6&l{nom}"
-  mise: "&7Mise &e{mise} &8· &7jusqu'à &a×{max}"
-  retour: "&7Rend &a{retour} &7des mises"
-  record: "&7Record &e{gain} &7par &f{joueur}"
-  record-sans-nom: "&7Record &e{gain}"
-  jouer: "&aClic droit pour jouer"
+  mise: "&7Mise &e{mise}"
+  jusqua: "&7jusqu'à &a×{max}"
+  jouer: "&aClic droit"
   caisse-vide: "&cCaisse vide"
   # Roulette, en plus de nom et caisse-vide : {jeton} = la valeur d'un jeton, {retour} = la part des mises rendue au mieux
   jeton: "&7Jeton &e{jeton} &8· &7rend &a{retour}"

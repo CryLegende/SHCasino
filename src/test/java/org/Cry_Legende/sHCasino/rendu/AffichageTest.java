@@ -94,7 +94,7 @@ class AffichageTest {
     }
 
     /**
-     * Une roulette n'arrête les couvertures de l'île (« Caisse vide » / « Clic droit pour jouer ») que pendant que sa bille
+     * Une roulette n'arrête les couvertures de l'île (« Caisse vide » / « Clic droit ») que pendant que sa bille
      * roule : sa manche est réglée à « Rien ne va plus », la caisse dirait le résultat avant la bille. Pendant les mises
      * (jamais occupée) et pendant le numéro sorti (occupée, mais le résultat est montré), les couvertures se relisent ; une
      * machine à sous qui tourne les arrête toujours.
@@ -125,24 +125,22 @@ class AffichageTest {
         assertFalse(Affichage.ileAuRepos(List.of(sous, table), phases::get), "une machine à sous tourne");
     }
 
-    private static Etiquette.Etat etat(long record, boolean couverte) {
-        return new Etiquette.Etat(true, "Machine à sous Classique", 500_000, 500, 0.925, record, null, couverte);
+    private static Etiquette.Etat etat(boolean couverte) {
+        return new Etiquette.Etat(true, "Machine à sous Classique", 500_000, 500, couverte);
     }
 
     /**
      * La caisse est réglée au clic : tant qu'une partie tourne sur l'île, la couverture d'une machine (« Caisse vide » ou
      * « Clic droit pour jouer ») reste celle d'avant, sinon elle dirait le résultat de cette partie avant son dernier rouleau.
-     * Le reste se relit (le record de la machine dont la partie vient de finir). Sans état d'avant (vue construite pendant
+     * Le reste se relit. Sans état d'avant (vue construite pendant
      * la partie), elle se dit couverte jusqu'au repos de l'île ; au repos, tout se relit.
      */
     @Test void pendantUnTourDeLIleLaCouvertureNeChangePas() {
-        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, false), etat(0, true), true), "île au repos : la caisse se relit");
-        assertEquals(etat(0, true), Affichage.etatMontre(etat(0, false), etat(0, true), false), "pas de « Caisse vide » en cours de tour");
-        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, true), etat(0, false), false), "ni de « Clic droit pour jouer »");
-        assertEquals(etat(750_000, true), Affichage.etatMontre(etat(750_000, false), etat(0, true), false),
-                "le record de la machine qui vient de finir se montre, sa couverture attend");
-        assertEquals(etat(0, true), Affichage.etatMontre(etat(0, false), null, false), "première lecture en cours de tour");
-        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, false), null, true));
+        assertEquals(etat(false), Affichage.etatMontre(etat(false), etat(true), true), "île au repos : la caisse se relit");
+        assertEquals(etat(true), Affichage.etatMontre(etat(false), etat(true), false), "pas de « Caisse vide » en cours de tour");
+        assertEquals(etat(false), Affichage.etatMontre(etat(true), etat(false), false), "ni de « Clic droit »");
+        assertEquals(etat(true), Affichage.etatMontre(etat(false), null, false), "première lecture en cours de tour");
+        assertEquals(etat(false), Affichage.etatMontre(etat(false), null, true));
     }
 
     /** Une apparition qui ne se refait pas n'empêche ni la fenêtre de se poser ni la suite du jeu. */
