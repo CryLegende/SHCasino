@@ -2,6 +2,7 @@ package org.Cry_Legende.sHCasino.parties;
 
 import org.Cry_Legende.sHCasino.Permissions;
 import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.bdc.Animation;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
@@ -11,6 +12,7 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.rendu.SequenceRouleaux;
 import org.bukkit.entity.Player;
 
 import java.math.BigDecimal;
@@ -21,8 +23,9 @@ import java.util.logging.Level;
 /**
  * La machine à sous jouée par un visiteur. Un clic passe la permission de jouer et la porte du temps de jeu
  * ({@code jouer.permission}), puis {@link ServiceParties} règle la partie tout entière ; une partie acceptée lance
- * l'animation du modèle. À la fin de l'animation, le joueur lit son résultat sur une ligne de chat : les symboles et
- * « perdu », ou son gain une fois versé, ou le gain gardé pour sa prochaine connexion. Fil du serveur.
+ * l'animation du modèle et fait tourner les rouleaux. Quand le dernier rouleau est posé, le joueur lit son résultat sur
+ * une ligne de chat : les symboles et « perdu », ou son gain une fois versé, ou le gain gardé pour sa prochaine connexion.
+ * Fil du serveur.
  *
  * <p>La fin ne montre rien à la machine et n'écrit rien en base : une machine retirée pendant sa partie (île supprimée)
  * paie quand même son gain, par {@link ServiceParties}, et son joueur a sa ligne.
@@ -58,8 +61,10 @@ public final class JeuMachineASous implements Jeu {
             this.plugin.retours().refus(joueur, Refus.INDISPONIBLE, mise);
             return;
         }
+        // la partie finit quand le dernier rouleau est posé (le suspense la rallonge), ou avec l'animation si elle dure plus
         ServiceParties.Resultat r = this.plugin.parties().jouer(joueur.getUniqueId(), machine, profil,
-                ServiceParties.Regles.de(this.plugin.settings()), modele.dureeAnimationTicks(), suites());
+                ServiceParties.Regles.de(this.plugin.settings()), tirage -> duree(modele, tirage, this.plugin.settings().rouleaux()),
+                suites());
         if (!r.accepte()) {
             this.plugin.retours().refus(joueur, r.refus(), mise);
             return;
@@ -68,6 +73,7 @@ public final class JeuMachineASous implements Jeu {
                 Map.of("modele", modele.id(), "animation", modele.animation()))),
                 e -> this.plugin.getLogger().log(Level.WARNING, "animation de partie de " + modele.id()
                         + " pas jouée par BlockDisplayCreator, la partie se joue sans (signalé une seule fois)", e));
+        this.plugin.affichage().lancer(machine, profil, r.tirage(), rouleau -> { });
     }
 
     @Override
@@ -107,6 +113,14 @@ public final class JeuMachineASous implements Jeu {
     static ProfilSous profil(Map<String, ProfilSous> profils, String demande, String defaut) {
         ProfilSous p = profils.get(demande);
         return p != null ? p : profils.get(defaut);
+    }
+
+    /**
+     * La durée d'une partie, du clic à sa fin : le dernier rouleau posé ({@link SequenceRouleaux#duree}), ou la fin de
+     * l'animation du modèle si elle dure plus (R30).
+     */
+    static int duree(Modele modele, ResultatSous tirage, Settings.Rouleaux rythme) {
+        return Math.max(modele.dureeAnimationTicks(), SequenceRouleaux.duree(tirage.rouleaux(), rythme));
     }
 
     /** Les noms des symboles des trois rouleaux, de gauche à droite. */

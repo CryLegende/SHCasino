@@ -6,6 +6,8 @@ import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.Cry_Legende.sHCasino.SHCasino;
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.bdc.PontBdc;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
+import org.Cry_Legende.sHCasino.jeux.sous.ResultatSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.CleChunk;
@@ -30,6 +32,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -38,6 +41,7 @@ import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.IntConsumer;
 import java.util.logging.Level;
 
 /**
@@ -67,19 +71,22 @@ public final class Affichage implements Listener {
         /** Le lacet de la machine, lu une fois chez BDC. */
         final double lacet;
         final PoseRouleau[] poses;
+        /** La hauteur de chaque fenêtre, en blocs : un symbole qui tourne glisse d'une part de cette hauteur. */
+        final double[] hauteurs;
         final ItemDisplay[] rouleaux;
         /** Les symboles que montrent les fenêtres, de gauche à droite ; en mémoire seulement. */
         final Symbole[] montres;
         volatile Object apparition;
         final Object retrait;
 
-        Vue(CleBloc bloc, int[] ids, UUID[] uuids, double lacet, PoseRouleau[] poses, ItemDisplay[] rouleaux, Symbole[] montres,
-            Object apparition, Object retrait) {
+        Vue(CleBloc bloc, int[] ids, UUID[] uuids, double lacet, PoseRouleau[] poses, double[] hauteurs, ItemDisplay[] rouleaux,
+            Symbole[] montres, Object apparition, Object retrait) {
             this.bloc = bloc;
             this.ids = ids;
             this.uuids = uuids;
             this.lacet = lacet;
             this.poses = poses;
+            this.hauteurs = hauteurs;
             this.rouleaux = rouleaux;
             this.montres = montres;
             this.apparition = apparition;
@@ -91,6 +98,8 @@ public final class Affichage implements Listener {
     private final Spectateurs spectateurs;
     /** Null quand le serveur n'a pas les paquets attendus : rien ne se dessine. */
     private final Paquets paquets;
+    /** Les parties qui tournent ; null avec les paquets. */
+    private final Rouleaux rouleaux;
     private final Map<Long, Vue> vues = new ConcurrentHashMap<>();
     /** L'objet montré pour chaque objet de symbole ; fil du serveur. */
     private final Map<String, ItemStack> objets = new HashMap<>();
@@ -98,6 +107,7 @@ public final class Affichage implements Listener {
     private volatile boolean arrete;
     private final AtomicBoolean envoiSignale = new AtomicBoolean();
     private final AtomicBoolean constructionSignalee = new AtomicBoolean();
+    private boolean lancementSignale;
 
     /** Cherche les paquets du serveur ; s'il en manque, le dit une fois à la console et ne dessine rien. */
     public Affichage(SHCasino plugin, Spectateurs spectateurs) {
@@ -110,6 +120,7 @@ public final class Affichage implements Listener {
             plugin.getLogger().warning(plugin.messages().brut("console.rendu-absent", Map.of("detail", e.toString())));
         }
         this.paquets = trouves;
+        this.rouleaux = trouves == null ? null : new Rouleaux(plugin, trouves, spectateurs, plugin::settings);
     }
 
     /** Vrai quand les machines se dessinent ; sur n'importe quel fil. */
@@ -139,6 +150,7 @@ public final class Affichage implements Listener {
         if (!actif()) {
             return;
         }
+        this.rouleaux.toutArreter();
         for (Vue vue : this.vues.values()) {
             envoyerAuChunk(vue, vue.retrait);
         }
@@ -160,10 +172,70 @@ public final class Affichage implements Listener {
     /** Une machine s'en va (cassée, île supprimée, bloc disparu) : retirée chez ceux qui ont son chunk, sa vue oubliée. */
     public void retirer(Machine machine) {
         FilPrincipal.verifier("retrait d'une machine dessinée");
+        if (this.rouleaux != null) {
+            this.rouleaux.arreter(machine.id());
+        }
         Vue vue = this.vues.remove(machine.id());
         if (vue != null) {
             envoyerAuChunk(vue, vue.retrait);
         }
+    }
+
+    /**
+     * Server thread: plays the spin of an accepted draw; apresArret.accept(i) at reel i's stop (Task 4: sound). No-op when
+     * inactive or no Vue. Les rouleaux partent de ce que montrent les fenêtres ; une fois le dernier posé, la vue montre le
+     * tirage, à ceux qui reçoivent le chunk ensuite aussi. Une panne ne remonte jamais jusqu'au jeu : la partie est déjà
+     * réglée.
+     */
+    public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, IntConsumer apresArret) {
+        FilPrincipal.verifier("rouleaux d'une partie");
+        Vue vue = actif() && !this.arrete ? this.vues.get(machine.id()) : null;
+        if (vue == null) {
+            return;
+        }
+        try {
+            List<Symbole> symboles = profil.symboles();
+            int[] depart = new int[ROULEAUX];
+            Symbole[] fin = new Symbole[ROULEAUX];
+            for (int i = 0; i < ROULEAUX; i++) {
+                depart[i] = Math.max(0, indice(symboles, vue.montres[i]));
+                fin[i] = symboles.get(tirage.rouleaux()[i]);
+            }
+            List<ItemStack> objets = new ArrayList<>(symboles.size());
+            for (Symbole symbole : symboles) {
+                objets.add(objet(symbole));
+            }
+            List<SequenceRouleaux.Image> images = SequenceRouleaux.pour(depart, tirage.rouleaux(), symboles.size(),
+                    this.plugin.settings().rouleaux());
+            this.rouleaux.ajouter(new Rouleaux.Defilement(machine.id(), vue.bloc, vue.rouleaux, Arrays.copyOf(vue.ids, ROULEAUX),
+                    vue.hauteurs, images, objets, apresArret, () -> poser(vue, fin)));
+        } catch (RuntimeException e) {
+            if (!this.lancementSignale) {
+                this.lancementSignale = true;
+                this.plugin.getLogger().log(Level.WARNING, "rouleaux de la machine " + machine.id()
+                        + " pas lancés, la partie se joue sans (signalé une seule fois)", e);
+            }
+        }
+    }
+
+    /** L'indice de ce symbole dans la bande, par son identifiant ; -1 s'il n'y est pas. */
+    private static int indice(List<Symbole> symboles, Symbole symbole) {
+        for (int i = 0; i < symboles.size(); i++) {
+            if (symboles.get(i).id().equals(symbole.id())) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Fil du serveur, après le dernier arrêt : les fenêtres montrent le tirage, et l'apparition envoyée à qui reçoit le chunk
+     * ensuite aussi (reconstruite depuis les affichages de travail, qui le portent déjà). Une machine retirée en route n'y
+     * arrive jamais : son retrait abandonne sa partie.
+     */
+    private void poser(Vue vue, Symbole[] fin) {
+        System.arraycopy(fin, 0, vue.montres, 0, ROULEAUX);
+        vue.apparition = apparition(vue.rouleaux, vue.ids, vue.uuids, vue.poses);
     }
 
     /**
@@ -274,31 +346,41 @@ public final class Affichage implements Listener {
             int[] ids = new int[ROULEAUX + 1];
             UUID[] uuids = new UUID[ROULEAUX + 1];
             PoseRouleau[] poses = new PoseRouleau[ROULEAUX];
+            double[] hauteurs = new double[ROULEAUX];
             ItemDisplay[] rouleaux = new ItemDisplay[ROULEAUX];
-            List<Object> apparition = new ArrayList<>(ROULEAUX * 2);
             for (int i = 0; i < ROULEAUX; i++) {
                 PoseRouleau pose = PoseRouleau.de(bloc, modele.rouleaux().get(i), lacet.getAsDouble(),
                         settings.rouleaux().decollement(), settings.rouleaux().remplissage());
                 ItemDisplay rouleau = rouleau(monde, pose, objet(montres[i]), settings.distanceSymboles());
                 poses[i] = pose;
+                hauteurs[i] = modele.rouleaux().get(i).hauteur() / 16;
                 rouleaux[i] = rouleau;
                 ids[i] = rouleau.getEntityId();
                 uuids[i] = rouleau.getUniqueId();
-                apparition.addAll(this.paquets.apparition(rouleau, ids[i], uuids[i], pose.x(), pose.y(), pose.z(), pose.yaw(), 0f));
                 // l'apparition porte tout : les changements suivants ne seront que ceux d'une partie
                 this.paquets.changements(rouleau, ids[i]);
             }
             TextDisplay etiquette = monde.createEntity(PontBdc.lieu(monde, bloc), TextDisplay.class);
             ids[ROULEAUX] = etiquette.getEntityId();
             uuids[ROULEAUX] = etiquette.getUniqueId();
-            return new Vue(bloc, ids, uuids, lacet.getAsDouble(), poses, rouleaux, montres, this.paquets.groupe(apparition),
-                    this.paquets.retrait(ids));
+            return new Vue(bloc, ids, uuids, lacet.getAsDouble(), poses, hauteurs, rouleaux, montres,
+                    apparition(rouleaux, ids, uuids, poses), this.paquets.retrait(ids));
         } catch (RuntimeException e) {
             if (this.constructionSignalee.compareAndSet(false, true)) {
                 this.plugin.getLogger().log(Level.WARNING, "symboles de la machine " + machine.id() + " pas construits", e);
             }
             return null;
         }
+    }
+
+    /** Fil du serveur : un seul paquet groupé qui montre les trois rouleaux tels que les portent leurs affichages de travail. */
+    private Object apparition(ItemDisplay[] rouleaux, int[] ids, UUID[] uuids, PoseRouleau[] poses) {
+        List<Object> paquets = new ArrayList<>(ROULEAUX * 2);
+        for (int i = 0; i < ROULEAUX; i++) {
+            PoseRouleau pose = poses[i];
+            paquets.addAll(this.paquets.apparition(rouleaux[i], ids[i], uuids[i], pose.x(), pose.y(), pose.z(), pose.yaw(), 0f));
+        }
+        return this.paquets.groupe(paquets);
     }
 
     /** Un rouleau : l'objet du symbole à plat, de face, éclairé comme un écran, visible jusqu'à la distance des symboles. */

@@ -318,6 +318,43 @@ class ServicePartiesTest {
         assertEquals(0, gains.totalDu(A));
     }
 
+    /** La fin de la partie attend le temps que demande son tirage (les rouleaux du suspense durent plus longtemps). */
+    @Test void laFinSuitLaDureeDuTirage() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        ServiceParties.Resultat r = service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION,
+                t -> t.combinaison().startsWith("trois:") ? 40 : 10, suivi);
+        assertTrue(r.accepte());
+        assertEquals(List.of(40), horloge.delais);
+        assertTrue(m.occupee(), "la machine reste prise jusqu'à la fin");
+        horloge.toutFinir();
+        assertFalse(m.occupee());
+        assertEquals(1, suivi.fins.size());
+    }
+
+    /** Une durée qui lève, juste après le tirage, rend la réserve et la mise comme un tirage en panne. */
+    @Test void uneDureeQuiLeveRendLaReserveEtLaMise() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        ServiceParties s = service(GAGNE_X5);
+        IllegalStateException panne = new IllegalStateException("durée illisible");
+        assertSame(panne, assertThrows(IllegalStateException.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, t -> {
+            throw panne;
+        }, new Suivi())));
+        assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "mise rendue par un gain dû « remboursement »");
+        assertEquals("remboursement", ((Operation.GainDuCree) lots.get(0).get(0)).raison());
+        assertTrue(ecrites().stream().noneMatch(op -> op instanceof Operation.PartieJouee), "aucune ligne de partie");
+        assertTrue(horloge.delais.isEmpty(), "aucune fin planifiée");
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(0, gains.totalDu(A));
+    }
+
     /** Le joueur ne peut pas recevoir son remboursement tout de suite : il reste dû, en base, jusqu'à sa connexion. */
     @Test void tirageEnPanneAvecVersementRefuseGardeLeRemboursementDu() throws Exception {
         caisses.de(ILE).deposer(100_000_000);

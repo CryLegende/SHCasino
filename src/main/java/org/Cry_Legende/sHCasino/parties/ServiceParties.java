@@ -26,6 +26,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.ToIntFunction;
 
 /**
  * Les parties de machine à sous. Une partie se règle entièrement au clic, sur le fil du serveur :
@@ -140,7 +141,18 @@ public final class ServiceParties {
      *                          « remboursement » ; l'exception ou l'erreur est ensuite relancée telle quelle
      */
     public Resultat jouer(UUID joueur, Machine machine, ProfilSous profil, Regles regles, int dureeTicks, Suites suites) {
+        return jouer(joueur, machine, profil, regles, tirage -> dureeTicks, suites);
+    }
+
+    /**
+     * Comme {@link #jouer(UUID, Machine, ProfilSous, Regles, int, Suites)}, mais la fin part dans le nombre de ticks que
+     * {@code dureeTicks} donne pour le tirage obtenu (les rouleaux d'un suspense tournent plus longtemps). La durée se
+     * calcule juste après le tirage, la mise prise : une durée qui lève rend la réserve et la mise comme un tirage en panne.
+     */
+    public Resultat jouer(UUID joueur, Machine machine, ProfilSous profil, Regles regles, ToIntFunction<ResultatSous> dureeTicks,
+                          Suites suites) {
         FilPrincipal.verifier("partie de machine à sous");
+        Objects.requireNonNull(dureeTicks, "dureeTicks");
         Objects.requireNonNull(suites, "suites");
         if (!this.confirmations.compte(joueur, machine.id(), regles.maintienMs(), regles.relacheMs())) {
             return Resultat.refuse(Refus.MAINTENU);
@@ -184,6 +196,7 @@ public final class ServiceParties {
             }
             avancement.etape = Etape.MISE_PRISE;
             ResultatSous tire = profil.tirer(this.tirage);
+            int duree = dureeTicks.applyAsInt(tire);
             long gain = ProfilSous.gain(mise, tire.multiplicateurCentiemes());
             if (gain > gainMax) {
                 throw new IllegalStateException("gain de " + gain + " au-dessus du plus gros possible (" + gainMax + ")");
@@ -207,7 +220,7 @@ public final class ServiceParties {
             Long gainDu = ecrire(joueur, gain, partie.id(), lignes);
             Fin fin = new Fin(joueur, machine, profil, tire, mise, gain, partie.id());
             try {
-                this.planificateur.apres(dureeTicks, () -> finir(fin, gainDu, suites));
+                this.planificateur.apres(duree, () -> finir(fin, gainDu, suites));
             } catch (RuntimeException e) {
                 // le serveur ne planifie plus rien (plugin en arrêt) : la partie est réglée et écrite, les verrous se rendent
                 // tout de suite et le gain reste dû, payé à la prochaine connexion

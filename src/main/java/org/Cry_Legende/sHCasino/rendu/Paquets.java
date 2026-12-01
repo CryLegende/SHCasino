@@ -10,7 +10,9 @@ import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -26,6 +28,7 @@ final class Paquets {
     private final MethodHandle entityData;
     private final MethodHandle nonDefaultValues;
     private final MethodHandle packDirty;
+    private final MethodHandle valeurId;
     private final MethodHandle entityType;
     private final MethodHandle newAddEntity;
     private final MethodHandle newSetData;
@@ -47,6 +50,7 @@ final class Paquets {
         this.entityData = lookup.unreflect(data);
         this.nonDefaultValues = lookup.unreflect(data.getReturnType().getMethod("getNonDefaultValues"));
         this.packDirty = lookup.unreflect(data.getReturnType().getMethod("packDirty"));
+        this.valeurId = lookup.unreflect(Class.forName("net.minecraft.network.syncher.SynchedEntityData$DataValue").getMethod("id"));
         Method type = entity.getMethod("getType");
         this.entityType = lookup.unreflect(type);
 
@@ -100,11 +104,30 @@ final class Paquets {
         }
     }
 
-    /** Toutes les données de l'entité construite autres que celles par défaut, pour l'entité montrée sous ce numéro. */
+    /**
+     * Toutes les données de l'entité construite autres que celles par défaut, et celles qui viennent de changer même si elles
+     * sont revenues à leur valeur par défaut (un décalage remis à 0, le délai d'interpolation qui relance le glissement),
+     * pour l'entité montrée sous ce numéro ; les changements sont marqués comme envoyés. Un joueur qui n'a rien reçu depuis
+     * l'apparition et un joueur qui a tout reçu finissent sur le même état.
+     */
     Object donnees(Entity entite, int id) {
         try {
-            List<?> valeurs = (List<?>) this.nonDefaultValues.invoke(this.entityData.invoke(this.entityHandle.invoke(entite)));
-            return this.newSetData.invoke(id, valeurs == null ? List.of() : valeurs);
+            Object donnees = this.entityData.invoke(this.entityHandle.invoke(entite));
+            List<?> changees = (List<?>) this.packDirty.invoke(donnees);
+            List<?> valeurs = (List<?>) this.nonDefaultValues.invoke(donnees);
+            List<Object> toutes = new ArrayList<>(valeurs == null ? List.of() : valeurs);
+            if (changees != null && !changees.isEmpty()) {
+                Set<Integer> presentes = new HashSet<>();
+                for (Object valeur : toutes) {
+                    presentes.add((Integer) this.valeurId.invoke(valeur));
+                }
+                for (Object changee : changees) {
+                    if (presentes.add((Integer) this.valeurId.invoke(changee))) {
+                        toutes.add(changee);
+                    }
+                }
+            }
+            return this.newSetData.invoke(id, toutes);
         } catch (Throwable e) {
             throw echec(e);
         }
