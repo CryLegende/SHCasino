@@ -1,0 +1,71 @@
+# Roues, types de mise et profils de la roulette. Un type de mise couvre des numéros et rend « multiplicateur » fois le
+# jeton quand un de ses numéros sort, mise comprise (2 : le jeton revient avec un jeton de gain). Le plugin calcule le
+# retour de chaque type, la part d'une mise rendue en moyenne au joueur : un profil dont un type sort de retour.minimum /
+# retour.maximum (config.yml), ou couvre un numéro absent de sa roue, refuse le rechargement, qui garde alors l'ancienne
+# configuration.
+
+# Les types de mise. numeros accepte rouge, noir, pair, impair (le zéro n'est ni pair ni impair), un numéro, une plage
+# a-b ou une liste de ces éléments séparés par des virgules (1-12 ou 1,3,5-7)
+types:
+  rouge:
+    nom: "Rouge"
+    numeros: rouge
+    multiplicateur: 2
+  noir:
+    nom: "Noir"
+    numeros: noir
+    multiplicateur: 2
+  pair:
+    nom: "Pair"
+    numeros: pair
+    multiplicateur: 2
+  impair:
+    nom: "Impair"
+    numeros: impair
+    multiplicateur: 2
+  manque:
+    nom: "1 à 18"
+    numeros: "1-18"
+    multiplicateur: 2
+  passe:
+    nom: "19 à 36"
+    numeros: "19-36"
+    multiplicateur: 2
+  douzaine-1:
+    nom: "1 à 12"
+    numeros: "1-12"
+    multiplicateur: 3
+  douzaine-2:
+    nom: "13 à 24"
+    numeros: "13-24"
+    multiplicateur: 3
+  douzaine-3:
+    nom: "25 à 36"
+    numeros: "25-36"
+    multiplicateur: 3
+  zero:
+    nom: "Zéro"
+    numeros: "0"
+    multiplicateur: 36
+
+# Les profils (celui d'une roulette neuve est profil-roulette dans config.yml). cases nomme une roue de la section cases
+# plus bas, types liste les types de mise proposés
+profils:
+  europeenne:
+    nom: "Européenne"
+    cases: europeenne
+    types:
+      - rouge
+      - noir
+      - pair
+      - impair
+      - manque
+      - passe
+      - douzaine-1
+      - douzaine-2
+      - douzaine-3
+      - zero
+
+# Les numéros de chaque roue, une plage ou une liste, sans doublon
+cases:
+  europeenne: "0-36"
