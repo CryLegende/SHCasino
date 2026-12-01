@@ -134,8 +134,9 @@ animation:
     suspense-ticks: 12
     # Temps que met un symbole arrêté à se poser au milieu de sa fenêtre, en ticks
     fixation-ticks: 3
-    # Glissement vertical d'un symbole qui tourne, en part de la hauteur de sa fenêtre (0 = aucun)
-    decalage: 0.15
+    # Glissement vertical d'un symbole qui tourne, en part de la hauteur de sa fenêtre (0 = aucun). Au-delà de 0.1, le
+    # symbole qui tourne déborde de la fenêtre basse de la machine compacte.
+    decalage: 0.08
 
 # Aveugler le joueur pendant qu'une fenêtre de dialogue est affichée (le texte se lit sur fond noir)
 aveugler-pendant-dialogues: true

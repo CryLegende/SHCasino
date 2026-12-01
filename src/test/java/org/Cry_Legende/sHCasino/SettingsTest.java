@@ -61,7 +61,7 @@ class SettingsTest {
         assertEquals(15, s.reessaiBaseSecondes());
         assertEquals(300, s.reessaiBasePlafondSecondes());
         assertTrue(s.aveuglerPendantDialogues());
-        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
     }
 
     /** Chaque réglage des rouleaux hors de ses bornes est refusé, en nommant sa clé. */
@@ -261,7 +261,7 @@ class SettingsTest {
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 1.0f, 1.0f), s.sons().get("refus"));
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), s.sons().get("gain"));
         assertEquals(32, s.distanceSymboles());
-        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
     }
 
     @Test
