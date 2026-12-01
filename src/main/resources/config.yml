@@ -30,7 +30,7 @@
 
 # Nom de ce serveur dans la base. Un jeu de tables (préfixe) ne sert qu'à un seul serveur. Lu une seule fois, au
 # démarrage : le changer demande un redémarrage (les machines déjà écrites gardent l'ancien nom).
-serveur: opale
+serveur: survie
 
 base-de-donnees:
   # Adresse et port de MariaDB
