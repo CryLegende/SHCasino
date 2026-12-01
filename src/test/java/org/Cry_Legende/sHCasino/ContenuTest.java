@@ -4,6 +4,7 @@ import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -51,8 +52,8 @@ class ContenuTest {
         assertTrue(contenu.profilsRoulette().containsKey(contenu.settings().profilRouletteParDefaut()));
         assertEquals(3, contenu.repos().size());
         assertEquals(4, contenu.modeles().size());
-        assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("caisses", "0", "gains", "0"))
-                .contains("base : oui, caisses : 0, gains dus : 0"));
+        assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
+                .contains("base : oui, machines : 0, caisses : 0, gains dus : 0"));
     }
 
     @Test
@@ -110,6 +111,47 @@ class ContenuTest {
         remplacer(dossier, Modeles.FICHIER, "jeu: machine-a-sous", "jeu: poker");
         ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
         assertEquals(Modeles.FICHIER, e.fichier());
+    }
+
+    /**
+     * Un second profil de roulette sur 13 cases, et un modèle dont la roue n'a que ces 13 cases : le profil européen (celui
+     * de config.yml) y manque de cases, alors qu'un profil existe bien pour ce modèle.
+     */
+    private static void ajouterUneRoueDeTreizeCases(File dossier) throws Exception {
+        File roulette = new File(dossier, ChargeurRoulette.FICHIER);
+        YamlConfiguration jeu = YamlConfiguration.loadConfiguration(roulette);
+        jeu.set("types.treize.nom", "Treize");
+        jeu.set("types.treize.numeros", "0");
+        jeu.set("types.treize.multiplicateur", 12);
+        jeu.set("profils.petite.nom", "Petite");
+        jeu.set("profils.petite.cases", "petite");
+        jeu.set("profils.petite.types", List.of("treize"));
+        jeu.set("cases.petite", "0-12");
+        jeu.save(roulette);
+        File modeles = new File(dossier, Modeles.FICHIER);
+        YamlConfiguration decrits = YamlConfiguration.loadConfiguration(modeles);
+        decrits.set("casino_roulette_seule.roue.cases", "0 1 2 3 4 5 6 7 8 9 10 11 12");
+        decrits.save(modeles);
+    }
+
+    @Test
+    void leProfilDeRouletteParDefautDoitTenirSurLaRoueDeChaqueModele(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        ajouterUneRoueDeTreizeCases(dossier);
+        ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(Modeles.FICHIER, e.fichier());
+        assertTrue(e.getMessage().contains("casino_roulette_seule") && e.getMessage().contains("europeenne"), e.getMessage());
+        assertTrue(e.getMessage().contains("machines.profil-roulette"), e.getMessage());
+    }
+
+    @Test
+    void unProfilParDefautQuiTientSurToutesLesRouesEstAccepte(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        ajouterUneRoueDeTreizeCases(dossier);
+        remplacer(dossier, "config.yml", "profil-roulette: europeenne", "profil-roulette: petite");
+        Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
+        assertEquals("petite", contenu.settings().profilRouletteParDefaut());
+        assertEquals(4, contenu.modeles().size());
     }
 
     @Test

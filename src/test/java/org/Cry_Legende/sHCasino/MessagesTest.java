@@ -76,10 +76,10 @@ class MessagesTest {
     @Test
     void lesLignesDeConsoleDuDemarrageSontLivrees(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
-        Map<String, String> valeurs = Map.of("caisses", "2", "gains", "1", "detail", "refus", "tables", "casino_",
-                "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42");
+        Map<String, String> valeurs = Map.of("machines", "3", "caisses", "2", "gains", "1", "detail", "refus", "tables", "casino_",
+                "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42", "id", "7");
         for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-occupee",
-                "console.lecture-impossible", "console.economie", "console.economie-absente")) {
+                "console.lecture-impossible", "console.economie", "console.economie-absente", "console.machine-illisible")) {
             String texte = messages.brut(cle, valeurs);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains("{"), cle + " : " + texte);

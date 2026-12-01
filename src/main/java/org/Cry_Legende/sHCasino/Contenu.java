@@ -25,7 +25,8 @@ import java.util.function.Function;
  * lu).
  *
  * @param repos   symboles montrés par une machine à sous au repos, de gauche à droite
- * @param modeles les modèles BDC qui sont des jeux, par identifiant, dans l'ordre de modeles.yml
+ * @param modeles les modèles BDC qui sont des jeux, par identifiant, dans l'ordre de modeles.yml ; le profil de roulette par
+ *                défaut de config.yml tient sur la roue de chacun de ceux qui sont des roulettes
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
                Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles) {
@@ -34,7 +35,8 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
      * Lit les cinq fichiers de {@code dossier}, la copie du jar de config.yml et de messages.yml servant de valeurs par
      * défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
-     * le profil ; les autres erreurs lèvent une exception qui nomme le fichier.
+     * le profil, comme un profil de roulette par défaut qui ne tient pas sur la roue d'un modèle (le message nomme alors
+     * modeles.yml et le modèle) ; les autres erreurs lèvent une exception qui nomme le fichier.
      */
     static Contenu lire(File dossier, Function<String, InputStream> ressource) throws Exception {
         Settings settings;
@@ -69,6 +71,7 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
 
         YamlConfiguration fichierModeles = fichierDeJeu(dossier, Modeles.FICHIER);
         Map<String, Modele> modeles = Modeles.charger(fichierModeles, profilsRoulette);
+        Modeles.exigerProfilParDefaut(modeles, profilsRoulette, settings.profilRouletteParDefaut());
 
         return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles);
     }

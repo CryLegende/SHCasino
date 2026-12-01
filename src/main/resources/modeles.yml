@@ -4,9 +4,9 @@
 # Les décorations BlockDisplayCreator qui sont des jeux. Chaque entrée porte le nom du modèle BDC (le nom de son
 # fichier dans custom-blocks) ; un modèle absent d'ici reste une simple décoration. Un nouveau look de machine,
 # c'est un fichier BDC et une entrée ici avec ses repères.
-# Jeux : machine-a-sous, roulette.
-# Repères en pixels du modèle (16 = 1 bloc), origine au centre du bloc au sol, façade vers -z, comme dans l'atelier
-# des décorations.
+# Les jeux possibles sont machine-a-sous et roulette.
+# Les repères sont en pixels du modèle (16 = 1 bloc), l'origine est au centre du bloc au sol, la façade est vers -z.
+# Seule etiquette-hauteur est en blocs.
 # ======================================================================== #
 
 casino_machine_classique:
@@ -18,7 +18,7 @@ casino_machine_classique:
   duree-animation-ticks: 28
   # Hauteur de l'étiquette au-dessus du sol de la machine, en blocs
   etiquette-hauteur: 2.35
-  # Fenêtres des rouleaux vues de face : centre et taille
+  # Fenêtres des rouleaux vues de face, chacune avec son centre et sa taille
   rouleaux:
     gauche:
       centre:
@@ -100,14 +100,16 @@ casino_table_roulette:
     cases: "0 32 15 19 4 21 2 25 17 34 6 27 13 36 11 30 8 23 10 5 24 16 33 1 20 14 31 9 22 18 29 7 28 12 35 3 26"
     # Angle du centre de la première case, en degrés
     angle-premiere-case: 0
-    # Sens de l'animation BDC : sens-inverse (de l'angle 90 vers l'angle 0) ou meme-sens
+    # Sens de l'animation BDC, sens-inverse (de l'angle 90 vers l'angle 0) ou meme-sens
     rotation: sens-inverse
   bille:
     # Taille de la bille
     taille: 0.9
-    # Hauteur du centre de la bille au-dessus du dessus de la roue, quand elle est dans une case
+    # Hauteur du centre de la bille quand elle est dans une case, en pixels, mesurée le long de l'axe depuis le dessus de
+    # la roue (la surface des cases)
     hauteur: 0.45
-    # Même hauteur quand elle roule sur la piste
+    # Hauteur du centre de la bille quand elle roule sur la piste (le plateau fixe autour de la roue), en pixels, mesurée
+    # depuis le même plan, donc plus petite quand le plateau est plus bas que les cases
     hauteur-piste: 0.45
     # Rayon de la piste où la bille roule
     rayon-piste: 4.40625

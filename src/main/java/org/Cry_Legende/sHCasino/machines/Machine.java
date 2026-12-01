@@ -1,0 +1,169 @@
+package org.Cry_Legende.sHCasino.machines;
+
+import org.Cry_Legende.sHCasino.FilPrincipal;
+import org.Cry_Legende.sHCasino.donnees.Operation;
+
+import java.util.Objects;
+import java.util.UUID;
+
+/**
+ * Une machine à sous ou une roulette posée : son bloc, son modèle, son île et ses réglages. Le numéro, le bloc, le modèle,
+ * l'île et la date de pose ne changent jamais. Les réglages ne changent que sur le fil du serveur ; les fils des régions
+ * ne lisent que {@link #occupee()}, {@link #ouverte()} et {@link #retiree()}, qui sont faits pour ça.
+ */
+public final class Machine {
+
+    /** Le plus gros gain de la machine : son montant en centièmes, qui l'a gagné et quand (millisecondes). */
+    public record RecordGain(long gain, UUID joueur, Long date) {
+
+        /** Aucun gain encore. */
+        public static final RecordGain AUCUN = new RecordGain(0, null, null);
+    }
+
+    private final long id;
+    private final CleBloc bloc;
+    private final String modele;
+    private final UUID ile;
+    private final long pose;
+
+    private volatile boolean ouverte;
+    private long mise;
+    private String profil;
+    private String nom;
+    private RecordGain record;
+    private volatile boolean occupee;
+    /** Lu et écrit sous {@code synchronized (this)} seulement, avec l'ajout et le retrait du registre. */
+    private boolean retiree;
+
+    /**
+     * @param nom null quand la machine n'a pas de nom
+     * @throws NullPointerException     quand le bloc, le modèle, l'île, le profil ou le record manque
+     * @throws IllegalArgumentException quand la mise n'est pas positive
+     */
+    public Machine(long id, CleBloc bloc, String modele, UUID ile, boolean ouverte, long mise, String profil, String nom,
+                   RecordGain record, long pose) {
+        this.id = id;
+        this.bloc = Objects.requireNonNull(bloc, "bloc");
+        this.modele = Objects.requireNonNull(modele, "modele");
+        this.ile = Objects.requireNonNull(ile, "ile");
+        this.ouverte = ouverte;
+        this.mise = positive(mise);
+        this.profil = Objects.requireNonNull(profil, "profil");
+        this.nom = nom;
+        this.record = Objects.requireNonNull(record, "record");
+        this.pose = pose;
+    }
+
+    /** La machine d'une ligne de la base ; refusée quand la ligne n'a pas d'île ou n'est pas valable. */
+    public static Machine depuis(Operation.MachineEcrite lue) {
+        if (lue.ile() == null) {
+            throw new IllegalArgumentException("la machine " + lue.id() + " n'est sur aucune île");
+        }
+        RecordGain record = lue.recordGain() > 0 ? new RecordGain(lue.recordGain(), lue.recordJoueur(), lue.recordDate()) : RecordGain.AUCUN;
+        return new Machine(lue.id(), new CleBloc(lue.monde(), lue.x(), lue.y(), lue.z()), lue.modele(), lue.ile(), lue.ouverte(),
+                lue.mise(), lue.profil(), lue.nom(), record, lue.pose());
+    }
+
+    /** L'état de la machine tel qu'il s'écrit en base ; à prendre sur le fil du serveur, d'où partent les écritures. */
+    public Operation.MachineEcrite instantane(String serveur) {
+        return new Operation.MachineEcrite(this.id, serveur, this.bloc.monde(), this.bloc.x(), this.bloc.y(), this.bloc.z(),
+                this.modele, this.ile, this.ouverte, this.mise, this.profil, this.nom, this.record.gain(), this.record.joueur(),
+                this.record.date(), this.pose);
+    }
+
+    public long id() {
+        return this.id;
+    }
+
+    public CleBloc bloc() {
+        return this.bloc;
+    }
+
+    public String modele() {
+        return this.modele;
+    }
+
+    public UUID ile() {
+        return this.ile;
+    }
+
+    /** Date de pose, en millisecondes. */
+    public long pose() {
+        return this.pose;
+    }
+
+    /** Vrai quand la machine est ouverte aux visiteurs ; se lit sur n'importe quel fil. */
+    public boolean ouverte() {
+        return this.ouverte;
+    }
+
+    /** Mise de la machine, en centièmes. */
+    public long mise() {
+        return this.mise;
+    }
+
+    public String profil() {
+        return this.profil;
+    }
+
+    /** Le nom donné par le propriétaire, ou null. */
+    public String nom() {
+        return this.nom;
+    }
+
+    public RecordGain record() {
+        return this.record;
+    }
+
+    /** Vrai pendant qu'une partie tourne sur la machine ; se lit sur n'importe quel fil. */
+    public boolean occupee() {
+        return this.occupee;
+    }
+
+    /** Vrai une fois la machine retirée du registre ; elle n'y revient jamais. */
+    public synchronized boolean retiree() {
+        return this.retiree;
+    }
+
+    public void ouverte(boolean ouverte) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.ouverte = ouverte;
+    }
+
+    public void mise(long mise) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.mise = positive(mise);
+    }
+
+    public void profil(String profil) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.profil = Objects.requireNonNull(profil, "profil");
+    }
+
+    public void nom(String nom) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.nom = nom;
+    }
+
+    public void record(RecordGain record) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.record = Objects.requireNonNull(record, "record");
+    }
+
+    public void occupee(boolean occupee) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.occupee = occupee;
+    }
+
+    /** Pour {@link Registre} seul : la machine ne peut plus y entrer. */
+    synchronized void marquerRetiree() {
+        this.retiree = true;
+    }
+
+    private static long positive(long mise) {
+        if (mise <= 0) {
+            throw new IllegalArgumentException("la mise d'une machine doit être positive (" + mise + ")");
+        }
+        return mise;
+    }
+}

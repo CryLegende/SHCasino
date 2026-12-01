@@ -88,6 +88,32 @@ public final class Modeles {
         return List.copyOf(possibles);
     }
 
+    /**
+     * Une roulette neuve reçoit le profil par défaut de config.yml, quel que soit son modèle : ce profil doit donc tenir sur
+     * la roue de chaque modèle de roulette. Lève {@link ProfilInvalide}, dont le message nomme le fichier et le premier
+     * modèle sur lequel il ne tient pas, sinon.
+     */
+    public static void exigerProfilParDefaut(Map<String, Modele> modeles, Map<String, ProfilRoulette> profilsRoulette,
+                                             String profilParDefaut) throws ProfilInvalide {
+        ProfilRoulette profil = profilsRoulette.get(profilParDefaut);
+        if (profil == null) {
+            throw ProfilInvalide.duFichier(ChargeurRoulette.FICHIER, "le profil par défaut « " + profilParDefaut + " » n'existe pas");
+        }
+        for (Modele modele : modeles.values()) {
+            if (modele.roue() == null) {
+                continue;
+            }
+            Set<String> peintes = Set.copyOf(modele.roue().cases());
+            for (String numero : profil.roue().cases()) {
+                if (!peintes.contains(numero)) {
+                    throw refus(modele.id(), "a une roue qui ne peint pas la case « " + numero + " » du profil de roulette par défaut « "
+                            + profilParDefaut + " » (machines.profil-roulette de config.yml), une roulette neuve de ce modèle"
+                            + " n'aurait aucun profil");
+                }
+            }
+        }
+    }
+
     /** Le profil que reçoit une machine neuve de ce jeu, d'après config.yml ; IllegalArgumentException pour un jeu inconnu. */
     public static String profilParDefaut(String jeu, Settings settings) {
         if (MACHINE_A_SOUS.equals(jeu)) {

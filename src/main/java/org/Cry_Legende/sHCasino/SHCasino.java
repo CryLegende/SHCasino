@@ -6,6 +6,7 @@ import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Identifiants;
 import org.Cry_Legende.sHCasino.donnees.Lectures;
+import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
@@ -14,8 +15,11 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.machines.Jeux;
+import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.machines.Registre;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -25,6 +29,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import java.io.File;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -53,6 +58,10 @@ public final class SHCasino extends JavaPlugin {
     /** Créés par appliquer(), une fois la base lue, juste avant que pret passe à vrai ; jamais avant. */
     private Caisses caisses;
     private GainsDus gains;
+    /** Les machines posées ; publié avec les caisses et les gains dus, avant que pret passe à vrai ; jamais avant. */
+    private volatile Registre registre;
+    /** Les jeux qui ont un moteur, enregistrés au démarrage ; un modèle dont le jeu n'y est pas reste une décoration. */
+    private final Jeux jeux = new Jeux();
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
     private volatile boolean pret;
 
@@ -110,6 +119,19 @@ public final class SHCasino extends JavaPlugin {
     /** Les gains dus, chargés une fois ; ne se touche que sur le fil du serveur ; null tant que pret() est faux. */
     public GainsDus gains() {
         return this.pret ? this.gains : null;
+    }
+
+    /**
+     * Les machines posées. Valable seulement quand pret() est vrai, null avant. Se lit sur n'importe quel fil ; ajouter et
+     * retirer une machine ne se fait que sur le fil du serveur.
+     */
+    public Registre registre() {
+        return this.pret ? this.registre : null;
+    }
+
+    /** Les jeux qui ont un moteur ; toujours disponible, sur n'importe quel fil. */
+    public Jeux jeux() {
+        return this.jeux;
     }
 
     /**
@@ -243,8 +265,10 @@ public final class SHCasino extends JavaPlugin {
     private void lire(Lectures lectures) {
         Map<UUID, Long> soldes;
         List<Lectures.GainDuLu> dus;
+        List<Operation.MachineEcrite> machines;
         try {
             Identifiants.auDessusDe(lectures.plusGrandNumero());
+            machines = lectures.machines(settings().serveur());
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
         } catch (SQLException | RuntimeException e) {
@@ -254,17 +278,18 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         try {
-            getServer().getScheduler().runTask(this, () -> appliquer(soldes, dus));
+            getServer().getScheduler().runTask(this, () -> appliquer(soldes, dus, machines));
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête avant la fin de la lecture : il n'y a plus rien à mettre en place
         }
     }
 
     /**
-     * Fil du serveur : des caisses et des gains dus neufs sont créés et chargés une fois, ils prennent leur place, les
-     * joueurs déjà en ligne sont payés, puis le jeu s'ouvre. Une lecture refusée ne met rien en place.
+     * Fil du serveur : le registre des machines, des caisses et des gains dus neufs sont créés et chargés une fois, ils
+     * prennent leur place, les joueurs déjà en ligne sont payés, puis le jeu s'ouvre. Une lecture refusée ne met rien en
+     * place ; une machine illisible est ignorée, avec une ligne à la console.
      */
-    private void appliquer(Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus) {
+    private void appliquer(Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines) {
         if (!isEnabled()) {
             return;
         }
@@ -277,8 +302,10 @@ public final class SHCasino extends JavaPlugin {
             getLogger().severe(messages().brut("console.lecture-impossible", Map.of("detail", cause(e))));
             return;
         }
+        Registre posees = machinesLues(machines);
         this.caisses = lues;
         this.gains = aPayer;
+        this.registre = posees;
         for (Player joueur : getServer().getOnlinePlayers()) {
             try {
                 aPayer.connexion(joueur.getUniqueId());
@@ -287,8 +314,35 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         this.pret = true;
-        getLogger().info(messages().brut("console.pret", Map.of("caisses", String.valueOf(lues.toutes().size()),
-                "gains", String.valueOf(aPayer.enAttente()))));
+        getLogger().info(messages().brut("console.pret", Map.of("machines", String.valueOf(posees.toutes().size()),
+                "caisses", String.valueOf(lues.toutes().size()), "gains", String.valueOf(aPayer.enAttente()))));
+    }
+
+    /**
+     * Le registre des machines lues en base. Une ligne illisible (sans île, mise nulle…) ou dont le bloc est déjà pris par
+     * une machine plus ancienne est ignorée, une ligne par machine à la console : les autres machines se chargent.
+     */
+    private Registre machinesLues(List<Operation.MachineEcrite> lignes) {
+        Registre posees = new Registre();
+        List<Machine> lues = new ArrayList<>(lignes.size());
+        for (Operation.MachineEcrite ligne : lignes) {
+            try {
+                lues.add(Machine.depuis(ligne));
+            } catch (RuntimeException e) {
+                getLogger().warning(messages().brut("console.machine-illisible",
+                        Map.of("id", String.valueOf(ligne.id()), "detail", String.valueOf(e.getMessage()))));
+            }
+        }
+        if (posees.charger(lues) < lues.size()) {
+            for (Machine machine : lues) {
+                if (posees.parId(machine.id()).filter(presente -> presente == machine).isEmpty()) {
+                    getLogger().warning(messages().brut("console.machine-illisible", Map.of("id", String.valueOf(machine.id()),
+                            "detail", "une autre machine occupe déjà le bloc " + machine.bloc().x() + " " + machine.bloc().y() + " "
+                                    + machine.bloc().z() + " de " + machine.bloc().monde())));
+                }
+            }
+        }
+        return posees;
     }
 
     /** Ce que dit une erreur de rechargement : son message, ou son nom quand elle n'en a pas. */
