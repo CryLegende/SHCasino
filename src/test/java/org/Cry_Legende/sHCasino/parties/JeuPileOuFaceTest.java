@@ -82,4 +82,12 @@ class JeuPileOuFaceTest {
             assertEquals("Face", JeuPileOuFace.cote(messages, Duel.Cote.FACE));
         }
     }
+
+    /** Le gagnant lit contre qui il a gagné : le nom de celui qu'il a battu, jamais le sien, que ce soit celui qui a ouvert ou celui qui a relevé. */
+    @Test void leGagnantLitLeNomDeCeluiQuIlABattu() {
+        UUID a = new UUID(2, 1), b = new UUID(2, 2);
+        assertEquals("BOB", JeuPileOuFace.Dernier.de(a, true, "ALICE", "BOB", Duel.Cote.PILE, 950_000).perdant());
+        assertEquals("ALICE", JeuPileOuFace.Dernier.de(b, false, "ALICE", "BOB", Duel.Cote.FACE, 950_000).perdant());
+        assertEquals(a, JeuPileOuFace.Dernier.de(a, true, "ALICE", "BOB", Duel.Cote.PILE, 950_000).gagnant());
+    }
 }

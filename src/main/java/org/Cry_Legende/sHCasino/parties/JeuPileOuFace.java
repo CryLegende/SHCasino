@@ -34,7 +34,13 @@ import java.util.logging.Level;
 public final class JeuPileOuFace implements Jeu, Duels.Suites {
 
     /** Ce que le versement du gain doit dire d'un duel dont la table est déjà revenue au repos. */
-    private record Dernier(UUID gagnant, String perdant, Duel.Cote sortie, long gain) { }
+    record Dernier(UUID gagnant, String perdant, Duel.Cote sortie, long gain) {
+
+        /** Le gagnant, le nom de celui qu'il a battu (jamais le sien), le côté sorti et ce qu'il gagne. */
+        static Dernier de(UUID gagnant, boolean challengerGagne, String nomChallenger, String nomAdversaire, Duel.Cote sortie, long gain) {
+            return new Dernier(gagnant, challengerGagne ? nomAdversaire : nomChallenger, sortie, gain);
+        }
+    }
 
     private final SHCasino plugin;
     /**
@@ -225,7 +231,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         String nomGagnant = challengerGagne ? duel.nomChallenger() : duel.nomAdversaire();
         String nomPerdant = challengerGagne ? duel.nomAdversaire() : duel.nomChallenger();
         long gain = r.partage().gain();
-        this.derniers.put(table.id(), new Dernier(r.gagnant(), nomGagnant, r.sortie(), gain));
+        this.derniers.put(table.id(), Dernier.de(r.gagnant(), challengerGagne, duel.nomChallenger(), duel.nomAdversaire(), r.sortie(), gain));
         String cote = cote(messages, r.sortie());
         resultat(r.gagnant(), "gagne", Map.of("cote", cote, "gain", Prix.ecrire(gain), "adversaire", nomPerdant), "gain");
         Map<String, String> perdu = Map.of("cote", cote, "gain", Prix.ecrire(gain), "adversaire", nomGagnant);
