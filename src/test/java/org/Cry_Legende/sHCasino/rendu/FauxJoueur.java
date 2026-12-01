@@ -6,6 +6,7 @@ import org.bukkit.entity.Player;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 /** Un joueur qui note les titres qu'on lui montre et les sons qu'on lui joue, sans serveur ; tout le reste ne fait rien. */
 final class FauxJoueur {
@@ -17,6 +18,7 @@ final class FauxJoueur {
     final List<Title> titres = new ArrayList<>();
     final List<Entendu> sons = new ArrayList<>();
     final Player joueur;
+    final UUID id = UUID.randomUUID();
 
     FauxJoueur() {
         this.joueur = (Player) Proxy.newProxyInstance(FauxJoueur.class.getClassLoader(), new Class<?>[]{Player.class},
@@ -24,6 +26,9 @@ final class FauxJoueur {
                     if (methode.getName().equals("showTitle") && args != null && args.length == 1) {
                         titres.add((Title) args[0]);
                         return null;
+                    }
+                    if (methode.getName().equals("getUniqueId")) {
+                        return id;
                     }
                     Class<?> type = methode.getReturnType();
                     if (type == boolean.class) {

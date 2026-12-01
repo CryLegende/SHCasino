@@ -30,7 +30,8 @@ import java.util.function.Supplier;
 /**
  * La fenêtre de la caisse : un champ pour un montant et deux boutons, déposer et retirer, puis Annuler. Le joueur tape son
  * montant, choisit ce qu'il en fait, et la suite reçoit le texte tel qu'il l'a tapé avec le bouton choisi ; ce que vaut ce
- * texte (un montant, ou pas) est jugé par celui qui reçoit. Un bouton ne vaut qu'une fois et que pour la fenêtre qui vient
+ * texte (un montant, ou pas) est jugé par celui qui reçoit. La fenêtre reste à l'écran après le clic : la suite la remplace
+ * (la même avec la raison d'un refus, ou le menu), sinon elle se ferme d'elle-même. Un bouton ne vaut qu'une fois et que pour la fenêtre qui vient
  * de s'ouvrir : un bouton d'une fenêtre plus ancienne n'a plus d'effet.
  */
 public final class DialogueMontant implements Listener {
@@ -68,7 +69,7 @@ public final class DialogueMontant implements Listener {
 
     /**
      * Ouvre la fenêtre. {@code lignes} s'affichent d'abord (deux lignes de titre, puis l'état de la caisse) : le titre de la
-     * fenêtre reste vide. {@code suite} est lancée sur le fil du serveur, fenêtre déjà fermée, quand le joueur dépose ou
+     * fenêtre reste vide. {@code suite} est lancée sur le fil du serveur, fenêtre encore à l'écran, quand le joueur dépose ou
      * retire ; Annuler et Échap ne la lancent pas.
      */
     public void ouvrir(Player joueur, List<Component> lignes, BiConsumer<Player, Saisie> suite) {
@@ -85,7 +86,8 @@ public final class DialogueMontant implements Listener {
                 .action(DialogAction.customClick(Key.key(NAMESPACE, "caisse/" + jeton + "/retrait"), null)).build();
         ActionButton annuler = ActionButton.builder(t.texte("dialogue.caisse.annuler", Map.of())).width(150)
                 .action(DialogBlindness.closeAction()).build();
-        DialogBase base = DialogBase.builder(Component.empty()).canCloseWithEscape(true).body(corps)
+        // gardée à l'écran après un clic : un montant refusé la remplace par la même fenêtre avec sa raison, sans clignoter
+        DialogBase base = DialogBlindness.stayOpen(DialogBase.builder(Component.empty())).canCloseWithEscape(true).body(corps)
                 .inputs(List.of(DialogInput.text("montant", t.texte("dialogue.caisse.champ", Map.of())).width(LARGEUR)
                         .maxLength(24).build()))
                 .build();

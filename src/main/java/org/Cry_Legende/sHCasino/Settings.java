@@ -24,6 +24,8 @@ import java.util.Set;
  *                        droit maintenu : le second ne compte pas (0 = tous les clics comptent)
  * @param relacheMs       après un clic maintenu, temps sans aucun clic (millisecondes) avant qu'un clic compte de nouveau ;
  *                        jamais plus petit que {@code clicMaintenuMs}
+ * @param refusIntervalleMs un même refus ne se remontre à un joueur (texte sous le viseur et son) qu'après ce temps, en
+ *                          millisecondes : un clic droit maintenu ou des clics rapides ne le répètent pas à chaque clic
  * @param mises           mises proposées, en centimes, de la plus petite à la plus grande
  * @param refusBaseSecondes une nouvelle partie est refusée quand la plus ancienne écriture en base attend depuis plus
  *                          longtemps que ça (ou dès qu'une écriture échoue)
@@ -33,7 +35,7 @@ import java.util.Set;
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
-                       int confirmationSecondes, int clicMaintenuMs, int relacheMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
+                       int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
                        String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
@@ -78,6 +80,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 booleen(c, "jouer.confirmation-premier-clic"),
                 entier(c, "jouer.confirmation-secondes", 1),
                 clicMaintenu, relache,
+                entier(c, "jouer.refus-intervalle-ms", 0),
                 entier(c, "machines.max-ouvertes-par-ile", 1),
                 mises, miseParDefaut,
                 nonVide(c, "machines.profil-machine-a-sous"), nonVide(c, "machines.profil-roulette"),

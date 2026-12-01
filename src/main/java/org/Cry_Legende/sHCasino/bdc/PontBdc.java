@@ -45,12 +45,12 @@ import java.util.UUID;
  */
 public final class PontBdc implements Listener {
 
-    /** Un clic droit sur un modèle du casino, tel qu'il part vers le fil du serveur. */
-    public record Clic(UUID joueur, CleBloc bloc, String interaction, boolean accroupi) {
-    }
-
-    /** Une pose de modèle du casino, telle qu'elle part vers le fil du serveur. */
-    private record Pose(String modele, CleBloc bloc, BlockFace face, Location lieu) {
+    /**
+     * Un clic droit sur un modèle du casino, tel qu'il part vers le fil du serveur : le nom du modèle cliqué et la face
+     * contre laquelle il est posé (null si BDC ne la donne pas) disent ce qu'il pourrait devenir s'il n'est pas encore une
+     * machine.
+     */
+    public record Clic(UUID joueur, CleBloc bloc, String modele, BlockFace face, String interaction, boolean accroupi) {
     }
 
     private final SHCasino plugin;
@@ -82,8 +82,10 @@ public final class PontBdc implements Listener {
             return;
         }
         Player joueur = e.getPlayer();
-        Clic clic = new Clic(joueur.getUniqueId(), CleBloc.de(e.getCustomBlock().getLocation()),
-                e.getConfiguredInteraction().getIdentifier(), joueur.isSneaking());
+        CustomBlockRotation rotation = e.getCustomBlock().getRotation();
+        Clic clic = new Clic(joueur.getUniqueId(), CleBloc.de(e.getCustomBlock().getLocation()), e.getCustomBlock().getName(),
+                rotation == null ? null : rotation.getAttachedFace(), e.getConfiguredInteraction().getIdentifier(),
+                joueur.isSneaking());
         auServeur(() -> this.plugin.aiguillage().clic(clic));
     }
 
@@ -107,42 +109,60 @@ public final class PontBdc implements Listener {
             return;
         }
         CustomBlockRotation rotation = b.getRotation();
-        Pose pose = new Pose(b.getName(), CleBloc.de(b.getLocation()), rotation == null ? null : rotation.getAttachedFace(),
-                b.getLocation().clone());
-        auServeur(() -> poser(pose));
+        String modele = b.getName();
+        CleBloc bloc = CleBloc.de(b.getLocation());
+        BlockFace face = rotation == null ? null : rotation.getAttachedFace();
+        auServeur(() -> enregistrer(modele, bloc, face));
     }
 
     /**
-     * Fil du serveur : seul un modèle posé au sol sur une île devient une machine (fermée, mise et profil par défaut) ; au
-     * mur, au plafond ou hors d'une île, il reste une décoration.
+     * Fil du serveur : le modèle du casino posé là devient une machine (fermée, mise et profil par défaut) s'il est posé au
+     * sol sur une île et que son bloc BDC est toujours là ; au mur, au plafond ou hors d'une île, il reste une décoration.
+     * Sert à la pose, et au clic de qui gère l'île sur un modèle posé sans que le casino l'ait enregistré (posé pendant
+     * son absence, ou sa ligne perdue). Rend la machine créée, vide sinon.
      */
-    private void poser(Pose pose) {
-        if (!this.plugin.pret() || !Reperes.auSol(pose.face()) || !blocPresent(pose.lieu())) {
-            return;
+    public Optional<Machine> enregistrer(String nomModele, CleBloc bloc, BlockFace face) {
+        FilPrincipal.verifier("enregistrement d'une machine");
+        if (!this.plugin.pret() || !Reperes.auSol(face)) {
+            return Optional.empty();
         }
-        Modele modele = this.plugin.modeles().get(pose.modele());
-        Optional<AccesIle.Ile> ile = this.plugin.acces().ileA(pose.lieu());
-        if (modele == null || ile.isEmpty()) {
-            return;
+        World monde = this.plugin.getServer().getWorld(bloc.monde());
+        Modele modele = this.plugin.modeles().get(nomModele);
+        if (monde == null || modele == null) {
+            return Optional.empty();
+        }
+        Location lieu = lieu(monde, bloc);
+        if (!blocPresent(lieu)) {
+            return Optional.empty();
+        }
+        Optional<AccesIle.Ile> ile = this.plugin.acces().ileA(lieu);
+        if (ile.isEmpty()) {
+            return Optional.empty();
         }
         // la ligne d'un bloc disparu pendant l'absence du plugin, que son chunk n'a pas encore fait partir
-        this.plugin.registre().a(pose.bloc()).ifPresent(this.plugin::retirerMachine);
-        Machine m = new Machine(Identifiants.prochain(), pose.bloc(), pose.modele(), ile.get().id(), false,
+        this.plugin.registre().a(bloc).ifPresent(this.plugin::retirerMachine);
+        Machine m = new Machine(Identifiants.prochain(), bloc, nomModele, ile.get().id(), false,
                 this.plugin.settings().miseParDefaut(), Modeles.profilParDefaut(modele.jeu(), this.plugin.settings()), null,
                 Machine.RecordGain.AUCUN, System.currentTimeMillis());
-        if (this.plugin.registre().ajouter(m)) {
-            this.plugin.ecrivain().ajouter(m.instantane(this.plugin.settings().serveur()));
+        if (!this.plugin.registre().ajouter(m)) {
+            return Optional.empty();
         }
+        if (!this.plugin.ecrivain().ajouter(m.instantane(this.plugin.settings().serveur()))) {
+            this.plugin.getLogger().warning("machine " + m.id() + " posée en " + bloc.monde() + " " + bloc.x() + " " + bloc.y() + " "
+                    + bloc.z() + " sans être écrite en base, l'écriture est arrêtée : elle redevient une décoration au"
+                    + " prochain démarrage, son propriétaire la reprend d'un clic");
+        }
+        return Optional.of(m);
     }
 
-    /** Fil d'une région : une machine qui tourne ne se casse pas ; décidé d'après {@link Machine#occupee()} seulement. */
+    /**
+     * Fil d'une région : une machine qui tourne ne se casse pas, ni d'un coup, ni par une commande, ni remplacée par une
+     * autre décoration ; décidé d'après le registre et {@link Machine#occupee()} seulement, pas d'après modeles.yml (une
+     * machine dont l'équipe a retiré le modèle est encore une machine).
+     */
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void cassePendantUnePartie(CustomBlockBreakEvent e) {
-        if (!this.plugin.pret() || !casino(e.getCustomBlock())) {
-            return;
-        }
-        Registre registre = this.plugin.registre();
-        Optional<Machine> m = registre == null ? Optional.empty() : registre.a(CleBloc.de(e.getCustomBlock().getLocation()));
+        Optional<Machine> m = machineA(e.getCustomBlock());
         if (m.isPresent() && m.get().occupee()) {
             e.setCancelled(true);
             sousTitre(e.getPlayer(), "sous-titres.casse-en-cours");
@@ -151,7 +171,7 @@ public final class PontBdc implements Listener {
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void casse(CustomBlockBreakEvent e) {
-        if (!this.plugin.pret() || !casino(e.getCustomBlock())) {
+        if (machineA(e.getCustomBlock()).isEmpty()) {
             return;
         }
         CleBloc bloc = CleBloc.de(e.getCustomBlock().getLocation());
@@ -160,6 +180,12 @@ public final class PontBdc implements Listener {
                 this.plugin.registre().a(bloc).ifPresent(this.plugin::retirerMachine);
             }
         });
+    }
+
+    /** La machine enregistrée au bloc de cette décoration ; vide quand le casino n'est pas prêt. Sur n'importe quel fil. */
+    private Optional<Machine> machineA(CustomBlock bloc) {
+        Registre registre = this.plugin.pret() ? this.plugin.registre() : null;
+        return registre == null ? Optional.empty() : registre.a(CleBloc.de(bloc.getLocation()));
     }
 
     /** Un bloc cassé pendant que SHCasino n'était pas là : sa machine part un tick après le retour de son chunk. */
@@ -195,7 +221,8 @@ public final class PontBdc implements Listener {
             return;
         }
         for (Machine m : this.plugin.registre().duChunk(cle)) {
-            if (m.retiree() || service.isCustomBlockOnLocation(lieu(monde, m.bloc()))) {
+            // deux preuves avant d'effacer : le bloc BDC n'est plus là, et le rendu de BDC ne le dessine plus
+            if (m.retiree() || service.isCustomBlockOnLocation(lieu(monde, m.bloc())) || Animation.dessinee(m.bloc())) {
                 continue;
             }
             this.plugin.getLogger().info(this.plugin.messages().brut("console.machine-retiree", Map.of("id", String.valueOf(m.id()),
@@ -217,10 +244,14 @@ public final class PontBdc implements Listener {
         chunks.forEach(this::verifier);
     }
 
-    /** Fil du serveur : le bloc BDC posé là existe encore (il a pu être cassé entre sa pose et ce tick). */
+    /**
+     * Fil du serveur : le bloc BDC posé là existe encore (il a pu être cassé entre sa pose et ce tick). Faux quand son
+     * chunk n'est plus chargé : le lire le chargerait d'un coup, sur le fil du serveur.
+     */
     private boolean blocPresent(Location lieu) {
         CustomBlockService service = service();
-        return service != null && service.isCustomBlockOnLocation(lieu);
+        return service != null && lieu.getWorld().isChunkLoaded(lieu.getBlockX() >> 4, lieu.getBlockZ() >> 4)
+                && service.isCustomBlockOnLocation(lieu);
     }
 
     /** Le service des blocs de BDC ; null quand BDC n'est pas allumé (rien ne se décide alors sur l'absence d'un bloc). */

@@ -10,6 +10,7 @@ import org.bukkit.block.Block;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
@@ -18,8 +19,13 @@ import java.util.function.Consumer;
  */
 public final class Animation {
 
-    /** Les modèles dont l'animation de partie manque, déjà signalés à la console (une fois chacun). */
+    static final String ABSENTE = "console.animation-absente";
+    static final String SANS_BLOC = "console.animation-sans-bloc";
+
+    /** « modèle/raison » déjà signalés à la console (une fois chacun). */
     private static final Set<String> SIGNALES = ConcurrentHashMap.newKeySet();
+    /** Une panne de BDC pendant l'animation d'une décoration, déjà signalée (une fois). */
+    private static final AtomicBoolean PANNE_DECORATION = new AtomicBoolean();
 
     private Animation() {
     }
@@ -27,29 +33,65 @@ public final class Animation {
     /**
      * Comme un clic sans casino : l'animation de clic BDC de cette zone cliquable, qui ne repart pas si elle joue déjà. Le
      * casino annule tous les clics sur ses modèles ; une machine qui n'est qu'une décoration bouge ainsi comme les autres.
+     * Une panne de BDC (modèle qu'il n'a pas su lire…) ne remonte pas jusqu'au clic : {@code avertir} la reçoit une fois.
      */
-    public static void decoration(CleBloc bloc, String interaction) {
+    public static void decoration(CleBloc bloc, String interaction, Consumer<RuntimeException> avertir) {
         DisplayRenderer rendu = rendu();
         Block b = bloc(bloc);
-        if (rendu != null && b != null) {
+        if (rendu == null || b == null) {
+            return;
+        }
+        try {
             rendu.clicked(b, interaction);
+        } catch (RuntimeException e) {
+            if (PANNE_DECORATION.compareAndSet(false, true)) {
+                avertir.accept(e);
+            }
         }
     }
 
     /**
      * L'animation nommée du modèle (son {@code animation} de modeles.yml) depuis son début, pour tous ceux qui voient la
-     * machine. Rend faux quand BDC ne la joue pas (bloc absent, animation inconnue ou en boucle) ; {@code avertir} reçoit
-     * alors le nom du modèle, une seule fois par modèle.
+     * machine. Rend faux quand BDC ne la joue pas. {@code avertir} reçoit alors la clé de messages.yml de la ligne de
+     * console à écrire, une seule fois par modèle et par raison : {@code console.animation-absente} quand le modèle n'a
+     * pas cette animation (ou qu'elle tourne en boucle), {@code console.animation-sans-bloc} quand BDC ne dessine pas ce
+     * bloc (pas dessiné par paquets, ou rendu éteint).
      */
     public static boolean partie(CleBloc bloc, Modele modele, Consumer<String> avertir) {
         DisplayRenderer rendu = rendu();
         Block b = bloc(bloc);
-        DisplayRenderer.PlayResult r = rendu == null || b == null ? DisplayRenderer.PlayResult.NO_BLOCK
-                : rendu.play(b, modele.animation(), null);
-        if (r != DisplayRenderer.PlayResult.PLAYED && SIGNALES.add(modele.id())) {
-            avertir.accept(modele.id());
+        String raison;
+        if (rendu == null || b == null) {
+            raison = SANS_BLOC;
+        } else {
+            DisplayRenderer.PlayResult r = rendu.play(b, modele.animation(), null);
+            if (r == DisplayRenderer.PlayResult.PLAYED) {
+                return true;
+            }
+            raison = r == DisplayRenderer.PlayResult.NO_BLOCK ? SANS_BLOC : ABSENTE;
         }
-        return r == DisplayRenderer.PlayResult.PLAYED;
+        if (SIGNALES.add(modele.id() + "/" + raison)) {
+            avertir.accept(raison);
+        }
+        return false;
+    }
+
+    /**
+     * Vrai quand le rendu de BDC dessine encore un bloc à cet endroit : une seconde preuve, prise dans son index, avant de
+     * retirer une machine dont le bloc semble avoir disparu. Faux quand BDC ne le sait pas (rendu éteint, bloc pas dessiné
+     * par paquets).
+     */
+    public static boolean dessinee(CleBloc bloc) {
+        DisplayRenderer rendu = rendu();
+        Block b = bloc(bloc);
+        if (rendu == null || b == null) {
+            return false;
+        }
+        try {
+            return rendu.animations(b) != null;
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private static DisplayRenderer rendu() {

@@ -38,6 +38,7 @@ import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.menus.Menus;
 import org.Cry_Legende.sHCasino.parties.Aiguillage;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
+import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Retours;
@@ -174,6 +175,11 @@ public final class SHCasino extends JavaPlugin {
     /** Où va un clic sur un modèle du casino ; toujours disponible. Fil du serveur. */
     public Aiguillage aiguillage() {
         return this.aiguillage;
+    }
+
+    /** Le pont avec BlockDisplayCreator ; null quand BDC n'est pas là (aucun clic sur un modèle n'arrive alors). */
+    public PontBdc pont() {
+        return this.pont;
     }
 
     /**
@@ -328,7 +334,7 @@ public final class SHCasino extends JavaPlugin {
         }
         this.sons = new Sons(this::settings, (nom, cle) -> getLogger().warning(messages().brut("console.son-inconnu",
                 Map.of("nom", nom, "son", cle))));
-        this.retours = new Retours(this::messages, this.sons);
+        this.retours = new Retours(this::messages, this.sons, System::currentTimeMillis, () -> settings().refusIntervalleMs());
         // l'aveuglement enregistre lui-même ses écouteurs
         this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
         this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
@@ -344,6 +350,7 @@ public final class SHCasino extends JavaPlugin {
         // les joueurs déjà en ligne sont payés par appliquer() ; ceux qui arrivent ensuite, par cet écouteur
         getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
                 () -> settings().delaiGainsDusTicks(), getLogger()::warning), this);
+        this.jeux.enregistrer(new JeuMachineASous(this));
         this.aiguillage = new Aiguillage(this);
         getServer().getPluginManager().registerEvents(this.aiguillage, this);
         if (getServer().getPluginManager().isPluginEnabled("BlockDisplayCreator")) {

@@ -857,6 +857,10 @@ class ServicePartiesTest {
         assertEquals(1, ecrites().stream().filter(op -> op instanceof Operation.IleSupprimee).count());
         assertEquals(2, ecrites().stream().filter(op -> op instanceof Operation.GainDuSolde).count(),
                 "le gagnant et le chef, une fois chacun");
+        List<Operation> apres = ecrites().subList(ecrites().indexOf(ecrites().stream()
+                .filter(op -> op instanceof Operation.IleSupprimee).findFirst().orElseThrow()), ecrites().size());
+        assertTrue(apres.stream().noneMatch(op -> op instanceof Operation.MachineEcrite),
+                "la fin de la partie d'une machine retirée n'écrit pas la machine : " + apres);
     }
 
     // --- l'argent ne se crée ni ne se perd, même en panne ----------------------------------------------------------

@@ -12,20 +12,25 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 
 /**
  * Le menu d'une machine pour qui la gère (le chef de l'île, ou un membre qui a le droit d'île « Gérer le casino ») : son
  * ouverture, sa mise, et la caisse de l'île. Un réglage qui change redessine le menu sans le fermer. Chaque clic revérifie
- * que le casino est prêt, que la machine est toujours posée et que le joueur la gère encore. Fil du serveur.
+ * que le casino est prêt, que la machine est toujours posée et que le joueur la gère encore ; sinon le menu se ferme et
+ * le joueur lit pourquoi sous son viseur. Un réglage refusé dit sa raison sur le bouton cliqué, là où le joueur regarde ;
+ * un montant refusé rouvre la fenêtre de la caisse avec sa raison sous l'état de la caisse. Fil du serveur.
  */
 public final class MenuProprietaire extends Menu {
 
@@ -34,8 +39,16 @@ public final class MenuProprietaire extends Menu {
     /** Les boutons que le fichier doit écrire. */
     public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "fermer");
 
+    /** Un code de couleur ou de style écrit par un joueur (&a, &l, &#12ab34, §k…). */
+    private static final Pattern CODE_COULEUR = Pattern.compile("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])");
+    /** Longueur montrée au plus d'un texte tapé par le joueur, repris dans la raison d'un refus. */
+    private static final int SAISIE_MONTREE = 24;
+
     private final SHCasino plugin;
     private final Machine machine;
+    /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au réglage suivant ; null sinon. */
+    private String boutonRefuse;
+    private Component raison;
 
     public MenuProprietaire(SHCasino plugin, Machine machine) {
         super(plugin.menuProprietaire().lignes(), plugin.messages().texte("menus.proprietaire.titre",
@@ -45,12 +58,33 @@ public final class MenuProprietaire extends Menu {
         dessiner();
     }
 
-    /** Le nom donné à la machine, sinon celui de son jeu (messages.yml, section noms). */
+    /**
+     * Le nom donné à la machine, sinon celui de son modèle, sinon celui de son jeu (messages.yml, section noms). Le nom
+     * donné par un joueur est rendu sans ses codes & : il ne colore pas le titre.
+     */
     static String nom(SHCasino plugin, Machine machine) {
         if (machine.nom() != null && !machine.nom().isBlank()) {
-            return machine.nom();
+            return sansCodes(machine.nom());
         }
-        return nomDuJeu(plugin, plugin.modeles().get(machine.modele()));
+        String duModele = plugin.messages().brut("noms.modeles." + machine.modele(), Map.of());
+        return duModele.isEmpty() ? nomDuJeu(plugin, plugin.modeles().get(machine.modele())) : duModele;
+    }
+
+    /** Un texte tapé par un joueur, sans ses codes de couleur (& ou § suivi d'un code) : il se montre tel quel. */
+    static String sansCodes(String texte) {
+        String avant;
+        String apres = texte;
+        do {
+            avant = apres;
+            apres = CODE_COULEUR.matcher(avant).replaceAll("");
+        } while (!apres.equals(avant));
+        return apres.strip();
+    }
+
+    /** Un texte tapé par un joueur, tel quel et pas plus long que ce qu'un champ de la fenêtre accepte. */
+    static Component saisie(String texte) {
+        String court = texte.length() <= SAISIE_MONTREE ? texte : texte.substring(0, SAISIE_MONTREE) + "…";
+        return Component.text(court);
     }
 
     private static String nomDuJeu(SHCasino plugin, Modele modele) {
@@ -74,16 +108,30 @@ public final class MenuProprietaire extends Menu {
         boolean ouverte = this.machine.ouverte();
         poser(c.caseDe("ouverture"), objetSimple(c.objet("ouverture", ouverte ? "objet-active" : "objet-eteint"),
                 t.texte(ouverte ? "menus.proprietaire.ouverture.nom-ouverte" : "menus.proprietaire.ouverture.nom-fermee", v),
-                t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
-                        : "menus.proprietaire.ouverture.description-fermee", v)),
+                avecRaison("ouverture", t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
+                        : "menus.proprietaire.ouverture.description-fermee", v))),
                 e -> basculer((Player) e.getWhoClicked()));
         poser(c.caseDe("mise"), objetSimple(c.objet("mise", "objet"), t.texte("menus.proprietaire.mise.nom", v),
-                t.lignes("menus.proprietaire.mise.description", v)),
+                avecRaison("mise", t.lignes("menus.proprietaire.mise.description", v))),
                 e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
         poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
                 t.lignes("menus.proprietaire.caisse.description", v)), e -> caisse((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
                 e -> e.getWhoClicked().closeInventory());
+    }
+
+    /**
+     * La description d'un bouton, précédée de la raison de son dernier refus s'il vient d'être refusé : le joueur la lit
+     * dans l'infobulle du bouton qu'il vient de cliquer.
+     */
+    private List<Component> avecRaison(String bouton, List<Component> lignes) {
+        if (this.raison == null || !bouton.equals(this.boutonRefuse)) {
+            return lignes;
+        }
+        List<Component> toutes = new ArrayList<>(lignes.size() + 1);
+        toutes.add(this.raison);
+        toutes.addAll(lignes);
+        return toutes;
     }
 
     /** Ce que les textes du menu et de la fenêtre de la caisse peuvent dire de la machine et de la caisse de son île. */
@@ -100,13 +148,20 @@ public final class MenuProprietaire extends Menu {
                 "max", String.valueOf(this.plugin.settings().maxOuvertesParIle()));
     }
 
-    /** Chaque clic revérifie : casino prêt, machine toujours là, joueur toujours chef ou titulaire du droit CASINO. */
+    /**
+     * Chaque clic revérifie : casino prêt, machine toujours là, joueur toujours chef ou titulaire du droit CASINO. Sinon
+     * le menu se ferme et le joueur lit pourquoi sous son viseur, avec le son « refus ».
+     */
     private boolean gere(Player joueur) {
-        if (this.plugin.pret() && !this.machine.retiree()
-                && this.plugin.acces().role(joueur, this.machine.ile()).orElse(Role.VISITEUR) == Role.GESTIONNAIRE) {
+        String perdu = !this.plugin.pret() ? Refus.INDISPONIBLE.cle()
+                : this.machine.retiree() ? "sous-titres.machine-retiree"
+                : this.plugin.acces().role(joueur, this.machine.ile()).orElse(Role.VISITEUR) != Role.GESTIONNAIRE
+                ? "sous-titres.plus-gestionnaire" : null;
+        if (perdu == null) {
             return true;
         }
         joueur.closeInventory();
+        this.plugin.retours().avertir(joueur, perdu, Map.of());
         return false;
     }
 
@@ -115,7 +170,7 @@ public final class MenuProprietaire extends Menu {
             return;
         }
         Modele modele = this.plugin.modeles().get(this.machine.modele());
-        retour(joueur, this.plugin.reglages().basculer(this.machine, this.plugin.settings().maxOuvertesParIle(),
+        retour(joueur, "ouverture", this.plugin.reglages().basculer(this.machine, this.plugin.settings().maxOuvertesParIle(),
                 modele != null && this.plugin.jeux().de(modele.jeu()).isPresent()));
     }
 
@@ -123,11 +178,13 @@ public final class MenuProprietaire extends Menu {
         if (!gere(joueur)) {
             return;
         }
-        retour(joueur, this.plugin.reglages().changerMise(this.machine, this.plugin.settings().mises(), precedente));
+        retour(joueur, "mise", this.plugin.reglages().changerMise(this.machine, this.plugin.settings().mises(), precedente));
     }
 
-    private void retour(Player joueur, Reglages.Issue issue) {
+    /** Un réglage fait redessine le menu ; un réglage refusé montre sa raison sur le bouton cliqué, avec le son « refus ». */
+    private void retour(Player joueur, String bouton, Reglages.Issue issue) {
         if (issue.ok()) {
+            this.raison = null;
             this.plugin.sons().jouer(joueur, "clic");
             dessiner();
             return;
@@ -140,10 +197,13 @@ public final class MenuProprietaire extends Menu {
         };
         if (cle == null) {
             // la machine vient de disparaître sous la main du joueur : plus rien à régler, le menu se ferme
-            joueur.closeInventory();
+            gere(joueur);
             return;
         }
-        this.plugin.messages().envoyer(joueur, cle, Map.of("ouvertes", String.valueOf(issue.ouvertes()), "max", String.valueOf(issue.max())));
+        this.boutonRefuse = bouton;
+        this.raison = this.plugin.messages().texte(cle, Map.of("ouvertes", String.valueOf(issue.ouvertes()),
+                "max", String.valueOf(issue.max())));
+        dessiner();
         this.plugin.sons().jouer(joueur, "refus");
     }
 
@@ -153,11 +213,28 @@ public final class MenuProprietaire extends Menu {
         }
         this.plugin.sons().jouer(joueur, "navigation");
         joueur.closeInventory();
-        this.plugin.dialogueMontant().ouvrir(joueur, this.plugin.messages().lignes("dialogue.caisse.titre", variables()),
-                this::apresSaisie);
+        ouvrirFenetre(joueur, null);
     }
 
-    /** Fil du serveur, fenêtre fermée : le montant tapé, puis le guichet, puis le menu rouvert à jour. */
+    /** La fenêtre de la caisse, avec sous l'état de la caisse la raison du montant qui vient d'être refusé (null : aucune). */
+    private void ouvrirFenetre(Player joueur, Component raisonDuRefus) {
+        List<Component> lignes = new ArrayList<>(this.plugin.messages().lignes("dialogue.caisse.titre", variables()));
+        if (raisonDuRefus != null) {
+            lignes.add(raisonDuRefus);
+        }
+        this.plugin.dialogueMontant().ouvrir(joueur, lignes, this::apresSaisie);
+    }
+
+    /** Un montant refusé : la fenêtre revient avec sa raison, et le son « refus ». */
+    private void refuserMontant(Player joueur, Component raisonDuRefus) {
+        this.plugin.sons().jouer(joueur, "refus");
+        ouvrirFenetre(joueur, raisonDuRefus);
+    }
+
+    /**
+     * Fil du serveur, bouton cliqué : le montant tapé, puis le guichet, puis le menu rouvert à jour ; un montant refusé
+     * rouvre la fenêtre avec sa raison. Le texte tapé ne passe jamais par les codes & : il se montre tel quel.
+     */
     private void apresSaisie(Player joueur, DialogueMontant.Saisie saisie) {
         if (!gere(joueur)) {
             return;
@@ -166,9 +243,7 @@ public final class MenuProprietaire extends Menu {
         try {
             montant = Prix.lire(saisie.texte());
         } catch (PrixInvalide e) {
-            this.plugin.messages().envoyer(joueur, e.cleMessage(), Map.of("saisie", saisie.texte()));
-            this.plugin.sons().jouer(joueur, "refus");
-            rouvrir(joueur);
+            refuserMontant(joueur, this.plugin.messages().texteAvec(e.cleMessage(), Map.of(), "saisie", saisie(saisie.texte())));
             return;
         }
         Guichet.Issue issue;
@@ -185,9 +260,7 @@ public final class MenuProprietaire extends Menu {
         } catch (RuntimeException e) {
             this.plugin.getLogger().log(Level.WARNING, "caisse de l'île " + this.machine.ile() + " : opération de "
                     + joueur.getName() + " interrompue", e);
-            this.plugin.messages().envoyer(joueur, "erreur.base", Map.of());
-            this.plugin.sons().jouer(joueur, "refus");
-            rouvrir(joueur);
+            refuserMontant(joueur, this.plugin.messages().texte("erreur.base", Map.of()));
             return;
         }
         if (!issue.ok()) {
@@ -199,13 +272,14 @@ public final class MenuProprietaire extends Menu {
                 case ILE_FERMEE -> null;
             };
             if (cle == null) {
-                // l'île n'existe plus : plus de caisse à remplir, le menu ne se rouvre pas
-                joueur.closeInventory();
+                // l'île n'existe plus : plus de caisse à remplir, la fenêtre se ferme et le joueur lit pourquoi
+                this.plugin.retours().avertir(joueur, "sous-titres.machine-retiree", Map.of());
                 return;
             }
-            this.plugin.messages().envoyer(joueur, cle, Map.of("montant", Prix.ecrire(montant)));
-            this.plugin.sons().jouer(joueur, "refus");
-        } else if (saisie.sens() == DialogueMontant.Sens.DEPOT) {
+            refuserMontant(joueur, this.plugin.messages().texte(cle, Map.of("montant", Prix.ecrire(montant))));
+            return;
+        }
+        if (saisie.sens() == DialogueMontant.Sens.DEPOT) {
             this.plugin.messages().envoyer(joueur, "succes.depot",
                     Map.of("montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
             this.plugin.sons().jouer(joueur, "validation");

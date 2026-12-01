@@ -59,6 +59,9 @@ jouer:
   # Après un clic maintenu, temps sans aucun clic avant qu'un clic compte de nouveau (le joueur a relâché puis recliqué).
   # En millisecondes, jamais moins que clic-maintenu-ms.
   relache-ms: 300
+  # Un même refus (texte sous le viseur et son) ne se remontre à un joueur qu'après ce temps : un clic droit maintenu ou des
+  # clics rapides ne le répètent pas à chaque clic. En millisecondes, 0 = à chaque clic.
+  refus-intervalle-ms: 1500
 
 machines:
   # Nombre de machines et de roulettes ouvertes en même temps sur une île

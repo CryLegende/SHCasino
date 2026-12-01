@@ -197,4 +197,67 @@ class MessagesTest {
         assertEquals("Mise 1 500", Messages.remplacer("Mise {mise}", Map.of("mise", "1 500")));
         assertEquals("Texte {inconnu} reste", Messages.remplacer("Texte {inconnu} reste", Map.of("mise", "1")));
     }
+
+    /** Les trois lignes de fin d'une partie de machine à sous, au format des gains du serveur, variables remplacées. */
+    @Test
+    void lesLignesDeFinDePartieSontLivrees(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("symboles", "Or Or Or", "gain", "25 000", "multiplicateur", "5");
+        for (String cle : List.of("succes.partie-gagnee", "info.partie-perdue", "alerte.gain-garde")) {
+            String texte = m.brut(cle, v);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
+            assertTrue(texte.contains("Or Or Or"), cle + " : " + texte);
+        }
+        assertTrue(m.brut("succes.partie-gagnee", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("succes.partie-gagnee", v));
+        String perdue = PlainTextComponentSerializer.plainText().serialize(m.chat("info.partie-perdue", v));
+        assertEquals("« SH » Or Or Or • perdu", perdue);
+    }
+
+    /** Une machine sans nom donné porte le nom de son modèle, ceux que Cry a choisis. */
+    @Test
+    void lesModelesOntLeursNoms(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        assertEquals("Machine à sous Classique", m.brut("noms.modeles.casino_machine_classique", Map.of()));
+        assertEquals("Machine à sous Compacte", m.brut("noms.modeles.casino_machine_compacte", Map.of()));
+        assertEquals("Table de roulette", m.brut("noms.modeles.casino_table_roulette", Map.of()));
+        assertEquals("Roulette", m.brut("noms.modeles.casino_roulette_seule", Map.of()));
+    }
+
+    /** Ce qu'on montre sous le viseur quand une décoration ne devient pas une machine ou qu'un menu se ferme tout seul. */
+    @Test
+    void lesRaisonsSousLeViseurSontLivrees(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        for (String cle : List.of("sous-titres.pas-au-sol", "sous-titres.machine-retiree", "sous-titres.plus-gestionnaire",
+                "console.animation-sans-bloc")) {
+            String texte = m.brut(cle, Map.of("modele", "casino_machine_classique"));
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            if (!cle.startsWith("console.")) {
+                assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
+            }
+        }
+    }
+
+    /** Le joueur est tutoyé partout. */
+    @Test
+    void personneNEstVouvoye() throws Exception {
+        String texte = new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8);
+        for (String vous : List.of("Indiquez", "Cliquez", "Attendez", "Réessayez", " vous ", " votre ", " vos ")) {
+            assertFalse(texte.contains(vous), vous);
+        }
+    }
+
+    /** Un texte tapé par le joueur, repris dans la raison d'un refus, se montre tel quel : ses codes & ne colorent rien. */
+    @Test
+    void unTexteTapeNePassePasParLesCodesDeCouleur(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        net.kyori.adventure.text.Component raison = m.texteAvec("erreur.prix-invalide", Map.of(), "saisie",
+                net.kyori.adventure.text.Component.text("&k&l12abc"));
+        String plat = PlainTextComponentSerializer.plainText().serialize(raison);
+        assertTrue(plat.startsWith("&k&l12abc n'est pas un montant valable"), plat);
+        assertFalse(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(raison).contains("obfuscated\":true"),
+                "le texte tapé n'est pas brouillé");
+    }
 }

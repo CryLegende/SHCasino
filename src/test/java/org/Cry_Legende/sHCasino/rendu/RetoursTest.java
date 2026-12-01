@@ -32,7 +32,7 @@ class RetoursTest {
         return PlainTextComponentSerializer.plainText().serialize(titre.subtitle());
     }
 
-    private record Fixture(Retours retours, FauxJoueur joueur) {
+    private record Fixture(Retours retours, FauxJoueur joueur, long[] ms) {
     }
 
     private static Fixture fixture(File dossier) throws Exception {
@@ -40,7 +40,8 @@ class RetoursTest {
         Settings settings = SonsTest.settings();
         FauxJoueur joueur = new FauxJoueur();
         Sons sons = new Sons(() -> settings, (nom, cle) -> { }, joueur::lecture);
-        return new Fixture(new Retours(() -> messages, sons), joueur);
+        long[] ms = {10_000};
+        return new Fixture(new Retours(() -> messages, sons, () -> ms[0], settings::refusIntervalleMs), joueur, ms);
     }
 
     @Test void unSousTitreMontreLeTexteSousLeViseurSansTitreNiSon(@TempDir File dossier) throws Exception {
@@ -87,5 +88,49 @@ class RetoursTest {
             assertTrue(!texte(f.joueur().titres.get(0)).isEmpty(), refus.name());
             assertEquals(1, f.joueur().sons.size(), refus.name());
         }
+    }
+
+    /**
+     * Un clic droit maintenu par un membre (un clic tous les 4 ticks) ne rejoue pas le texte et le son du refus à chaque
+     * clic : une fois par intervalle livré (1,5 s).
+     */
+    @Test void unMemeRefusNeSeRemontreQuApresLIntervalle(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        assertEquals(1500, SonsTest.settings().refusIntervalleMs());
+        for (int i = 0; i < 10; i++) {
+            f.retours().refus(f.joueur().joueur, Refus.MEMBRE, Map.of());
+            f.ms()[0] += 200;
+        }
+        // clics à 0, 200 … 1 800 ms : montré à 0 et à 1 600 ms
+        assertEquals(2, f.joueur().titres.size());
+        assertEquals(2, f.joueur().sons.size());
+    }
+
+    /** Un autre refus se montre tout de suite : c'est une autre raison, le joueur doit la lire. */
+    @Test void unAutreRefusSeMontreToutDeSuite(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.A_CONFIRMER, Map.of("mise", "5 000"));
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.TOUR_EN_COURS, Map.of());
+        assertEquals(2, f.joueur().titres.size());
+        assertEquals("Tour en cours", texte(f.joueur().titres.get(1)));
+    }
+
+    /** Un joueur qui revient après son départ revoit tout de suite le refus. */
+    @Test void leDepartOublieLeDernierRefus(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.CAISSE, Map.of());
+        f.retours().oublier(f.joueur().id);
+        f.retours().refus(f.joueur().joueur, Refus.CAISSE, Map.of());
+        assertEquals(2, f.joueur().titres.size());
+    }
+
+    /** Un avertissement qui n'est pas un refus de partie suit la même règle, avec le son « refus ». */
+    @Test void unAvertissementSuitLaMemeRegle(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().avertir(f.joueur().joueur, "sous-titres.plus-gestionnaire", Map.of());
+        f.retours().avertir(f.joueur().joueur, "sous-titres.plus-gestionnaire", Map.of());
+        assertEquals(1, f.joueur().titres.size());
+        assertEquals(List.of("ENTITY_VILLAGER_NO"), f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
 }

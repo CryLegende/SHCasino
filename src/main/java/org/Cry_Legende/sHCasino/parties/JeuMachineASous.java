@@ -1,0 +1,122 @@
+package org.Cry_Legende.sHCasino.parties;
+
+import org.Cry_Legende.sHCasino.Permissions;
+import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.bdc.Animation;
+import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
+import org.Cry_Legende.sHCasino.jeux.sous.ResultatSous;
+import org.Cry_Legende.sHCasino.machines.Jeu;
+import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.prix.Prix;
+import org.bukkit.entity.Player;
+
+import java.math.BigDecimal;
+import java.util.Map;
+import java.util.StringJoiner;
+
+/**
+ * La machine à sous jouée par un visiteur. Un clic passe la permission de jouer et la porte du temps de jeu
+ * ({@code jouer.permission}), puis {@link ServiceParties} règle la partie tout entière ; une partie acceptée lance
+ * l'animation du modèle. À la fin de l'animation, le joueur lit son résultat sur une ligne de chat : les symboles et
+ * « perdu », ou son gain une fois versé, ou le gain gardé pour sa prochaine connexion. Fil du serveur.
+ *
+ * <p>La fin ne montre rien à la machine et n'écrit rien en base : une machine retirée pendant sa partie (île supprimée)
+ * paie quand même son gain, par {@link ServiceParties}, et son joueur a sa ligne.
+ */
+public final class JeuMachineASous implements Jeu {
+
+    private final SHCasino plugin;
+
+    public JeuMachineASous(SHCasino plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override
+    public String id() {
+        return Modeles.MACHINE_A_SOUS;
+    }
+
+    @Override
+    public void clic(Player joueur, Machine machine, Modele modele) {
+        Map<String, String> mise = Map.of("mise", Prix.ecrire(machine.mise()));
+        if (!joueur.hasPermission(Permissions.JOUER)) {
+            this.plugin.retours().refus(joueur, Refus.PERMISSION, mise);
+            return;
+        }
+        String porte = this.plugin.settings().permissionJouer();
+        if (!porte.isEmpty() && !joueur.hasPermission(porte)) {
+            this.plugin.retours().refus(joueur, Refus.PORTE, mise);
+            return;
+        }
+        ProfilSous profil = profil(this.plugin.profilsSous(), machine.profil(), this.plugin.settings().profilSousParDefaut());
+        if (profil == null) {
+            // ne se voit pas : le profil par défaut est exigé au chargement de la configuration
+            this.plugin.retours().refus(joueur, Refus.INDISPONIBLE, mise);
+            return;
+        }
+        ServiceParties.Resultat r = this.plugin.parties().jouer(joueur.getUniqueId(), machine, profil,
+                ServiceParties.Regles.de(this.plugin.settings()), modele.dureeAnimationTicks(), suites());
+        if (!r.accepte()) {
+            this.plugin.retours().refus(joueur, r.refus(), mise);
+            return;
+        }
+        Animation.partie(machine.bloc(), modele, cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle,
+                Map.of("modele", modele.id(), "animation", modele.animation()))));
+    }
+
+    @Override
+    public void retrait(Machine machine) {
+        // une partie de machine à sous est réglée au clic : il n'y a rien à rendre, le gain dû suit son cours (R22)
+    }
+
+    private ServiceParties.Suites suites() {
+        return new ServiceParties.Suites() {
+            @Override
+            public void fin(ServiceParties.Fin fin) {
+                Player joueur = plugin.getServer().getPlayer(fin.joueur());
+                if (fin.gain() == 0 && joueur != null) {
+                    plugin.messages().envoyer(joueur, "info.partie-perdue", variables(fin));
+                }
+            }
+
+            @Override
+            public void versement(ServiceParties.Fin fin, boolean verse) {
+                Player joueur = plugin.getServer().getPlayer(fin.joueur());
+                if (joueur != null) {
+                    plugin.messages().envoyer(joueur, verse ? "succes.partie-gagnee" : "alerte.gain-garde", variables(fin));
+                }
+            }
+        };
+    }
+
+    private static Map<String, String> variables(ServiceParties.Fin fin) {
+        return Map.of("symboles", symboles(fin.profil(), fin.tirage()), "gain", Prix.ecrire(fin.gain()),
+                "multiplicateur", multiplicateur(fin.tirage().multiplicateurCentiemes()));
+    }
+
+    /**
+     * Le profil de la machine, ou celui par défaut de son jeu quand l'équipe l'a retiré du fichier (R32) ; null quand
+     * aucun des deux n'existe.
+     */
+    static ProfilSous profil(Map<String, ProfilSous> profils, String demande, String defaut) {
+        ProfilSous p = profils.get(demande);
+        return p != null ? p : profils.get(defaut);
+    }
+
+    /** Les noms des symboles des trois rouleaux, de gauche à droite. */
+    static String symboles(ProfilSous profil, ResultatSous tirage) {
+        StringJoiner noms = new StringJoiner(" ");
+        for (int i : tirage.rouleaux()) {
+            noms.add(profil.symboles().get(i).nom());
+        }
+        return noms.toString();
+    }
+
+    /** Un multiplicateur en centièmes écrit à la française, sans zéros inutiles : 150 → « 1,5 », 500 → « 5 ». */
+    static String multiplicateur(int centiemes) {
+        return ProfilInvalide.nombre(BigDecimal.valueOf(centiemes, 2));
+    }
+}
