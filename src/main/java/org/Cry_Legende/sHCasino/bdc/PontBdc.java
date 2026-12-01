@@ -160,6 +160,7 @@ public final class PontBdc implements Listener {
         }
         this.plugin.affichage().afficher(m);
         this.plugin.renduRoulette().afficher(m);
+        this.plugin.renduPileOuFace().afficher(m);
         if (!this.plugin.ecrivain().ajouter(m.instantane(this.plugin.serveur()))) {
             this.plugin.getLogger().warning("machine " + m.id() + " posée en " + bloc.monde() + " " + bloc.x() + " " + bloc.y() + " "
                     + bloc.z() + " sans être écrite en base, l'écriture est arrêtée : elle redevient une décoration au"

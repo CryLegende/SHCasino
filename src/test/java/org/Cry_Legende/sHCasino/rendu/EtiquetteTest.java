@@ -7,6 +7,7 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.duel.Duel;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
@@ -258,5 +259,59 @@ class EtiquetteTest {
                 "sans profil, la table ne joue pas");
         assertEquals(etat, Etiquette.etatTable(table, "Table de roulette", europeenne, new Caisse(ILE, 1_000_000), null),
                 "un état relu sans changement est égal : aucun paquet");
+    }
+
+    // --- Pile ou Face ---------------------------------------------------------------------------------------------------
+
+    private static String duel(Messages messages, Etiquette.EtatDuel etat) {
+        return PlainTextComponentSerializer.plainText().serialize(Etiquette.texteDuel(messages, etat));
+    }
+
+    private static Etiquette.EtatDuel repos(long min, long max) {
+        return new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.REPOS, min, max, 5, null, null, 0, 0, null, 0, null, null, 0);
+    }
+
+    @Test void auReposLesMisesEtLaCommission(@TempDir File dossier) throws Exception {
+        assertEquals("Pile ou Face\nMises 1\u00A0000 à 500\u00A0000 · commission 5\u00A0%\nClic droit pour défier",
+                duel(messages(dossier), repos(100_000, 50_000_000)));
+    }
+
+    @Test void uneSeuleMiseSEcritSeule(@TempDir File dossier) throws Exception {
+        assertEquals("Pile ou Face\nMise 5\u00A0000 · commission 5\u00A0%\nClic droit pour défier",
+                duel(messages(dossier), repos(500_000, 500_000)));
+    }
+
+    @Test void unDuelOuvertDitQuiAttendEtLeTempsQuiReste(@TempDir File dossier) throws Exception {
+        Etiquette.EtatDuel ouvert = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.OUVERT, 0, 0, 0, "LAPRAI", Duel.Cote.FACE,
+                500_000, 42, null, 0, null, null, 0);
+        assertEquals("Pile ou Face\nLAPRAI prend Face · mise 5\u00A0000\nClic droit pour prendre Pile · 42 s", duel(messages(dossier), ouvert));
+    }
+
+    /** La pièce en l'air ne dit rien du côté tiré : l'état lu pendant le vol n'en porte rien, et l'étiquette dit que la pièce tourne. */
+    @Test void pendantLeVolLeResultatNeSeLitPas(@TempDir File dossier) throws Exception {
+        Etiquette.EtatDuel vol = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.LANCER, 0, 0, 0, "LAPRAI", null, 0, 0, "BOB",
+                1_000_000, null, null, 0);
+        assertEquals("Pile ou Face\nLAPRAI contre BOB · pot 10\u00A0000\nLa pièce tourne", duel(messages(dossier), vol));
+        // même si un état portait un résultat, la phase du vol ne le montre pas
+        Etiquette.EtatDuel tricheur = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.LANCER, 0, 0, 0, "LAPRAI", null, 0, 0,
+                "BOB", 1_000_000, Duel.Cote.PILE, "BOB", 950_000);
+        assertEquals(duel(messages(dossier), vol), duel(messages(dossier), tricheur));
+    }
+
+    @Test void leResultatDitLeCoteEtLeGagnant(@TempDir File dossier) throws Exception {
+        Etiquette.EtatDuel resultat = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.RESULTAT, 0, 0, 0, "LAPRAI", null, 0, 0,
+                "BOB", 1_000_000, Duel.Cote.FACE, "LAPRAI", 950_000);
+        assertEquals("Pile ou Face\nLAPRAI contre BOB · pot 10\u00A0000\nFace · LAPRAI gagne 9\u00A0500", duel(messages(dossier), resultat));
+    }
+
+    @Test void aucuneLigneDuDuelNEstUnLabelDeuxPoints(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier);
+        for (String cle : List.of("etiquette.duel-mises", "etiquette.duel-mise", "etiquette.defier", "etiquette.duel-ouvert",
+                "etiquette.duel-prendre", "etiquette.duel-lance", "etiquette.piece-en-l-air", "etiquette.duel-resultat")) {
+            String texte = messages.brut(cle, Map.of());
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains(":"), cle + " : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle);
+        }
     }
 }

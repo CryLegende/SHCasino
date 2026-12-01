@@ -160,4 +160,22 @@ class AffichageTest {
         assertEquals("a", montres[0]);
         assertEquals(List.of(0), suites);
     }
+
+    /**
+     * Une table de Pile ou Face ne retient les couvertures de l'île que pendant que sa pièce vole : à l'atterrissage et pendant
+     * le résultat (la table est encore occupée), tout se relit, et sans duel connu rien ne reste figé.
+     */
+    @Test void unDuelNeRetientLesCouverturesQuePendantSaPiece() {
+        UUID ile = UUID.randomUUID();
+        Machine table = new Machine(3, new CleBloc("superiorworld", 12, 64, 0), "casino_pile_ou_face", ile, true, 500_000, "5", null,
+                Machine.RecordGain.AUCUN, 0L, Modeles.PILE_OU_FACE);
+        Machine sous = machine(1, ile);
+        assertTrue(Affichage.ileAuRepos(List.of(sous, table), m -> null, m -> true), "pas occupée : rien ne se retient");
+        table.occupee(true);
+        assertFalse(Affichage.ileAuRepos(List.of(sous, table), m -> null, m -> true), "la pièce vole");
+        assertTrue(Affichage.ileAuRepos(List.of(sous, table), m -> null, m -> false), "la pièce est retombée, le résultat se montre");
+        assertTrue(Affichage.ileAuRepos(List.of(table), m -> null), "sans duel connu, rien ne reste figé");
+        sous.occupee(true);
+        assertFalse(Affichage.ileAuRepos(List.of(sous, table), m -> null, m -> false), "une machine à sous tourne");
+    }
 }

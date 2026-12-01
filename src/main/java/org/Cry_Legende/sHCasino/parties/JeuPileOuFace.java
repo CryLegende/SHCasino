@@ -164,14 +164,16 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
                     "mise", Prix.ecrire(duel.mise()), "secondes", String.valueOf(duel.secondesRestantes())));
         }
         redessiner(duel.table());
+        this.plugin.renduPileOuFace().tableChangee(duel.table());
     }
 
-    /** Une seconde de moins : l'en-tête des menus de la table. */
+    /** Une seconde de moins : l'en-tête des menus de la table et son étiquette. */
     @Override
     public void seconde(Duel duel) {
         for (MenuPileOuFace menu : ouverts(duel.table())) {
             menu.entete();
         }
+        this.plugin.renduPileOuFace().seconde(duel.table(), duel);
     }
 
     /**
@@ -189,6 +191,9 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
                     e -> this.plugin.getLogger().log(Level.WARNING, "animation de la table " + modele.id()
                             + " pas jouée par BlockDisplayCreator, le duel se joue sans (signalé une seule fois)", e));
         }
+        // la pièce part avec le plateau : sa première image est due au tick où l'animation le fait sauter
+        this.plugin.renduPileOuFace().lancer(table, duel, modele);
+        this.plugin.renduPileOuFace().tableChangee(table);
         Player challenger = this.plugin.getServer().getPlayer(duel.challenger());
         Player adversaire = this.plugin.getServer().getPlayer(duel.adversaire());
         if (challenger != null) {
@@ -212,6 +217,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         Machine table = duel.table();
         Duels.Reglement r = duel.reglement();
         Messages messages = this.plugin.messages();
+        this.plugin.renduPileOuFace().atterri(table, duel);
         for (Player proche : this.plugin.spectateurs().proches(table.bloc(), this.plugin.settings().distanceRendu())) {
             this.plugin.sons().jouer(proche, "piece");
         }
@@ -285,6 +291,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
     @Override
     public void repos(Duel duel) {
         redessiner(duel.table());
+        this.plugin.renduPileOuFace().repos(duel.table(), duel);
     }
 
     // --- outils --------------------------------------------------------------------------------------------------------

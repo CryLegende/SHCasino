@@ -52,6 +52,7 @@ import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
 import org.Cry_Legende.sHCasino.rendu.Effets;
+import org.Cry_Legende.sHCasino.rendu.RenduPileOuFace;
 import org.Cry_Legende.sHCasino.rendu.RenduRoulette;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
@@ -158,6 +159,8 @@ public final class SHCasino extends JavaPlugin {
     private volatile Affichage affichage;
     /** La bille, l'étiquette et le numéro sorti des roulettes, par les paquets d'{@link #affichage} ; créé juste après lui. */
     private volatile RenduRoulette renduRoulette;
+    /** La pièce et l'étiquette des tables de Pile ou Face, dessinées par paquets ; créé au démarrage. */
+    private volatile RenduPileOuFace renduPileOuFace;
     /** Sons d'une partie, résultat sous le viseur et fête d'un gros gain ; créé au démarrage avec l'accès aux îles. */
     private volatile Effets effets;
     private DialogBlindness aveuglement;
@@ -268,6 +271,10 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /** La bille, l'étiquette et le numéro sorti des roulettes ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
+    public RenduPileOuFace renduPileOuFace() {
+        return this.renduPileOuFace;
+    }
+
     public RenduRoulette renduRoulette() {
         return this.renduRoulette;
     }
@@ -486,6 +493,8 @@ public final class SHCasino extends JavaPlugin {
         getServer().getPluginManager().registerEvents(this.affichage, this);
         this.renduRoulette = new RenduRoulette(this, this.spectateurs, this.affichage);
         getServer().getPluginManager().registerEvents(this.renduRoulette, this);
+        this.renduPileOuFace = new RenduPileOuFace(this, this.spectateurs, this.affichage);
+        getServer().getPluginManager().registerEvents(this.renduPileOuFace, this);
         // l'aveuglement enregistre lui-même ses écouteurs
         this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
         this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
@@ -552,9 +561,16 @@ public final class SHCasino extends JavaPlugin {
                             this.affichage.arreter();
                         }
                     } finally {
-                        // la bille, l'étiquette et le numéro des roulettes aussi, et la bille qui roulait s'arrête
-                        if (this.renduRoulette != null) {
-                            this.renduRoulette.arreter();
+                        try {
+                            // la bille, l'étiquette et le numéro des roulettes aussi, et la bille qui roulait s'arrête
+                            if (this.renduRoulette != null) {
+                                this.renduRoulette.arreter();
+                            }
+                        } finally {
+                            // la pièce et l'étiquette des tables de Pile ou Face aussi, et la pièce qui volait s'arrête
+                            if (this.renduPileOuFace != null) {
+                                this.renduPileOuFace.arreter();
+                            }
                         }
                     }
                 } finally {
@@ -885,6 +901,11 @@ public final class SHCasino extends JavaPlugin {
         } catch (RuntimeException e) {
             getLogger().log(Level.WARNING, "roulettes pas dessinées au démarrage", e);
         }
+        try {
+            this.renduPileOuFace.demarrer();
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, "tables de Pile ou Face pas dessinées au démarrage", e);
+        }
     }
 
     /**
@@ -938,7 +959,11 @@ public final class SHCasino extends JavaPlugin {
             try {
                 this.affichage.machineChangee(machine);
             } finally {
-                this.renduRoulette.tableChangee(machine);
+                try {
+                    this.renduRoulette.tableChangee(machine);
+                } finally {
+                    this.renduPileOuFace.tableChangee(machine);
+                }
             }
         }
     }
@@ -991,7 +1016,11 @@ public final class SHCasino extends JavaPlugin {
             try {
                 this.affichage.retirer(machine);
             } finally {
-                this.renduRoulette.retirer(machine);
+                try {
+                    this.renduRoulette.retirer(machine);
+                } finally {
+                    this.renduPileOuFace.retirer(machine);
+                }
             }
         }, () -> this.confirmations.oublierMachine(machine.id()), this.jeux,
                 (ligne, e) -> getLogger().log(Level.WARNING, ligne, e));

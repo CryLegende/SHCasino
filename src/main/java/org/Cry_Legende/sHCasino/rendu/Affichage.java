@@ -15,6 +15,8 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
+import org.Cry_Legende.sHCasino.duel.Duel;
+import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.roulette.Tour;
 import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
 import org.bukkit.Color;
@@ -47,6 +49,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 
 /**
@@ -359,7 +362,7 @@ public final class Affichage implements Listener {
             return;
         }
         Collection<Machine> machines = registre.deLIle(ile);
-        boolean auRepos = ileAuRepos(machines, this::phaseRoulette);
+        boolean auRepos = ileAuRepos(machines, this::phaseRoulette, this::pieceEnLAir);
         for (Machine machine : machines) {
             machineChangee(machine, auRepos);
         }
@@ -371,7 +374,13 @@ public final class Affichage implements Listener {
      */
     boolean ileAuRepos(UUID ile) {
         Registre registre = this.plugin.registre();
-        return registre == null || ileAuRepos(registre.deLIle(ile), this::phaseRoulette);
+        return registre == null || ileAuRepos(registre.deLIle(ile), this::phaseRoulette, this::pieceEnLAir);
+    }
+
+    /** Fil du serveur : la pièce de ce Pile ou Face vole (duel accepté, pas encore retombée) ; faux pour toute autre machine. */
+    private boolean pieceEnLAir(Machine machine) {
+        Duels duels = Modeles.PILE_OU_FACE.equals(machine.jeu()) ? this.plugin.duels() : null;
+        return duels != null && duels.de(machine).map(duel -> duel.phase() == Duel.Phase.LANCER).orElse(false);
     }
 
     /** Fil du serveur : la phase de la manche de cette machine si c'est une roulette qui en a une ; null sinon. */
@@ -385,8 +394,19 @@ public final class Affichage implements Listener {
      * couvertures de leur île peuvent alors se relire. {@code phase} donne la phase de la manche d'une roulette.
      */
     static boolean ileAuRepos(Collection<Machine> machines, Function<Machine, Tour.Phase> phase) {
+        return ileAuRepos(machines, phase, machine -> false);
+    }
+
+    /**
+     * Comme ci-dessus, avec les tables de Pile ou Face : la caisse d'un duel est réglée à l'acceptation, et sa part ne se montre
+     * qu'à l'atterrissage. Un duel ne retient donc les couvertures de l'île que pendant que sa pièce vole ({@code pieceEnLAir}) :
+     * à l'atterrissage et pendant le résultat (la table est encore occupée), tout se relit, jamais rien ne reste figé.
+     */
+    static boolean ileAuRepos(Collection<Machine> machines, Function<Machine, Tour.Phase> phase, Predicate<Machine> pieceEnLAir) {
         for (Machine machine : machines) {
-            if (resultatCache(machine.occupee(), machine.jeu(), machine.occupee() ? phase.apply(machine) : null)) {
+            boolean cache = Modeles.PILE_OU_FACE.equals(machine.jeu()) ? machine.occupee() && pieceEnLAir.test(machine)
+                    : resultatCache(machine.occupee(), machine.jeu(), machine.occupee() ? phase.apply(machine) : null);
+            if (cache) {
                 return false;
             }
         }

@@ -4,8 +4,11 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
+import org.Cry_Legende.sHCasino.duel.Duel;
+import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
@@ -14,6 +17,7 @@ import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.roulette.Tour;
@@ -209,5 +213,88 @@ public final class Etiquette {
         } catch (ArithmeticException tropGrand) {
             return false;
         }
+    }
+
+    // --- tables de Pile ou Face --------------------------------------------------------------------------------------
+
+    /**
+     * A duel table's label, raw values only (compared before any packet); names and amounts as they will be written. Ce que la
+     * phase ne montre pas est laissé à zéro ou à null : un changement invisible ne refait aucun paquet.
+     */
+    public record EtatDuel(boolean ouverte, String nom, Duel.Phase phase, long miseMin, long miseMax, int commission,
+                           String joueur, Duel.Cote cote, long mise, int secondes, String adversaire, long pot,
+                           Duel.Cote sortie, String gagnant, long gain) {
+    }
+
+    /**
+     * Server thread: from the table and its duel ({@code duel} null : rien n'a encore joué depuis le démarrage). Les mises
+     * permises et la commission au repos ; qui défie, son côté, sa mise et le temps qui reste pendant l'attente ; les deux
+     * joueurs et le pot pendant la pièce en l'air et le résultat ; le côté sorti, le gagnant et son gain seulement au résultat,
+     * jamais pendant le vol.
+     */
+    public static EtatDuel etatDuel(SHCasino plugin, Machine table, Duel duel) {
+        Settings.PileOuFace reglages = plugin.settings().pileOuFace();
+        Duel.Phase phase = duel == null ? Duel.Phase.REPOS : duel.phase();
+        String nom = MenuProprietaire.nom(plugin, table);
+        switch (phase) {
+            case OUVERT -> {
+                return new EtatDuel(table.ouverte(), nom, phase, 0, 0, 0, duel.nomChallenger(), duel.cote(), duel.mise(),
+                        duel.secondesRestantes(), null, 0, null, null, 0);
+            }
+            case LANCER, RESULTAT -> {
+                Duels.Reglement r = duel.reglement();
+                boolean resultat = phase == Duel.Phase.RESULTAT && r != null;
+                boolean challengerGagne = resultat && r.gagnant().equals(duel.challenger());
+                return new EtatDuel(table.ouverte(), nom, phase, 0, 0, 0, duel.nomChallenger(), null, 0, 0, duel.nomAdversaire(),
+                        r == null ? 0 : r.partage().pot(), resultat ? r.sortie() : null,
+                        resultat ? (challengerGagne ? duel.nomChallenger() : duel.nomAdversaire()) : null,
+                        resultat ? r.partage().gain() : 0);
+            }
+            default -> {
+                List<Long> permises = JeuPileOuFace.misesPermises(table, reglages);
+                return new EtatDuel(table.ouverte(), nom, Duel.Phase.REPOS, permises.get(0), permises.get(permises.size() - 1),
+                        JeuPileOuFace.commission(table, reglages), null, null, 0, 0, null, 0, null, null, 0);
+            }
+        }
+    }
+
+    /**
+     * Pure: nom; REPOS → mises (or mise when min = max) + defier; OUVERT → duel-ouvert + duel-prendre; LANCER → duel-lance +
+     * piece-en-l-air; RESULTAT → duel-lance + duel-resultat. Sides through noms.cotes, amounts with U+00A0.
+     */
+    public static Component texteDuel(Messages messages, EtatDuel etat) {
+        List<Component> lignes = new ArrayList<>(3);
+        ajouter(lignes, messages, "etiquette.nom", Map.of("nom", etat.nom()));
+        switch (etat.phase()) {
+            case REPOS -> {
+                Map<String, String> v = Map.of("min", Prix.ecrireInsecable(etat.miseMin()), "max", Prix.ecrireInsecable(etat.miseMax()),
+                        "commission", Duels.pourcent(etat.commission()));
+                ajouter(lignes, messages, etat.miseMin() == etat.miseMax() ? "etiquette.duel-mise" : "etiquette.duel-mises", v);
+                ajouter(lignes, messages, "etiquette.defier", Map.of());
+            }
+            case OUVERT -> {
+                ajouter(lignes, messages, "etiquette.duel-ouvert", Map.of("joueur", etat.joueur(),
+                        "cote", cote(messages, etat.cote()), "mise", Prix.ecrireInsecable(etat.mise())));
+                ajouter(lignes, messages, "etiquette.duel-prendre", Map.of("autre", cote(messages, etat.cote().autre()),
+                        "secondes", String.valueOf(etat.secondes())));
+            }
+            case LANCER, RESULTAT -> {
+                ajouter(lignes, messages, "etiquette.duel-lance", Map.of("joueur", etat.joueur(), "adversaire", etat.adversaire(),
+                        "pot", Prix.ecrireInsecable(etat.pot())));
+                if (etat.phase() == Duel.Phase.RESULTAT && etat.sortie() != null) {
+                    ajouter(lignes, messages, "etiquette.duel-resultat", Map.of("cote", cote(messages, etat.sortie()),
+                            "gagnant", etat.gagnant(), "gain", Prix.ecrireInsecable(etat.gain())));
+                } else {
+                    ajouter(lignes, messages, "etiquette.piece-en-l-air", Map.of());
+                }
+            }
+        }
+        return Component.join(JoinConfiguration.newlines(), lignes);
+    }
+
+    /** « Pile » ou « Face », tel que messages.yml l'écrit (noms.cotes). */
+    private static String cote(Messages messages, Duel.Cote cote) {
+        String nom = messages.brut("noms.cotes." + cote.id(), Map.of());
+        return nom.isEmpty() ? cote.id() : nom;
     }
 }

@@ -174,6 +174,19 @@ etiquette:
   miser: "&aClic droit pour miser"
   # Le numéro sorti, en grand au-dessus de la roue (son fond prend la couleur du numéro, roulette.numero-sorti de config.yml)
   numero-sorti: "&f&l{numero}"
+  # Pile ou Face au repos. {min} et {max} = la plus petite et la plus grande mise activées, {commission}
+  duel-mises: "&7Mises &e{min} &7à &e{max} &8· &7commission &e{commission}"
+  duel-mise: "&7Mise &e{min} &8· &7commission &e{commission}"
+  defier: "&aClic droit pour défier"
+  # Duel ouvert. {joueur} = qui l'a ouvert, {cote} = son côté, {mise}
+  duel-ouvert: "&f{joueur} &7prend &f{cote} &8· &7mise &e{mise}"
+  # {autre} = le côté libre, {secondes} = le temps qui reste
+  duel-prendre: "&aClic droit pour prendre {autre} &8· &e{secondes} s"
+  # Pièce en l'air puis résultat. {joueur}, {adversaire}, {pot} = les deux mises
+  duel-lance: "&f{joueur} &7contre &f{adversaire} &8· &7pot &e{pot}"
+  piece-en-l-air: "&e&lLa pièce tourne"
+  # {cote} = le côté sorti, {gagnant}, {gain} = ce qu'il reçoit
+  duel-resultat: "&f&l{cote} &8· &f{gagnant} &7gagne &a{gain}"
 
 # Au-dessus de la barre d'objets des joueurs près d'une roulette dont les mises sont ouvertes. {secondes}, {jeton}
 barre:
