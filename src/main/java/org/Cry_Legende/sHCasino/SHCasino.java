@@ -469,7 +469,12 @@ public final class SHCasino extends JavaPlugin {
                         try {
                             rendreLeVerrou();
                         } finally {
-                            fermerLaBase();
+                            try {
+                                fermerLaBase();
+                            } finally {
+                                // la même instance rallumée réenregistre ses jeux comme au premier démarrage
+                                this.jeux.vider();
+                            }
                         }
                     }
                 }
@@ -716,7 +721,7 @@ public final class SHCasino extends JavaPlugin {
         this.verrous = tours;
         this.confirmations = clics;
         this.parties = service;
-        this.reglages = new Reglages(posees, this.ecrivain, this.serveur);
+        this.reglages = new Reglages(posees, this.ecrivain, this.serveur, this.affichage::machineChangee);
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
                 ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning);
         this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,

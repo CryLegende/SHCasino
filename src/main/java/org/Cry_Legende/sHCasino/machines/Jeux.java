@@ -25,6 +25,11 @@ public final class Jeux {
         }
     }
 
+    /** Oublie tous les jeux : le plugin s'arrête, et la même instance rallumée les réenregistre. */
+    public void vider() {
+        this.parId.clear();
+    }
+
     public Optional<Jeu> de(String id) {
         return id == null ? Optional.empty() : Optional.ofNullable(this.parId.get(id));
     }

@@ -49,6 +49,24 @@ class JeuxTest {
         assertTrue(List.copyOf(jeux.tous()).containsAll(List.of(sous, roulette, duel)));
     }
 
+    /**
+     * La même instance du plugin arrêtée puis rallumée réenregistre ses jeux : vidés à l'arrêt, ils se réenregistrent sans
+     * lever, et le jeu en place est le nouveau.
+     */
+    @Test
+    void desJeuxVidesSeReenregistrent() {
+        Jeux jeux = new Jeux();
+        jeux.enregistrer(jeu(Modeles.MACHINE_A_SOUS));
+        jeux.vider();
+        assertTrue(jeux.tous().isEmpty());
+        assertTrue(jeux.de(Modeles.MACHINE_A_SOUS).isEmpty(), "plugin arrêté : plus de moteur");
+        Jeu nouveau = jeu(Modeles.MACHINE_A_SOUS);
+        jeux.enregistrer(nouveau);
+        assertSame(nouveau, jeux.de(Modeles.MACHINE_A_SOUS).orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> jeux.enregistrer(jeu(Modeles.MACHINE_A_SOUS)),
+                "deux fois dans la même vie du plugin reste refusé");
+    }
+
     @Test
     void unJeuSansIdentifiantEstRefuse() {
         Jeux jeux = new Jeux();

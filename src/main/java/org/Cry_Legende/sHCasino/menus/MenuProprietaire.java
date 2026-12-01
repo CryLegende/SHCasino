@@ -8,13 +8,17 @@ import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
 import org.Cry_Legende.sHCasino.ile.Role;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
+import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
@@ -63,9 +67,9 @@ public final class MenuProprietaire extends Menu {
 
     /**
      * Le nom donné à la machine, sinon celui de son modèle, sinon celui de son jeu (messages.yml, section noms). Le nom
-     * donné par un joueur est rendu sans ses codes & : il ne colore pas le titre.
+     * donné par un joueur est rendu sans ses codes & : il ne colore pas le titre (ni l'étiquette au-dessus de la machine).
      */
-    static String nom(SHCasino plugin, Machine machine) {
+    public static String nom(SHCasino plugin, Machine machine) {
         if (machine.nom() != null && !machine.nom().isBlank()) {
             return sansCodes(machine.nom());
         }
@@ -119,7 +123,7 @@ public final class MenuProprietaire extends Menu {
                 avecRaison("mise", t.lignes("menus.proprietaire.mise.description", v))),
                 e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
         poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
-                t.lignes("menus.proprietaire.caisse.description", v)), e -> caisse((Player) e.getWhoClicked()));
+                descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))), e -> caisse((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
                 e -> e.getWhoClicked().closeInventory());
     }
@@ -166,11 +170,47 @@ public final class MenuProprietaire extends Menu {
         return toutes;
     }
 
+    /**
+     * La description du bouton de la caisse, avec sous sa première ligne (« Disponible ») ce que la caisse doit avoir pour
+     * que cette machine à sous joue à sa mise ; rien pour une roulette.
+     */
+    private List<Component> descriptionCaisse(List<Component> lignes) {
+        Modele modele = this.plugin.modeles().get(this.machine.modele());
+        ProfilSous profil = modele == null || !Modeles.MACHINE_A_SOUS.equals(modele.jeu()) ? null
+                : JeuMachineASous.profil(this.plugin.profilsSous(), this.machine.profil(), this.plugin.settings().profilSousParDefaut());
+        Component couverture = profil == null ? null
+                : couverture(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        if (couverture == null) {
+            return lignes;
+        }
+        List<Component> toutes = new ArrayList<>(lignes);
+        toutes.add(Math.min(1, toutes.size()), couverture);
+        return toutes;
+    }
+
+    /**
+     * « Il faut 25 000 en caisse pour une mise de 5 000 » : ce que la caisse (null : l'île n'en a pas) doit avoir de
+     * disponible pour qu'une partie se joue à cette mise, en rouge quand elle ne l'a pas, au seuil même où les visiteurs
+     * lisent « Caisse vide » sur l'étiquette ({@link Etiquette#couverte}). Null quand le staff a vidé le texte.
+     */
+    static Component couverture(Messages messages, Caisse caisse, long mise, int multiplicateurMaxCentiemes) {
+        String cle = Etiquette.couverte(caisse, mise, multiplicateurMaxCentiemes) ? "menus.proprietaire.caisse.couverture"
+                : "menus.proprietaire.caisse.couverture-manque";
+        Map<String, String> v = Map.of("couverture", Prix.ecrire(Etiquette.couverture(mise, multiplicateurMaxCentiemes)),
+                "mise", Prix.ecrire(mise));
+        return messages.brut(cle, v).isEmpty() ? null : messages.texte(cle, v);
+    }
+
+    /** La caisse de l'île de la machine ; null quand elle n'en a pas encore, ou que le casino n'est pas prêt. */
+    private Caisse caisseDeLIle() {
+        Caisses caisses = this.plugin.caisses();
+        return caisses == null ? null : caisses.existante(this.machine.ile()).orElse(null);
+    }
+
     /** Ce que les textes du menu et de la fenêtre de la caisse peuvent dire de la machine et de la caisse de son île. */
     private Map<String, String> variables() {
-        Caisses caisses = this.plugin.caisses();
         Registre registre = this.plugin.registre();
-        Caisse caisse = caisses == null ? null : caisses.existante(this.machine.ile()).orElse(null);
+        Caisse caisse = caisseDeLIle();
         return Map.of("nom", nom(this.plugin, this.machine),
                 "jeu", nomDuJeu(this.plugin, this.plugin.modeles().get(this.machine.modele())),
                 "mise", Prix.ecrire(this.machine.mise()),
@@ -328,6 +368,8 @@ public final class MenuProprietaire extends Menu {
             suite.montant(issue.montant());
             this.plugin.sons().jouer(joueur, "validation");
         }
+        // « Caisse vide » ou « Clic droit pour jouer » sur les machines de l'île
+        this.plugin.affichage().caisseChangee(this.machine.ile());
         rouvrir(joueur);
     }
 

@@ -15,6 +15,7 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
+import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
@@ -41,14 +42,17 @@ import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
 
 /**
- * Ce que les joueurs voient d'une machine à sous en plus de son modèle BDC : ses trois symboles, posés dans ses fenêtres.
- * Chaque machine a sa {@link Vue} : des affichages construits mais jamais ajoutés au monde, dont les numéros et les UUID
- * restent les mêmes toute la vie de la machine, envoyés par paquets à chaque joueur qui reçoit son chunk et retirés quand il
- * l'oublie, quand la machine part et quand le plugin s'arrête. Une machine immobile n'envoie rien.
+ * Ce que les joueurs voient d'une machine à sous en plus de son modèle BDC : ses trois symboles, posés dans ses fenêtres, et
+ * au-dessus d'elle, quand elle est ouverte, son étiquette ({@link Etiquette}). Chaque machine a sa {@link Vue} : des
+ * affichages construits mais jamais ajoutés au monde, dont les numéros et les UUID restent les mêmes toute la vie de la
+ * machine, envoyés par paquets à chaque joueur qui reçoit son chunk et retirés quand il l'oublie, quand la machine part et
+ * quand le plugin s'arrête. Une machine immobile n'envoie rien ; une étiquette ne change que quand ce qu'elle dit change, et
+ * jamais pendant une partie de la machine (son record et la caisse sont réglés au clic : ils attendent le dernier rouleau).
  *
  * <p>Tout se construit sur le fil du serveur. Les écouteurs des chunks peuvent tourner sur le fil d'une région : ils ne
  * lisent que {@link SHCasino#pret()}, le registre et les vues, envoient des paquets déjà prêts et passent la main au fil
@@ -60,9 +64,9 @@ public final class Affichage implements Listener {
     private static final int ROULEAUX = 3;
 
     /**
-     * Ce qui est montré d'une machine. Les numéros et UUID : trois rouleaux, puis l'étiquette (pas encore dessinée, gardée
-     * pour que le retrait nomme toujours les quatre). Les affichages de travail et les symboles montrés ne se touchent que
-     * sur le fil du serveur ; l'apparition est un paquet prêt, remplacé d'un bloc quand ce qu'il montre change.
+     * Ce qui est montré d'une machine. Les numéros et UUID : trois rouleaux, puis l'étiquette (le retrait nomme toujours les
+     * quatre). Les affichages de travail, les symboles montrés et l'état de l'étiquette ne se touchent que sur le fil du
+     * serveur ; l'apparition est un paquet prêt, remplacé d'un bloc quand ce qu'il montre change.
      */
     private static final class Vue {
         final CleBloc bloc;
@@ -76,11 +80,19 @@ public final class Affichage implements Listener {
         final ItemDisplay[] rouleaux;
         /** Les symboles que montrent les fenêtres, de gauche à droite ; en mémoire seulement. */
         final Symbole[] montres;
+        final TextDisplay etiquette;
+        /** La hauteur de l'étiquette au-dessus du sol de la machine, en blocs (modeles.yml). */
+        final double hauteurEtiquette;
+        /** Ce que dit l'étiquette ; null tant qu'il n'a jamais été lu (machine construite pendant sa partie). */
+        Etiquette.Etat etat;
+        /** Vrai quand l'étiquette est montrée (machine ouverte) : elle est alors dans l'apparition. */
+        boolean etiquetteMontree;
         volatile Object apparition;
         final Object retrait;
+        final Object retraitEtiquette;
 
         Vue(CleBloc bloc, int[] ids, UUID[] uuids, double lacet, PoseRouleau[] poses, double[] hauteurs, ItemDisplay[] rouleaux,
-            Symbole[] montres, Object apparition, Object retrait) {
+            Symbole[] montres, TextDisplay etiquette, double hauteurEtiquette, Object retrait, Object retraitEtiquette) {
             this.bloc = bloc;
             this.ids = ids;
             this.uuids = uuids;
@@ -89,8 +101,10 @@ public final class Affichage implements Listener {
             this.hauteurs = hauteurs;
             this.rouleaux = rouleaux;
             this.montres = montres;
-            this.apparition = apparition;
+            this.etiquette = etiquette;
+            this.hauteurEtiquette = hauteurEtiquette;
             this.retrait = retrait;
+            this.retraitEtiquette = retraitEtiquette;
         }
     }
 
@@ -103,11 +117,14 @@ public final class Affichage implements Listener {
     private final Map<Long, Vue> vues = new ConcurrentHashMap<>();
     /** L'objet montré pour chaque objet de symbole ; fil du serveur. */
     private final Map<String, ItemStack> objets = new HashMap<>();
+    /** Les nouveaux essais des machines dont BDC ne connaissait pas la direction à l'envoi de leur chunk ; fil du serveur. */
+    private final EssaisDirection essais = new EssaisDirection();
     /** Vrai dès l'arrêt : plus rien ne se construit ni ne s'envoie. */
     private volatile boolean arrete;
     private final AtomicBoolean envoiSignale = new AtomicBoolean();
     private final AtomicBoolean constructionSignalee = new AtomicBoolean();
     private boolean lancementSignale;
+    private boolean etiquetteSignalee;
 
     /** Cherche les paquets du serveur ; s'il en manque, le dit une fois à la console et ne dessine rien. */
     public Affichage(SHCasino plugin, Spectateurs spectateurs) {
@@ -175,6 +192,7 @@ public final class Affichage implements Listener {
         if (this.rouleaux != null) {
             this.rouleaux.arreter(machine.id());
         }
+        this.essais.oublier(machine.id());
         Vue vue = this.vues.remove(machine.id());
         if (vue != null) {
             envoyerAuChunk(vue, vue.retrait);
@@ -182,16 +200,24 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * Server thread: plays the spin of an accepted draw; apresArret.accept(i) at reel i's stop (Task 4: sound). No-op when
-     * inactive or no Vue. Les rouleaux partent de ce que montrent les fenêtres ; une fois le dernier posé, la vue montre le
-     * tirage, à ceux qui reçoivent le chunk ensuite aussi. Une panne ne remonte jamais jusqu'au jeu : la partie est déjà
-     * réglée.
+     * Fil du serveur : fait tourner les rouleaux d'un tirage accepté ; {@code apresArret.accept(i)} à l'arrêt du rouleau i
+     * (le son, tâche 4). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
+     * quand son chunk est arrivé) la construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce
+     * que montrent les fenêtres ; à chaque arrêt, la vue montre le rouleau posé, à ceux qui reçoivent le chunk ensuite aussi
+     * ({@link #apresChaqueArret}). Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
      */
     public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, IntConsumer apresArret) {
         FilPrincipal.verifier("rouleaux d'une partie");
-        Vue vue = actif() && !this.arrete ? this.vues.get(machine.id()) : null;
+        if (!actif() || this.arrete) {
+            return;
+        }
+        boolean construite = !this.vues.containsKey(machine.id());
+        Vue vue = vue(machine);
         if (vue == null) {
             return;
+        }
+        if (construite) {
+            envoyerAuChunk(vue, vue.apparition);
         }
         try {
             List<Symbole> symboles = profil.symboles();
@@ -207,8 +233,10 @@ public final class Affichage implements Listener {
             }
             List<SequenceRouleaux.Image> images = SequenceRouleaux.pour(depart, tirage.rouleaux(), symboles.size(),
                     this.plugin.settings().rouleaux());
+            // à chaque arrêt l'apparition se refait : qui reçoit le chunk en cours de partie voit les rouleaux déjà posés
             this.rouleaux.ajouter(new Rouleaux.Defilement(machine.id(), vue.bloc, vue.rouleaux, Arrays.copyOf(vue.ids, ROULEAUX),
-                    vue.hauteurs, images, objets, apresArret, () -> poser(vue, fin)));
+                    vue.hauteurs, images, objets, apresChaqueArret(vue.montres, fin, () -> vue.apparition = apparition(vue),
+                    apresArret), () -> { }));
         } catch (RuntimeException e) {
             if (!this.lancementSignale) {
                 this.lancementSignale = true;
@@ -229,13 +257,98 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * Fil du serveur, après le dernier arrêt : les fenêtres montrent le tirage, et l'apparition envoyée à qui reçoit le chunk
-     * ensuite aussi (reconstruite depuis les affichages de travail, qui le portent déjà). Une machine retirée en route n'y
-     * arrive jamais : son retrait abandonne sa partie.
+     * Ce qui suit l'arrêt du rouleau {@code i} (fil du serveur, son image d'arrêt déjà posée sur son affichage de travail) :
+     * sa fenêtre montre son symbole d'arrivée, puis l'apparition se refait depuis les affichages de travail, et enfin vient
+     * la suite du jeu (son d'arrêt), même si l'apparition est en panne. Qui reçoit le chunk entre le premier et le dernier
+     * arrêt voit ainsi les rouleaux déjà posés sur le tirage, et les autres tels qu'ils tournent (jamais trois pareils) ;
+     * après le dernier, l'apparition montre le tirage. Une machine retirée en route n'y arrive plus : son retrait abandonne
+     * sa partie.
      */
-    private void poser(Vue vue, Symbole[] fin) {
-        System.arraycopy(fin, 0, vue.montres, 0, ROULEAUX);
-        vue.apparition = apparition(vue.rouleaux, vue.ids, vue.uuids, vue.poses);
+    static <S> IntConsumer apresChaqueArret(S[] montres, S[] fin, Runnable refaireApparition, IntConsumer apresArret) {
+        return i -> {
+            try {
+                montres[i] = fin[i];
+                refaireApparition.run();
+            } finally {
+                apresArret.accept(i);
+            }
+        };
+    }
+
+    /**
+     * Server thread: re-reads the label state of this machine; nothing when equal, when the machine has no Vue or while
+     * occupee(). Fermée, son étiquette part de chez ceux qui ont le chunk ; ouverte, elle leur arrive, ou ses données
+     * changent. L'apparition est remplacée avant l'envoi : un joueur qui reçoit le chunk pendant ce temps finit sur le bon
+     * état. Le nom du détenteur du record ne se lit que quand le texte se refait. Une panne ne remonte jamais jusqu'au
+     * réglage ou à la partie qui l'a appelé.
+     */
+    public void machineChangee(Machine machine) {
+        FilPrincipal.verifier("étiquette d'une machine");
+        if (!actif() || this.arrete) {
+            return;
+        }
+        Vue vue = this.vues.get(machine.id());
+        if (vue == null || machine.occupee() || machine.retiree()) {
+            return;
+        }
+        try {
+            Etiquette.Etat etat = Etiquette.etat(this.plugin, machine);
+            if (etat.equals(vue.etat)) {
+                return;
+            }
+            Object paquet = null;
+            if (etat.ouverte()) {
+                vue.etiquette.text(Etiquette.texte(this.plugin.messages(), etat, nomRecord(etat)));
+                boolean montree = vue.etiquetteMontree;
+                paquet = montree ? this.paquets.donnees(vue.etiquette, vue.ids[ROULEAUX])
+                        : this.paquets.groupe(apparitionEtiquette(vue));
+                vue.etiquetteMontree = true;
+                vue.apparition = apparition(vue);
+                if (!montree) {
+                    // l'apparition porte tout : les changements suivants ne seront que ceux d'un réglage
+                    this.paquets.changements(vue.etiquette, vue.ids[ROULEAUX]);
+                }
+            } else if (vue.etiquetteMontree) {
+                paquet = vue.retraitEtiquette;
+                vue.etiquetteMontree = false;
+                vue.apparition = apparition(vue);
+            }
+            // gardé seulement une fois les paquets faits : une panne en route se réessaie au changement suivant
+            vue.etat = etat;
+            if (paquet != null) {
+                envoyerAuChunk(vue, paquet);
+            }
+        } catch (RuntimeException e) {
+            signalerEtiquette(machine, e);
+        }
+    }
+
+    private void signalerEtiquette(Machine machine, RuntimeException e) {
+        if (!this.etiquetteSignalee) {
+            this.etiquetteSignalee = true;
+            this.plugin.getLogger().log(Level.WARNING, "étiquette de la machine " + machine.id()
+                    + " pas redessinée (signalé une seule fois)", e);
+        }
+    }
+
+    /** Server thread: machineChangee for every machine of the island (Registre.deLIle). */
+    public void caisseChangee(UUID ile) {
+        FilPrincipal.verifier("étiquettes des machines d'une île");
+        Registre registre = this.plugin.registre();
+        if (!actif() || this.arrete || registre == null || this.vues.isEmpty()) {
+            return;
+        }
+        for (Machine machine : registre.deLIle(ile)) {
+            machineChangee(machine);
+        }
+    }
+
+    /** Le nom de qui détient le record ; null sans record ou quand le serveur ne le connaît pas. */
+    private String nomRecord(Etiquette.Etat etat) {
+        if (etat.recordGain() <= 0 || etat.recordJoueur() == null) {
+            return null;
+        }
+        return this.plugin.getServer().getOfflinePlayer(etat.recordJoueur()).getName();
     }
 
     /**
@@ -262,9 +375,13 @@ public final class Affichage implements Listener {
             Object apparition = vue == null ? null : vue.apparition;
             if (apparition != null) {
                 envoyer(joueur, apparition);
-                if (this.vues.get(machine.id()) != vue) {
-                    // la machine est partie pendant l'envoi : son retrait a pu passer avant cette apparition
+                if (retirerApresEnvoi(this.arrete, vue, this.vues.get(machine.id()))) {
+                    // la machine est partie, ou le plugin s'arrête, pendant l'envoi : son retrait a pu passer avant
                     envoyer(joueur, vue.retrait);
+                } else if (vue.apparition != apparition) {
+                    // l'étiquette ou les symboles ont changé pendant l'envoi, et ce changement a pu passer avant : tout repart
+                    envoyer(joueur, vue.retrait);
+                    envoyer(joueur, vue.apparition);
                 }
             } else if (modeleDessine(machine) != null && this.plugin.pont() != null) {
                 UUID id = joueur.getUniqueId();
@@ -273,18 +390,25 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** N'importe quel fil : le joueur oublie un chunk, les machines dessinées de ce chunk lui sont retirées. */
+    /**
+     * N'importe quel fil : le joueur oublie un chunk, les machines dessinées de ce chunk lui sont retirées. Pendant l'arrêt,
+     * entre la fin de {@link SHCasino#pret()} et le retrait de toutes les vues, le registre n'est plus là : les vues de ce
+     * chunk se trouvent alors par leur bloc.
+     */
     @EventHandler(priority = EventPriority.MONITOR)
     public void chunkOublie(PlayerChunkUnloadEvent evenement) {
         if (!actif() || this.vues.isEmpty()) {
             return;
         }
+        CleChunk chunk = new CleChunk(evenement.getWorld().getName(), evenement.getChunk().getX(), evenement.getChunk().getZ());
         Registre registre = this.plugin.pret() ? this.plugin.registre() : null;
         if (registre == null) {
+            for (Vue vue : duChunk(this.vues.values(), v -> v.bloc, chunk)) {
+                envoyer(evenement.getPlayer(), vue.retrait);
+            }
             return;
         }
-        for (Machine machine : registre.duChunk(new CleChunk(evenement.getWorld().getName(), evenement.getChunk().getX(),
-                evenement.getChunk().getZ()))) {
+        for (Machine machine : registre.duChunk(chunk)) {
             Vue vue = this.vues.get(machine.id());
             if (vue != null) {
                 envoyer(evenement.getPlayer(), vue.retrait);
@@ -292,27 +416,106 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** Fil du serveur : la vue d'une machine que ce joueur a reçue sans elle, construite et envoyée s'il a toujours son chunk. */
+    /**
+     * Fil du serveur : la vue d'une machine que ce joueur a reçue sans elle, construite et envoyée s'il a toujours son chunk.
+     * Une vue construite à l'instant part à tous ceux qui ont le chunk : ceux qui l'ont reçu quand BDC ne connaissait pas
+     * encore la direction de la machine (fenêtres vides) la reçoivent aussi. Si BDC ne la connaît toujours pas, la machine
+     * est réessayée un peu plus tard ({@link EssaisDirection}).
+     */
     private void rattraper(UUID id, Machine machine) {
         if (this.arrete || !this.plugin.pret() || machine.retiree()) {
             return;
         }
-        Vue vue = vue(machine);
-        Player present = this.plugin.getServer().getPlayer(id);
-        if (vue != null && present != null && this.spectateurs.duChunk(vue.bloc).contains(present)) {
-            envoyer(present, vue.apparition);
+        boolean construite = !this.vues.containsKey(machine.id());
+        Vue vue = vue(machine, true);
+        if (vue == null) {
+            return;
         }
+        for (Player joueur : destinataires(construite, this.plugin.getServer().getPlayer(id), this.spectateurs.duChunk(vue.bloc))) {
+            envoyer(joueur, vue.apparition);
+        }
+    }
+
+    /**
+     * Fil du serveur : BDC ne connaissait pas la direction de cette machine quand son chunk est parti ; un nouvel essai est
+     * planifié une fois, plus tard, s'il n'en attend pas déjà un et qu'elle n'a pas eu ses trois.
+     */
+    private void essayerPlusTard(Machine machine) {
+        int delai = this.essais.prochain(machine.id());
+        if (delai < 0) {
+            return;
+        }
+        try {
+            this.plugin.planificateur().apres(delai, () -> essayer(machine));
+        } catch (RuntimeException arret) {
+            // le plugin s'arrête : plus rien à dessiner
+            this.essais.arrive(machine.id());
+        }
+    }
+
+    /**
+     * Fil du serveur, un nouvel essai : la vue construite part à tous ceux qui ont le chunk, le joueur seul qui l'a reçu trop
+     * tôt compris. Rien quand une autre réception du chunk ou une partie l'a déjà construite et envoyée entre-temps.
+     */
+    private void essayer(Machine machine) {
+        this.essais.arrive(machine.id());
+        if (this.arrete || !actif() || !this.plugin.pret() || machine.retiree() || this.vues.containsKey(machine.id())) {
+            return;
+        }
+        Vue vue = vue(machine, true);
+        if (vue != null) {
+            envoyerAuChunk(vue, vue.apparition);
+        }
+    }
+
+    /**
+     * À qui part l'apparition d'une vue demandée par {@code demandeur} : à tous ceux qui ont le chunk si elle vient d'être
+     * construite, sinon au demandeur seul s'il a toujours le chunk.
+     */
+    static <J> Collection<J> destinataires(boolean construite, J demandeur, Collection<J> chunk) {
+        if (construite) {
+            return chunk;
+        }
+        return demandeur != null && chunk.contains(demandeur) ? List.of(demandeur) : List.of();
+    }
+
+    /**
+     * Vrai quand une apparition envoyée depuis le fil d'une région doit être suivie du retrait : la vue a quitté la carte
+     * (machine retirée) ou le plugin s'arrête, et leur retrait a pu passer avant cette apparition.
+     */
+    static boolean retirerApresEnvoi(boolean arrete, Object vueEnvoyee, Object vueMaintenant) {
+        return arrete || vueMaintenant != vueEnvoyee;
+    }
+
+    /** Les vues dont le bloc est dans ce chunk. */
+    static <V> List<V> duChunk(Collection<V> vues, Function<V, CleBloc> bloc, CleChunk chunk) {
+        List<V> dedans = new ArrayList<>();
+        for (V vue : vues) {
+            if (bloc.apply(vue).chunk().equals(chunk)) {
+                dedans.add(vue);
+            }
+        }
+        return dedans;
     }
 
     /** Fil du serveur : la vue de cette machine, construite si elle n'en a pas ; null quand elle ne se dessine pas encore. */
     private Vue vue(Machine machine) {
+        return vue(machine, false);
+    }
+
+    /**
+     * Fil du serveur : comme {@link #vue(Machine)} ; avec {@code reessayer} (son chunk vient de partir), une machine dont BDC
+     * ne connaît pas encore la direction est réessayée plus tard.
+     */
+    private Vue vue(Machine machine, boolean reessayer) {
         Vue vue = this.vues.get(machine.id());
         if (vue != null || machine.retiree()) {
             return vue;
         }
-        vue = construire(machine);
+        vue = construire(machine, reessayer);
         if (vue != null) {
             this.vues.put(machine.id(), vue);
+            this.essais.oublier(machine.id());
         }
         return vue;
     }
@@ -326,9 +529,11 @@ public final class Affichage implements Listener {
 
     /**
      * Fil du serveur : la vue d'une machine à sous dont le monde existe, le chunk est chargé et le lacet est connu de BDC ;
-     * null sinon (elle se réessaie à la prochaine réception de son chunk). Ses fenêtres montrent les symboles de repos.
+     * null sinon (elle se réessaie à la prochaine réception de son chunk, et plus tard avec {@code reessayer} quand seul le
+     * lacet manque). Ses fenêtres montrent les symboles de repos ; son étiquette est lue et montrée si elle est ouverte, sauf
+     * pendant sa partie (elle le sera à la fin).
      */
-    private Vue construire(Machine machine) {
+    private Vue construire(Machine machine, boolean reessayer) {
         Modele modele = modeleDessine(machine);
         PontBdc pont = this.plugin.pont();
         CleBloc bloc = machine.bloc();
@@ -339,6 +544,9 @@ public final class Affichage implements Listener {
         try {
             OptionalDouble lacet = pont.lacet(bloc);
             if (lacet.isEmpty()) {
+                if (reessayer) {
+                    essayerPlusTard(machine);
+                }
                 return null;
             }
             Settings settings = this.plugin.settings();
@@ -360,11 +568,28 @@ public final class Affichage implements Listener {
                 // l'apparition porte tout : les changements suivants ne seront que ceux d'une partie
                 this.paquets.changements(rouleau, ids[i]);
             }
-            TextDisplay etiquette = monde.createEntity(PontBdc.lieu(monde, bloc), TextDisplay.class);
+            double hauteurEtiquette = modele.etiquetteHauteur();
+            TextDisplay etiquette = etiquette(monde, bloc, hauteurEtiquette, settings.distanceEtiquette());
             ids[ROULEAUX] = etiquette.getEntityId();
             uuids[ROULEAUX] = etiquette.getUniqueId();
-            return new Vue(bloc, ids, uuids, lacet.getAsDouble(), poses, hauteurs, rouleaux, montres,
-                    apparition(rouleaux, ids, uuids, poses), this.paquets.retrait(ids));
+            Vue vue = new Vue(bloc, ids, uuids, lacet.getAsDouble(), poses, hauteurs, rouleaux, montres, etiquette,
+                    hauteurEtiquette, this.paquets.retrait(ids), this.paquets.retrait(ids[ROULEAUX]));
+            if (!machine.occupee()) {
+                try {
+                    Etiquette.Etat etat = Etiquette.etat(this.plugin, machine);
+                    if (etat.ouverte()) {
+                        etiquette.text(Etiquette.texte(this.plugin.messages(), etat, nomRecord(etat)));
+                    }
+                    vue.etat = etat;
+                    vue.etiquetteMontree = etat.ouverte();
+                } catch (RuntimeException e) {
+                    // les symboles se montrent quand même ; l'étiquette se relit au prochain réglage ou à la prochaine partie
+                    signalerEtiquette(machine, e);
+                }
+            }
+            vue.apparition = apparition(vue);
+            this.paquets.changements(etiquette, ids[ROULEAUX]);
+            return vue;
         } catch (RuntimeException e) {
             if (this.constructionSignalee.compareAndSet(false, true)) {
                 this.plugin.getLogger().log(Level.WARNING, "symboles de la machine " + machine.id() + " pas construits", e);
@@ -373,14 +598,45 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** Fil du serveur : un seul paquet groupé qui montre les trois rouleaux tels que les portent leurs affichages de travail. */
-    private Object apparition(ItemDisplay[] rouleaux, int[] ids, UUID[] uuids, PoseRouleau[] poses) {
-        List<Object> paquets = new ArrayList<>(ROULEAUX * 2);
+    /**
+     * Fil du serveur : un seul paquet groupé qui montre les trois rouleaux tels que les portent leurs affichages de travail,
+     * et l'étiquette quand elle est montrée.
+     */
+    private Object apparition(Vue vue) {
+        List<Object> paquets = new ArrayList<>(ROULEAUX * 2 + 2);
         for (int i = 0; i < ROULEAUX; i++) {
-            PoseRouleau pose = poses[i];
-            paquets.addAll(this.paquets.apparition(rouleaux[i], ids[i], uuids[i], pose.x(), pose.y(), pose.z(), pose.yaw(), 0f));
+            PoseRouleau pose = vue.poses[i];
+            paquets.addAll(this.paquets.apparition(vue.rouleaux[i], vue.ids[i], vue.uuids[i], pose.x(), pose.y(), pose.z(),
+                    pose.yaw(), 0f));
+        }
+        if (vue.etiquetteMontree) {
+            paquets.addAll(apparitionEtiquette(vue));
         }
         return this.paquets.groupe(paquets);
+    }
+
+    /** Fil du serveur : l'apparition de l'étiquette seule, au-dessus du centre du bloc de la machine. */
+    private List<Object> apparitionEtiquette(Vue vue) {
+        return this.paquets.apparition(vue.etiquette, vue.ids[ROULEAUX], vue.uuids[ROULEAUX], vue.bloc.x() + 0.5,
+                vue.bloc.y() + vue.hauteurEtiquette, vue.bloc.z() + 0.5, 0f, 0f);
+    }
+
+    /**
+     * L'étiquette : un texte toujours face au joueur, centré, ombré, sans fond, éclairé comme un écran, visible jusqu'à
+     * {@code rendu.distance-etiquette}.
+     */
+    private static TextDisplay etiquette(World monde, CleBloc bloc, double hauteur, int distance) {
+        TextDisplay etiquette = monde.createEntity(new Location(monde, bloc.x() + 0.5, bloc.y() + hauteur, bloc.z() + 0.5),
+                TextDisplay.class);
+        etiquette.setBillboard(Display.Billboard.CENTER);
+        etiquette.setAlignment(TextDisplay.TextAlignment.CENTER);
+        etiquette.setShadowed(true);
+        etiquette.setDefaultBackground(false);
+        etiquette.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
+        etiquette.setSeeThrough(false);
+        etiquette.setBrightness(new Display.Brightness(15, 15));
+        etiquette.setViewRange(distance / 64f);
+        return etiquette;
     }
 
     /** Un rouleau : l'objet du symbole à plat, de face, éclairé comme un écran, visible jusqu'à la distance des symboles. */
