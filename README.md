@@ -65,7 +65,7 @@ plugins/SHCasino/
 └── <a href="src/main/resources/messages.yml">messages.yml</a>   tous les textes
 </pre>
 
-La section `base-de-donnees` de `config.yml` demande un redémarrage.
+La section `base-de-donnees` de `config.yml` demande un redémarrage. Un jeu de tables (préfixe) ne sert qu'à un seul serveur : un deuxième serveur sur les mêmes tables est refusé au démarrage.
 
 ## Compilation
 

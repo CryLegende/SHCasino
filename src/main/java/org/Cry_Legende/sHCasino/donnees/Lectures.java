@@ -90,6 +90,18 @@ public final class Lectures {
         return List.copyOf(gains);
     }
 
+    /**
+     * Le plus grand numéro déjà donné à une ligne (machines, parties, gains dus, mouvements), 0 quand tout est vide : les
+     * numéros donnés ensuite partent au-dessus ({@link Identifiants#auDessusDe}).
+     */
+    public long plusGrandNumero() throws SQLException {
+        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.plusGrandNumero);
+             ResultSet r = s.executeQuery()) {
+            r.next();
+            return r.getLong(1);
+        }
+    }
+
     /** Les parties jouées sur une île depuis {@code depuis} (millisecondes, inclus). */
     public Statistiques statistiquesIle(UUID ile, long depuis) throws SQLException {
         return statistiques(this.sql.totauxIle, this.sql.plusGrosGainIle, ile.toString(), depuis);

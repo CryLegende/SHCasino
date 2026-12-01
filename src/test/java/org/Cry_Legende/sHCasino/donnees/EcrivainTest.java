@@ -16,6 +16,7 @@ import java.util.function.BooleanSupplier;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -457,6 +458,289 @@ class EcrivainTest {
                 avertissements.toString());
         // 42 a pu partir avec le lot suivant ou pas : dans les deux cas il est journalisé
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=42]")), avertissements.toString());
+    }
+
+    // --- groupes (I1) ----------------------------------------------------------------------------------------------
+
+    /** Une opération repérable : le fil qui l'a donnée, son groupe, sa place dans le groupe. */
+    static Operation op(int fil, int groupe, int place) {
+        return g(((long) fil << 40) | ((long) groupe << 12) | place);
+    }
+
+    static int filDe(Operation o) {
+        return (int) (((Operation.GainDuSolde) o).id() >>> 40);
+    }
+
+    static int groupeDe(Operation o) {
+        return (int) ((((Operation.GainDuSolde) o).id() >>> 12) & 0xFFF_FFFF);
+    }
+
+    static int placeDe(Operation o) {
+        return (int) (((Operation.GainDuSolde) o).id() & 0xFFF);
+    }
+
+    static List<Operation> groupe(int fil, int groupe, int taille) {
+        List<Operation> ops = new ArrayList<>();
+        for (int i = 0; i < taille; i++) {
+            ops.add(op(fil, groupe, i));
+        }
+        return ops;
+    }
+
+    /**
+     * Deux fils donnent des groupes de 1 à 9 opérations (et de temps en temps un groupe de 600) en même temps que
+     * l'écriture tourne : chaque groupe est entier, dans l'ordre, dans un seul lot, et chaque fil retrouve ses groupes
+     * dans l'ordre où il les a donnés.
+     */
+    @Test void unGroupeNEstJamaisCoupeEntreDeuxLots() throws Exception {
+        CibleFactice cible = new CibleFactice();
+        List<Runnable> serveur = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, serveur::add, m -> {});
+        e.demarrer();
+        int groupesParFil = 3_000;
+        CountDownLatch depart = new CountDownLatch(1);
+        AtomicInteger rappels = new AtomicInteger();
+        AtomicInteger donnees = new AtomicInteger();
+        List<Thread> fils = new ArrayList<>();
+        for (int f = 1; f <= 2; f++) {
+            int fil = f;
+            Thread t = new Thread(() -> {
+                try {
+                    depart.await();
+                } catch (InterruptedException ex) {
+                    return;
+                }
+                java.util.Random hasard = new java.util.Random(fil);
+                for (int n = 0; n < groupesParFil; n++) {
+                    int taille = n % 1_000 == 999 ? 600 : 1 + hasard.nextInt(9);
+                    donnees.addAndGet(taille);
+                    assertTrue(e.ajouter(groupe(fil, n, taille), rappels::incrementAndGet));
+                }
+            });
+            fils.add(t);
+            t.start();
+        }
+        depart.countDown();
+        for (Thread t : fils) {
+            t.join();
+        }
+        e.vider(Duration.ofSeconds(30));
+        serveur.forEach(Runnable::run);
+        assertEquals(2 * groupesParFil, rappels.get(), "un rappel par groupe, une fois");
+        assertEquals(donnees.get(), cible.tout().size(), "rien de perdu, rien en double");
+        int[] dernierGroupe = {-1, -1, -1};
+        for (List<Operation> lot : cible.lots) {
+            assertTrue(lot.size() <= Ecrivain.LOT_MAX || (lot.size() == 600 && lot.stream().allMatch(o -> groupeDe(o) == groupeDe(lot.get(0)))),
+                    "500 au plus, sauf un gros groupe seul : " + lot.size());
+            int i = 0;
+            while (i < lot.size()) {
+                Operation premiere = lot.get(i);
+                int fil = filDe(premiere);
+                int n = groupeDe(premiere);
+                assertEquals(0, placeDe(premiere), "un groupe commence au début d'un lot ou juste après un autre groupe");
+                assertEquals(dernierGroupe[fil] + 1, n, "les groupes d'un fil arrivent dans l'ordre, aucun ne manque");
+                dernierGroupe[fil] = n;
+                int place = 0;
+                while (i < lot.size() && filDe(lot.get(i)) == fil && groupeDe(lot.get(i)) == n) {
+                    assertEquals(place++, placeDe(lot.get(i)), "dans l'ordre");
+                    i++;
+                }
+                int attendue = n % 1_000 == 999 ? 600 : -1;
+                if (attendue > 0) {
+                    assertEquals(attendue, place, "le gros groupe est entier");
+                }
+            }
+        }
+        assertEquals(groupesParFil - 1, dernierGroupe[1]);
+        assertEquals(groupesParFil - 1, dernierGroupe[2]);
+        assertTrue(cible.lots.size() > 2, "plusieurs lots : l'écriture a bien tourné pendant les ajouts");
+    }
+
+    @Test void lesGroupesSeRangentSansDepasserLeLot() throws Exception {
+        CibleFactice cible = new CibleFactice();
+        Ecrivain e = new Ecrivain(cible, r -> {}, m -> {});
+        for (int i = 0; i < 499; i++) {
+            e.ajouter(op(1, i, 0));
+        }
+        e.ajouter(groupe(2, 0, 3), null);
+        e.ajouter(groupe(2, 1, 600), null);
+        e.ajouter(groupe(2, 2, 2), null);
+        assertEquals(499 + 3 + 600 + 2, e.enAttente(), "enAttente compte les opérations, pas les groupes");
+        e.demarrer();
+        e.vider(Duration.ofSeconds(5));
+        assertEquals(List.of(499, 3, 600, 2), cible.lots.stream().map(List::size).toList(),
+                "le groupe de 3 ne tient plus avec les 499 : il part au lot suivant ; celui de 600 part seul");
+        assertEquals(0, e.enAttente());
+    }
+
+    @Test void unGroupeRefuseRepartEntierEtNeRappelleQuUneFois() throws Exception {
+        CibleFactice cible = new CibleFactice(); cible.echecsRestants = 3;
+        List<Runnable> serveur = new CopyOnWriteArrayList<>();
+        AtomicInteger rappels = new AtomicInteger();
+        Ecrivain e = new Ecrivain(cible, serveur::add, m -> {}, VITE);
+        e.demarrer();
+        e.ajouter(groupe(1, 7, 4), rappels::incrementAndGet);
+        e.vider(Duration.ofSeconds(5));
+        serveur.forEach(Runnable::run);
+        assertEquals(List.of(groupe(1, 7, 4)), cible.lots, "un seul lot validé, le groupe entier");
+        assertEquals(1, rappels.get());
+    }
+
+    /** P5 pour un groupe : son rappel tourne sur le fil qui vide, une fois le groupe entier validé. */
+    @Test void leRappelDUnGroupeTourneSurLeFilQuiVideApresSaValidation() throws Exception {
+        CibleFactice cible = new CibleFactice();
+        AtomicReference<Thread> fil = new AtomicReference<>();
+        AtomicBoolean toutEcritAvant = new AtomicBoolean();
+        Ecrivain e = new Ecrivain(cible, r -> { throw new IllegalStateException("plugin désactivé"); }, m -> {});
+        e.demarrer();
+        e.ajouter(groupe(1, 1, 3), () -> {
+            fil.set(Thread.currentThread());
+            toutEcritAvant.set(cible.tout().containsAll(groupe(1, 1, 3)));
+        });
+        e.vider(Duration.ofSeconds(5));
+        assertSame(Thread.currentThread(), fil.get());
+        assertTrue(toutEcritAvant.get(), "les trois opérations étaient validées avant le rappel");
+    }
+
+    @Test void unGroupeSansReponseALArretEstJournaliseOperationParOperation() throws Exception {
+        CibleBloquante cible = new CibleBloquante();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add, VITE, Duration.ofMillis(100));
+        e.ajouter(List.of(g(61), g(62), g(63)), () -> fail("pas de rappel sans réponse sûre"));
+        e.demarrer();
+        assertTrue(cible.enRoute.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        e.ajouter(List.of(g(64), g(65)), null);
+        e.vider(Duration.ofMillis(50));
+        for (long id = 61; id <= 63; id++) {
+            long n = id;
+            assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuSolde[id=" + n + "]")),
+                    avertissements.toString());
+        }
+        for (long id = 64; id <= 65; id++) {
+            long n = id;
+            assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=" + n + "]")),
+                    avertissements.toString());
+        }
+        cible.liberer();
+    }
+
+    @Test void unGroupeAjouteApresLArretEstRefuseEtJournaliseOperationParOperation() {
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        CibleFactice cible = new CibleFactice();
+        Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add);
+        e.vider(Duration.ofSeconds(1));
+        assertFalse(e.ajouter(List.of(g(71), g(72)), () -> fail("pas de rappel pour un groupe perdu")));
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=71]")), avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=72]")), avertissements.toString());
+        assertEquals(0, e.enAttente());
+    }
+
+    @Test void unGroupeVideOuTroueEstRefuseToutDeSuite() {
+        Ecrivain e = new Ecrivain(new CibleFactice(), r -> {}, m -> {});
+        assertThrows(IllegalArgumentException.class, () -> e.ajouter(List.of(), null));
+        List<Operation> troue = new ArrayList<>();
+        troue.add(g(1));
+        troue.add(null);
+        assertThrows(NullPointerException.class, () -> e.ajouter(troue, null));
+        assertThrows(NullPointerException.class, () -> e.ajouter((List<Operation>) null, null));
+        assertEquals(0, e.enAttente());
+    }
+
+    // --- santé de l'écriture (I4) -----------------------------------------------------------------------------------
+
+    @Test void enEchecDuPremierRefusJusquALaValidationSuivante() throws Exception {
+        CibleFactice cible = new CibleFactice(); cible.echecsRestants = Integer.MAX_VALUE;
+        Ecrivain e = new Ecrivain(cible, r -> {}, m -> {}, VITE);
+        assertFalse(e.enEchec());
+        e.demarrer();
+        e.ajouter(g(1));
+        attendre(e::enEchec, "le premier refus allume enEchec");
+        assertTrue(e.enEchec());
+        Thread.sleep(60);
+        assertTrue(e.enEchec(), "il reste allumé tant que rien n'est validé");
+        cible.echecsRestants = 0;
+        attendre(() -> !e.enEchec(), "la validation suivante l'éteint");
+        assertEquals(List.of(g(1)), cible.tout());
+        e.vider(Duration.ofSeconds(5));
+    }
+
+    @Test void ageAttenteMaxGranditPendantLaPanneEtRetombeApres() throws Exception {
+        CibleFactice cible = new CibleFactice(); cible.echecsRestants = Integer.MAX_VALUE;
+        Ecrivain e = new Ecrivain(cible, r -> {}, m -> {}, VITE);
+        assertEquals(Duration.ZERO, e.ageAttenteMax(), "file vide");
+        assertTrue(e.plusAncienneEnAttente().isEmpty());
+        e.demarrer();
+        e.ajouter(g(81));
+        attendre(e::enEchec, "panne");
+        e.ajouter(g(82));
+        Thread.sleep(150);
+        assertTrue(e.ageAttenteMax().toMillis() >= 140, "l'âge part de l'arrivée de la plus ancienne : " + e.ageAttenteMax());
+        assertEquals(java.util.Optional.of(g(81)), e.plusAncienneEnAttente(), "celle qui bloque la file");
+        cible.echecsRestants = 0;
+        attendre(() -> e.enAttente() == 0, "écrit");
+        assertEquals(Duration.ZERO, e.ageAttenteMax());
+        assertTrue(e.plusAncienneEnAttente().isEmpty());
+        e.vider(Duration.ofSeconds(5));
+    }
+
+    // --- erreurs graves (#22) ---------------------------------------------------------------------------------------
+
+    @Test void uneErrorDansUnRappelPendantLArretEstJournaliseeEtLesAutresTournent() throws Exception {
+        CibleFactice cible = new CibleFactice();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        AtomicInteger rappels = new AtomicInteger();
+        Ecrivain e = new Ecrivain(cible, r -> { throw new IllegalStateException("plugin désactivé"); }, avertissements::add);
+        e.demarrer();
+        e.ajouter(g(1), () -> { throw new NoClassDefFoundError("net/milkbowl/vault/economy/Economy"); });
+        e.ajouter(g(2), rappels::incrementAndGet);
+        e.vider(Duration.ofSeconds(5));
+        assertEquals(1, rappels.get(), "le rappel suivant tourne quand même");
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("NoClassDefFoundError")), avertissements.toString());
+        assertEquals(Thread.State.TERMINATED, awaitEtat(e), "vider est allé au bout");
+    }
+
+    @Test void uneVirtualMachineErrorDansUnRappelEstJournaliseePuisRepart() throws Exception {
+        CibleFactice cible = new CibleFactice();
+        List<Runnable> serveur = new CopyOnWriteArrayList<>();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, serveur::add, avertissements::add);
+        e.demarrer();
+        e.ajouter(g(1), () -> { throw new OutOfMemoryError("essai"); });
+        attendre(() -> serveur.size() == 1, "rappel confié au serveur");
+        assertThrows(OutOfMemoryError.class, () -> serveur.get(0).run());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("OutOfMemoryError")), avertissements.toString());
+        e.vider(Duration.ofSeconds(5));
+    }
+
+    /** Une Error de la cible (pilote cassé…) ne tue pas le fil : c'est un échec comme un autre, retenté. */
+    @Test void uneErrorDeLaCibleNeTuePasLeFil() throws Exception {
+        AtomicInteger appels = new AtomicInteger();
+        List<Operation> ecrites = new CopyOnWriteArrayList<>();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(lot -> {
+            if (appels.getAndIncrement() < 2) {
+                throw new AssertionError("pilote cassé");
+            }
+            ecrites.addAll(lot);
+        }, r -> {}, avertissements::add, VITE);
+        e.demarrer();
+        e.ajouter(g(91));
+        attendre(() -> e.enAttente() == 0, "écrit au troisième essai");
+        assertEquals(List.of(g(91)), ecrites);
+        assertFalse(e.enEchec());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("pilote cassé")), avertissements.toString());
+        e.ajouter(g(92));
+        e.vider(Duration.ofSeconds(5));
+        assertEquals(List.of(g(91), g(92)), ecrites, "le fil a continué");
+    }
+
+    @Test void synchronePourTestsEcritUnGroupeDUnSeulCoup() {
+        List<List<Operation>> lots = new ArrayList<>();
+        Ecrivain e = Ecrivain.synchronePourTests(lot -> lots.add(List.copyOf(lot)));
+        AtomicInteger rappels = new AtomicInteger();
+        e.ajouter(List.of(g(1), g(2), g(3)), rappels::incrementAndGet);
+        assertEquals(List.of(List.of(g(1), g(2), g(3))), lots);
+        assertEquals(1, rappels.get());
     }
 
     @Test void synchronePourTestsEcritEtRappelleToutDeSuite() {

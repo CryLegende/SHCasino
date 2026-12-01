@@ -11,10 +11,14 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
-/** Les caisses des îles, une par île. Ne sert que sur le fil principal du serveur. */
+/**
+ * Les caisses des îles, une par île. Ne sert que sur le fil principal du serveur. Les soldes que la base garde se chargent
+ * une seule fois ({@link #charger}), au démarrage, avant tout autre usage.
+ */
 public final class Caisses {
 
     private final Map<UUID, Caisse> parIle = new HashMap<>();
+    private boolean charge;
 
     /** La caisse de l'île, créée vide si elle n'existe pas encore. */
     public Caisse de(UUID ile) {
@@ -36,16 +40,23 @@ public final class Caisses {
     }
 
     /**
-     * Remplace toutes les caisses par celles lues en base (île, solde en centimes). Si un solde est négatif, rien ne
-     * change.
+     * Met en place les caisses lues en base (île, solde en centimes). Une seule fois, sur un registre neuf : une caisse
+     * déjà servie (une partie en cours, un dépôt) serait détachée et son solde écrasé par la lecture. Si un solde est
+     * négatif, aucune caisse n'est mise en place.
+     *
+     * @throws IllegalStateException    si les caisses sont déjà chargées, ou si une caisse a déjà servi
+     * @throws IllegalArgumentException si un solde est négatif
      */
     public void charger(Map<UUID, Long> soldes) {
         FilPrincipal.verifier("chargement des caisses");
+        if (this.charge || !this.parIle.isEmpty()) {
+            throw new IllegalStateException("les caisses se chargent une seule fois, au démarrage, avant tout autre usage");
+        }
+        this.charge = true;
         Map<UUID, Caisse> lues = new HashMap<>();
         for (Map.Entry<UUID, Long> entree : soldes.entrySet()) {
             lues.put(entree.getKey(), new Caisse(entree.getKey(), entree.getValue()));
         }
-        parIle.clear();
         parIle.putAll(lues);
     }
 

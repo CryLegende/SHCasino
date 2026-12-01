@@ -6,20 +6,28 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 /**
  * File d'écriture en base : les opérations partent dans l'ordre où elles ont été données, sur un seul fil à part, et
- * chacune est rappelée sur le fil du serveur une fois écrite.
+ * chaque groupe est rappelé sur le fil du serveur une fois écrit.
  *
  * <ul>
- *   <li><b>Ordre</b> : un lot est tout ce qui attend (500 opérations au plus), écrit d'un seul coup dans une transaction,
- *       toujours dans l'ordre. Rien n'est jamais réordonné ni fusionné.</li>
+ *   <li><b>Ordre</b> : un lot est ce qui attend au moment du départ (500 opérations au plus), écrit d'un seul coup dans
+ *       une transaction, toujours dans l'ordre. Rien n'est jamais réordonné ni fusionné.</li>
+ *   <li><b>Groupe</b> : les opérations données ensemble par {@link #ajouter(List, Runnable)} (une partie : son
+ *       historique, le solde de la caisse, le gain dû) partent toujours dans le même lot, donc dans la même transaction :
+ *       la base les a toutes ou n'en a aucune. Un groupe n'est jamais coupé entre deux lots ; un groupe de plus de 500
+ *       opérations part seul, dans un lot à lui.</li>
  *   <li><b>Pas de perte</b> : un lot refusé reste en tête de la file et repart 2 secondes plus tard, avec ce qui s'est
  *       ajouté entre-temps. Le premier échec d'une série est signalé, avec l'opération en cause ; pas les suivants.</li>
- *   <li><b>Rappel</b> : le rappel d'une opération ne part qu'une fois le lot qui la contient validé, et il ne tourne
- *       qu'une fois. C'est ce qui permet de verser un gain seulement après que sa ligne a disparu de la base.</li>
+ *   <li><b>Rappel</b> : le rappel d'un groupe ne part qu'une fois le lot qui le contient validé, et il ne tourne qu'une
+ *       fois. C'est ce qui permet de verser un gain seulement après que sa ligne a disparu de la base.</li>
+ *   <li><b>Santé</b> : {@link #enEchec()} dit que l'écriture échoue, {@link #ageAttenteMax()} depuis quand la plus
+ *       ancienne opération attend. Une nouvelle partie se refuse tant que l'argent qu'elle ferait bouger ne peut pas
+ *       être écrit.</li>
  *   <li><b>Repos</b> : fil endormi tant que la file est vide, réveillé par {@link #ajouter}. Aucune scrutation.</li>
  * </ul>
  *
@@ -44,7 +52,8 @@ public final class Ecrivain {
     static final Duration DELAI_RETENTE = Duration.ofSeconds(2);
     /** Pendant l'arrêt on réessaie plus vite : le temps est compté. */
     private static final Duration DELAI_RETENTE_ARRET = Duration.ofMillis(200);
-    private static final int LOT_MAX = 500;
+    /** Opérations au plus dans un lot, sauf un groupe plus gros, qui part alors seul. */
+    static final int LOT_MAX = 500;
 
     /** Combien de temps {@link #vider} attend encore le résultat du lot en route une fois son délai écoulé (un peu plus que le socketTimeout de 30 s). */
     static final Duration GRACE_ARRET = Duration.ofSeconds(35);
@@ -61,7 +70,8 @@ public final class Ecrivain {
         }
     }
 
-    private record Entree(Operation op, Rappel apres) {
+    /** Un groupe d'opérations qui partent dans la même transaction, avec son rappel et l'heure de son arrivée dans la file. */
+    private record Entree(List<Operation> ops, Rappel apres, long depuis) {
     }
 
     private final Cible cible;
@@ -74,17 +84,20 @@ public final class Ecrivain {
     private final Object verrou = new Object();
     /** Tout ce qui attend d'être écrit, y compris le lot en cours d'écriture (retiré seulement une fois validé). */
     private final ArrayDeque<Entree> file = new ArrayDeque<>();
+    /** Le nombre d'opérations de la file, tous groupes confondus. */
+    private int operations;
     /** Rappels dont le lot est validé et qui n'ont pas encore tourné, dans l'ordre. */
     private final ArrayDeque<Rappel> aRappeler = new ArrayDeque<>();
     private Etat etat = Etat.NOUVEAU;
     private long prochaineTentative = System.nanoTime();
-    private boolean serieEchecs;
-    /** Nombre d'opérations du lot parti vers la base dont on attend la réponse ; 0 quand aucun lot n'est en route. */
+    /** Vrai du premier échec d'écriture jusqu'au prochain lot validé ; lu sans verrou par {@link #enEchec()}. */
+    private volatile boolean serieEchecs;
+    /** Nombre de groupes du lot parti vers la base dont on attend la réponse ; 0 quand aucun lot n'est en route. */
     private int enEcriture;
     /**
-     * Les {@code dejaEnvoyees} premières opérations de la file sont parties au moins une fois sans réponse sûre (en route,
-     * ou refusées par une erreur qui peut venir après la validation) : la base a pu les écrire. Les suivantes ne sont
-     * jamais parties.
+     * Les {@code dejaEnvoyees} premiers groupes de la file sont partis au moins une fois sans réponse sûre (en route, ou
+     * refusés par une erreur qui peut venir après la validation) : la base a pu les écrire. Les suivants ne sont jamais
+     * partis.
      */
     private int dejaEnvoyees;
     private Thread fil;
@@ -115,8 +128,9 @@ public final class Ecrivain {
     }
 
     /**
-     * Un écrivain pour les tests des autres classes : chaque {@code ajouter} écrit tout de suite dans {@code base}, puis
-     * lance son rappel tout de suite, sur le fil qui appelle. Pas de fil, rien à démarrer ni à vider.
+     * Un écrivain pour les tests des autres classes : chaque {@code ajouter} écrit tout de suite dans {@code base} (un
+     * groupe d'un seul appel), puis lance son rappel tout de suite, sur le fil qui appelle. Pas de fil, rien à démarrer
+     * ni à vider.
      */
     public static Ecrivain synchronePourTests(Consumer<List<Operation>> base) {
         Objects.requireNonNull(base, "base");
@@ -132,24 +146,38 @@ public final class Ecrivain {
         }
     }
 
-    /** Met l'opération dans la file. Rend faux si l'écriture est arrêtée : l'opération n'est alors pas gardée (voir {@link #ajouter(Operation, Runnable)}). */
+    /** Met l'opération dans la file. Rend faux si l'écriture est arrêtée : l'opération n'est alors pas gardée (voir {@link #ajouter(List, Runnable)}). */
     public boolean ajouter(Operation op) {
         return ajouter(op, null);
     }
 
-    /**
-     * Met l'opération dans la file ; {@code apresEcriture} tourne sur le fil du serveur une fois validé le lot qui la
-     * contient (jamais avant, jamais deux fois).
-     *
-     * <p>Rend vrai quand l'opération est gardée, faux quand l'écriture est arrêtée ({@link #vider} a rendu la main ou son
-     * délai est écoulé) : l'opération est alors perdue et son rappel ne tournera jamais. L'écrivain le journalise, mais
-     * seul l'appelant sait ce que cette opération valait (un gain dû, par exemple) et doit le dire à son tour.
-     */
+    /** Un groupe d'une seule opération : voir {@link #ajouter(List, Runnable)}. */
     public boolean ajouter(Operation op, Runnable apresEcriture) {
         Objects.requireNonNull(op, "op");
+        return ajouter(List.of(op), apresEcriture);
+    }
+
+    /**
+     * Met le groupe dans la file, à la suite de ce qui attend : ses opérations seront écrites dans cet ordre et dans la
+     * même transaction, jamais coupées entre deux lots. {@code apresEcriture} (facultatif) tourne sur le fil du serveur
+     * une fois validé le lot qui contient le groupe (jamais avant, jamais deux fois).
+     *
+     * <p>Rend vrai quand le groupe est gardé, faux quand l'écriture est arrêtée ({@link #vider} a rendu la main ou son
+     * délai est écoulé) : le groupe est alors perdu et son rappel ne tournera jamais. L'écrivain journalise chacune de
+     * ses opérations, mais seul l'appelant sait ce qu'elles valaient (un gain dû, par exemple) et doit le dire à son tour.
+     *
+     * @throws IllegalArgumentException si le groupe est vide
+     * @throws NullPointerException     si le groupe ou l'une de ses opérations est absent
+     */
+    public boolean ajouter(List<Operation> groupe, Runnable apresEcriture) {
+        Objects.requireNonNull(groupe, "groupe");
+        List<Operation> ops = List.copyOf(groupe);
+        if (ops.isEmpty()) {
+            throw new IllegalArgumentException("un groupe d'écriture ne peut pas être vide");
+        }
         if (this.synchrone) {
             try {
-                this.cible.ecrire(List.of(op));
+                this.cible.ecrire(ops);
             } catch (SQLException e) {
                 throw new IllegalStateException("écriture de test refusée : " + e.getMessage(), e);
             }
@@ -158,25 +186,55 @@ public final class Ecrivain {
             }
             return true;
         }
-        boolean perdue = false;
+        boolean perdu = false;
         synchronized (this.verrou) {
             if (this.etat == Etat.ARRETE || this.etat == Etat.ABANDON) {
-                perdue = true;
+                perdu = true;
             } else {
-                this.file.addLast(new Entree(op, apresEcriture == null ? null : new Rappel(apresEcriture)));
+                this.file.addLast(new Entree(ops, apresEcriture == null ? null : new Rappel(apresEcriture), System.nanoTime()));
+                this.operations += ops.size();
                 this.verrou.notifyAll();
             }
         }
-        if (perdue) {
-            dire("opération non écrite, l'écriture en base est arrêtée : " + op);
+        if (perdu) {
+            for (Operation op : ops) {
+                dire("opération non écrite, l'écriture en base est arrêtée : " + op);
+            }
         }
-        return !perdue;
+        return !perdu;
     }
 
     /** Le nombre d'opérations pas encore validées en base (le lot en cours d'écriture compte). */
     public int enAttente() {
         synchronized (this.verrou) {
-            return this.file.size();
+            return this.operations;
+        }
+    }
+
+    /**
+     * Vrai dès qu'une écriture a échoué, et jusqu'à ce qu'un lot soit validé : la base ne garde plus ce qu'on lui donne.
+     * Se lit depuis n'importe quel fil, sans attendre.
+     */
+    public boolean enEchec() {
+        return this.serieEchecs;
+    }
+
+    /**
+     * Depuis combien de temps la plus ancienne opération pas encore validée attend (zéro quand la file est vide). Grandit
+     * tant que l'écriture échoue ou traîne, retombe dès que son lot est validé.
+     */
+    public Duration ageAttenteMax() {
+        synchronized (this.verrou) {
+            Entree premiere = this.file.peekFirst();
+            return premiere == null ? Duration.ZERO : Duration.ofNanos(Math.max(0, System.nanoTime() - premiere.depuis()));
+        }
+    }
+
+    /** La plus ancienne opération pas encore validée (celle qui bloque la file quand l'écriture échoue), ou rien. */
+    public Optional<Operation> plusAncienneEnAttente() {
+        synchronized (this.verrou) {
+            Entree premiere = this.file.peekFirst();
+            return premiere == null ? Optional.empty() : Optional.of(premiere.ops().get(0));
         }
     }
 
@@ -189,7 +247,7 @@ public final class Ecrivain {
      * écrit est journalisé opération par opération : « non écrite » pour ce qui n'est jamais parti (la ligne de la base
      * est restée telle quelle), « peut-être écrite, rappel non lancé » pour ce qui est parti sans réponse sûre. Un lot qui
      * ne répond toujours pas après cette attente et qui est validé plus tard est journalisé de même, opération par
-     * opération, pour celles qui avaient un rappel.
+     * opération, pour les groupes qui avaient un rappel.
      */
     public void vider(Duration attente) {
         if (this.synchrone) {
@@ -279,11 +337,15 @@ public final class Ecrivain {
             }
         }
         for (Entree entree : peutEtreEcrites) {
-            dire("opération peut-être écrite à l'arrêt (la base n'a pas confirmé), rappel non lancé, à vérifier dans la base : "
-                    + entree.op());
+            for (Operation op : entree.ops()) {
+                dire("opération peut-être écrite à l'arrêt (la base n'a pas confirmé), rappel non lancé, à vérifier dans la base : "
+                        + op);
+            }
         }
         for (Entree entree : nonEcrites) {
-            dire("opération non écrite à l'arrêt, elle n'est pas partie avant la fin de l'attente : " + entree.op());
+            for (Operation op : entree.ops()) {
+                dire("opération non écrite à l'arrêt, elle n'est pas partie avant la fin de l'attente : " + op);
+            }
         }
     }
 
@@ -319,20 +381,15 @@ public final class Ecrivain {
                     }
                     attendreSansInterruption(reste);
                 }
-                lot = new ArrayList<>(Math.min(this.file.size(), LOT_MAX));
-                for (Entree entree : this.file) {
-                    if (lot.size() == LOT_MAX) {
-                        break;
-                    }
-                    lot.add(entree);
-                }
+                lot = prochainLot();
                 this.enEcriture = lot.size();
                 this.dejaEnvoyees = Math.max(this.dejaEnvoyees, lot.size());
             }
             try {
                 this.cible.ecrire(operations(lot));
-            } catch (SQLException | RuntimeException | LinkageError e) {
-                // LinkageError : un pilote absent ou cassé ne doit pas tuer le fil en silence, la file attendrait pour rien
+            } catch (Throwable e) {
+                // Toute erreur, même une Error (pilote absent ou cassé, mémoire épuisée), devient un échec qu'on retente :
+                // ce fil est le seul à écrire, il ne doit jamais mourir en laissant la file attendre pour rien.
                 echec(lot, e);
                 continue;
             }
@@ -340,10 +397,24 @@ public final class Ecrivain {
         }
     }
 
+    /** Les groupes en tête de file qui tiennent dans 500 opérations ; le premier part toujours, même s'il est plus gros. */
+    private List<Entree> prochainLot() {
+        List<Entree> lot = new ArrayList<>();
+        int taille = 0;
+        for (Entree entree : this.file) {
+            if (!lot.isEmpty() && taille + entree.ops().size() > LOT_MAX) {
+                break;
+            }
+            lot.add(entree);
+            taille += entree.ops().size();
+        }
+        return lot;
+    }
+
     private static List<Operation> operations(List<Entree> lot) {
-        List<Operation> operations = new ArrayList<>(lot.size());
+        List<Operation> operations = new ArrayList<>();
         for (Entree entree : lot) {
-            operations.add(entree.op());
+            operations.addAll(entree.ops());
         }
         return List.copyOf(operations);
     }
@@ -356,27 +427,28 @@ public final class Ecrivain {
             this.prochaineTentative = System.nanoTime() + delai.toNanos();
             premier = !this.serieEchecs;
             this.serieEchecs = true;
-            enAttente = this.file.size();
+            enAttente = this.operations;
             this.enEcriture = 0;
             this.verrou.notifyAll();
         }
         if (premier) {
             dire("écriture en base impossible (" + e + "), nouvel essai dans " + this.delaiRetente.toSeconds()
-                    + " s ; " + enAttente + " opération(s) en attente, la première est " + lot.get(0).op());
+                    + " s ; " + enAttente + " opération(s) en attente, la première est " + lot.get(0).ops().get(0));
         }
     }
 
     /**
      * Le lot est validé : il quitte la file, ses rappels partent vers le fil du serveur. À l'arrêt ils restent pour
      * {@link #vider}, qui les lance sur son fil. Si {@code vider} a déjà rendu la main, personne ne peut plus les lancer :
-     * chaque opération qui avait un rappel est journalisée.
+     * chaque opération d'un groupe qui avait un rappel est journalisée.
      */
     private void valide(List<Entree> lot) {
         List<Rappel> aPoster = new ArrayList<>();
         List<Entree> sansRappel = new ArrayList<>();
         synchronized (this.verrou) {
-            for (int i = 0; i < lot.size(); i++) {
+            for (Entree entree : lot) {
                 this.file.pollFirst();
+                this.operations -= entree.ops().size();
             }
             this.serieEchecs = false;
             this.enEcriture = 0;
@@ -398,19 +470,25 @@ public final class Ecrivain {
             this.verrou.notifyAll();
         }
         for (Entree entree : sansRappel) {
-            dire("opération écrite après la fin de l'attente à l'arrêt, rappel non lancé : " + entree.op());
+            for (Operation op : entree.ops()) {
+                dire("opération écrite après la fin de l'attente à l'arrêt, rappel non lancé : " + op);
+            }
         }
         for (Rappel rappel : aPoster) {
             try {
                 this.versFilServeur.accept(() -> executer(rappel));
-            } catch (RuntimeException refus) {
-                // il reste dans aRappeler : vider() le lancera si le serveur s'arrête
+            } catch (Throwable refus) {
+                // il reste dans aRappeler : vider() le lancera si le serveur s'arrête ; ce fil ne s'arrête pas pour autant
                 dire("rappel après écriture impossible à confier au fil du serveur : " + refus);
             }
         }
     }
 
-    /** Lance un rappel une seule fois, d'où qu'il soit demandé (fil du serveur ou {@link #vider}). */
+    /**
+     * Lance un rappel une seule fois, d'où qu'il soit demandé (fil du serveur ou {@link #vider}). Un rappel qui échoue,
+     * même par une Error, est journalisé et les suivants tournent ; seule une {@link VirtualMachineError} (mémoire
+     * épuisée…) repart, après avoir été journalisée.
+     */
     private void executer(Rappel rappel) {
         if (!rappel.fait.compareAndSet(false, true)) {
             return;
@@ -420,7 +498,10 @@ public final class Ecrivain {
         }
         try {
             rappel.action.run();
-        } catch (RuntimeException e) {
+        } catch (VirtualMachineError e) {
+            dire("un rappel après écriture a échoué : " + e);
+            throw e;
+        } catch (Throwable e) {
             dire("un rappel après écriture a échoué : " + e);
         }
     }

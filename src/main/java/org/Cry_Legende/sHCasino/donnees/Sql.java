@@ -48,6 +48,14 @@ final class Sql {
     final String totauxMachine;
     final String plusGrosGainIle;
     final String plusGrosGainMachine;
+    final String plusGrandNumero;
+
+    // verrou « un seul serveur par jeu de tables » (verrous nommés de MariaDB, tenus par une connexion)
+    final String prendreVerrou = "SELECT GET_LOCK(?, 0)";
+    final String detenteurVerrou = "SELECT IS_USED_LOCK(?)";
+    final String libererVerrou = "SELECT RELEASE_LOCK(?)";
+    /** La connexion qui tient le verrou ne fait rien de toute la vie du plugin : MariaDB ne doit pas la couper (un an, son maximum). */
+    final String garderConnexion = "SET SESSION wait_timeout = 31536000";
 
     Sql(String prefixe) {
         this.machines = prefixe + "machines";
@@ -92,6 +100,12 @@ final class Sql {
         String ordre = " AND gain > 0 ORDER BY gain DESC, date DESC LIMIT 1";
         this.plusGrosGainIle = gros + "ile = ? AND date >= ?" + ordre;
         this.plusGrosGainMachine = gros + "machine = ? AND date >= ?" + ordre;
+        this.plusGrandNumero = "SELECT GREATEST(" + plusGrand(this.machines) + ", " + plusGrand(this.parties) + ", "
+                + plusGrand(this.gainsDus) + ", " + plusGrand(this.mouvements) + ")";
+    }
+
+    private static String plusGrand(String table) {
+        return "(SELECT COALESCE(MAX(id), 0) FROM " + table + ")";
     }
 
     /** Les cinq tables du plugin, dans l'ordre où elles se créent. */

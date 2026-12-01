@@ -21,6 +21,8 @@ import java.util.Set;
  *
  * @param permissionJouer permission qu'il faut pour jouer, vide quand il n'en faut aucune
  * @param mises           mises proposées, en centimes, de la plus petite à la plus grande
+ * @param refusBaseSecondes une nouvelle partie est refusée quand la plus ancienne écriture en base attend depuis plus
+ *                          longtemps que ça (ou dès qu'une écriture échoue)
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
@@ -28,7 +30,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
-                       int distanceRendu, int distanceEtiquette, int delaiGainsDusTicks, Map<String, Son> sons) {
+                       int distanceRendu, int distanceEtiquette, int delaiGainsDusTicks, int refusBaseSecondes,
+                       Map<String, Son> sons) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -72,6 +75,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "rendu.distance", 1),
                 entier(c, "rendu.distance-etiquette", 1),
                 entier(c, "gains-dus.delai-connexion-ticks", 0),
+                entier(c, "base.refus-apres-secondes", 1),
                 sons(c));
     }
 

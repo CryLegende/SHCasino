@@ -30,7 +30,8 @@ import java.util.function.LongSupplier;
  * le fait jamais payer deux fois. Si le versement échoue, la ligne est réécrite avec le même numéro, la même partie et
  * la même date, et le gain reste dû jusqu'à la prochaine tentative (la prochaine connexion du joueur).
  *
- * <p>Ne sert que sur le fil du serveur : l'argent et l'état des gains ne se touchent pas ailleurs.
+ * <p>Ne sert que sur le fil du serveur : l'argent et l'état des gains ne se touchent pas ailleurs. Les gains que la base
+ * garde se chargent une seule fois ({@link #charger}), au démarrage, avant tout autre usage.
  */
 public final class GainsDus {
 
@@ -71,20 +72,36 @@ public final class GainsDus {
     private final Versement versement;
     private final LongSupplier horloge;
     private final Consumer<String> journal;
+    private final LongSupplier numeros;
     /** Les gains pas encore payés, du plus ancien numéro au plus récent (c'est l'ordre dans lequel on les paie). */
     private final Map<Long, Ligne> lignes = new TreeMap<>();
+    private boolean charge;
 
     public GainsDus(Ecrivain ecrivain, Versement versement, LongSupplier horloge, Consumer<String> journal) {
+        this(ecrivain, versement, horloge, journal, Identifiants::prochain);
+    }
+
+    /** Comme le constructeur public, avec la source des numéros (les tests en donnent un déjà pris). */
+    GainsDus(Ecrivain ecrivain, Versement versement, LongSupplier horloge, Consumer<String> journal, LongSupplier numeros) {
         this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
         this.versement = Objects.requireNonNull(versement, "versement");
         this.horloge = Objects.requireNonNull(horloge, "horloge");
         this.journal = Objects.requireNonNull(journal, "journal");
+        this.numeros = Objects.requireNonNull(numeros, "numeros");
     }
 
-    /** Inscrit un gain dû : il est gardé en mémoire et sa ligne part en base. {@code partie} peut être absent. */
+    /**
+     * Inscrit un gain dû : il est gardé en mémoire et sa ligne part en base. {@code partie} peut être absent. Son numéro
+     * n'est jamais celui d'un gain déjà connu : la ligne d'un autre joueur serait écrasée en base et en mémoire.
+     */
     public GainDu creer(UUID joueur, long montant, String raison, Long partie) {
         FilPrincipal.verifier("création d'un gain dû");
-        GainDu gain = new GainDu(Identifiants.prochain(), joueur, montant, raison, partie, this.horloge.getAsLong());
+        long id = this.numeros.getAsLong();
+        while (this.lignes.containsKey(id)) {
+            dire("numéro " + id + " déjà pris par un gain dû, un autre est donné");
+            id = this.numeros.getAsLong();
+        }
+        GainDu gain = new GainDu(id, joueur, montant, raison, partie, this.horloge.getAsLong());
         this.lignes.put(gain.id(), new Ligne(gain));
         if (!ecrire(gain)) {
             dire("gain dû " + gain.id() + " pas inscrit en base pour " + gain.joueur() + ", " + Prix.ecrire(gain.montant())
@@ -123,7 +140,7 @@ public final class GainsDus {
                         + " prochaine connexion après un redémarrage");
                 rappeler(apres, false);
             }
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             // la suppression n'est pas partie : le gain est toujours dû, tel quel
             if (this.lignes.get(id) == ligne && ligne.etat == Etat.EN_COURS) {
                 ligne.etat = Etat.DU;
@@ -133,12 +150,18 @@ public final class GainsDus {
     }
 
     /**
-     * Reprend les gains que la base garde, au démarrage, avant que quiconque joue. Un gain déjà connu en mémoire est laissé
-     * tel quel (jamais remis à « dû » alors qu'il se paie) ; une ligne illisible est journalisée et ignorée, sans bloquer
-     * les autres.
+     * Reprend les gains que la base garde, au démarrage, avant que quiconque joue. Une seule fois, sur un registre neuf :
+     * une lecture faite avant un paiement remettrait « dû » un gain déjà versé, qui serait payé deux fois. Une ligne
+     * illisible est journalisée et ignorée, sans bloquer les autres.
+     *
+     * @throws IllegalStateException si les gains sont déjà chargés, ou si un gain a déjà été créé
      */
     public void charger(List<Lectures.GainDuLu> lus) {
         FilPrincipal.verifier("chargement des gains dus");
+        if (this.charge || !this.lignes.isEmpty()) {
+            throw new IllegalStateException("les gains dus se chargent une seule fois, au démarrage, avant tout autre gain");
+        }
+        this.charge = true;
         for (Lectures.GainDuLu lu : lus) {
             if (this.lignes.containsKey(lu.id())) {
                 continue;
@@ -187,16 +210,24 @@ public final class GainsDus {
         return this.lignes.size();
     }
 
-    /** La suppression de la ligne est validée : on verse. Un versement qui échoue, de quelque façon que ce soit, remet le gain dû. */
+    /**
+     * La suppression de la ligne est validée : on verse. Un versement qui échoue, de quelque façon que ce soit (refus,
+     * exception, Error d'un fournisseur d'économie cassé), remet le gain dû, ou le journalise PERDU si sa ligne ne peut
+     * plus être réécrite : jamais de gain coincé « en cours » sans trace. Une {@link VirtualMachineError} (mémoire
+     * épuisée…) est traitée de même, puis repart.
+     */
     private void verser(Ligne ligne, Consumer<Boolean> apres) {
-        FilPrincipal.verifier("versement d'un gain dû");
         GainDu gain = ligne.gain;
-        boolean verse;
+        boolean verse = false;
         String cause = "";
+        VirtualMachineError fatale = null;
         try {
+            FilPrincipal.verifier("versement d'un gain dû");
             verse = this.versement.deposer(gain.joueur(), gain.montant());
-        } catch (RuntimeException e) {
-            verse = false;
+        } catch (VirtualMachineError e) {
+            fatale = e;
+            cause = " (" + e + ")";
+        } catch (Throwable e) {
             cause = " (" + e + ")";
         }
         if (verse) {
@@ -215,12 +246,15 @@ public final class GainsDus {
                     dire("gain dû " + gain.id() + " PERDU pour " + gain.joueur() + ", " + valeur
                             + ", sa ligne est déjà supprimée en base et l'écriture est arrêtée : à rendre au joueur à la main");
                 }
-            } catch (RuntimeException e) {
+            } catch (RuntimeException | LinkageError e) {
                 dire("gain dû " + gain.id() + " non versé à " + gain.joueur() + ", " + valeur + ", pas remis en base (" + e
                         + "), gardé en mémoire jusqu'au prochain arrêt");
             }
         }
         rappeler(apres, verse);
+        if (fatale != null) {
+            throw fatale;
+        }
     }
 
     /** Vrai si la ligne est partie dans la file d'écriture, faux si l'écriture est arrêtée (l'écrivain l'a alors journalisé). */
@@ -232,7 +266,10 @@ public final class GainsDus {
     private void rappeler(Consumer<Boolean> apres, boolean verse) {
         try {
             apres.accept(verse);
-        } catch (RuntimeException e) {
+        } catch (VirtualMachineError e) {
+            dire("un rappel après paiement d'un gain dû a échoué : " + e);
+            throw e;
+        } catch (Throwable e) {
             dire("un rappel après paiement d'un gain dû a échoué : " + e);
         }
     }

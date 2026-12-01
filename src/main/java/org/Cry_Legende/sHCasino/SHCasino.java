@@ -4,7 +4,9 @@ import org.Cry_Legende.sHCasino.argent.Economie;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
+import org.Cry_Legende.sHCasino.donnees.Identifiants;
 import org.Cry_Legende.sHCasino.donnees.Lectures;
+import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
@@ -42,8 +44,11 @@ public final class SHCasino extends JavaPlugin {
 
     private volatile Contenu contenu;
     private Economie economie;
+    /** La base, son verrou et l'écrivain : en place dès que la base a répondu, fermés à l'arrêt ; seul pret() les montre. */
     private BaseDeDonnees base;
+    private VerrouTables verrou;
     private Ecrivain ecrivain;
+    /** Créés par appliquer(), une fois la base lue, juste avant que pret passe à vrai ; jamais avant. */
     private Caisses caisses;
     private GainsDus gains;
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
@@ -80,32 +85,30 @@ public final class SHCasino extends JavaPlugin {
         return this.economie;
     }
 
-    /** Vrai quand la base a répondu et créé ses tables ; faux, le plugin n'accepte aucune partie. */
-    public boolean baseOuverte() {
-        return this.base != null;
-    }
-
+    /** La base (lectures des statistiques) ; null tant que pret() est faux. */
     public BaseDeDonnees base() {
-        return this.base;
+        return this.pret ? this.base : null;
     }
 
+    /** La file d'écriture en base ; null tant que pret() est faux. */
     public Ecrivain ecrivain() {
-        return this.ecrivain;
+        return this.pret ? this.ecrivain : null;
     }
 
-    /** Les caisses des îles ; ne se touche que sur le fil du serveur. */
+    /** Les caisses des îles, chargées une fois ; ne se touche que sur le fil du serveur ; null tant que pret() est faux. */
     public Caisses caisses() {
-        return this.caisses;
+        return this.pret ? this.caisses : null;
     }
 
-    /** Les gains dus ; ne se touche que sur le fil du serveur. */
+    /** Les gains dus, chargés une fois ; ne se touche que sur le fil du serveur ; null tant que pret() est faux. */
     public GainsDus gains() {
-        return this.gains;
+        return this.pret ? this.gains : null;
     }
 
     /**
      * Vrai quand les caisses et les gains dus sont chargés et que les joueurs déjà en ligne ont été payés de ce qu'on leur
-     * devait. Une partie ne démarre jamais avant.
+     * devait ; faux avant, sans base, si la lecture a échoué, et dès le début de l'arrêt. C'est le seul feu vert : une
+     * partie ne démarre jamais avant, et base(), ecrivain(), caisses(), gains() restent null tant qu'il est faux.
      */
     public boolean pret() {
         return this.pret;
@@ -141,11 +144,20 @@ public final class SHCasino extends JavaPlugin {
     @Override
     public void onDisable() {
         this.pret = false;
-        if (this.ecrivain != null) {
-            this.ecrivain.vider(ATTENTE_ARRET);
-        }
-        if (this.base != null) {
-            this.base.close();
+        try {
+            if (this.ecrivain != null) {
+                this.ecrivain.vider(ATTENTE_ARRET);
+            }
+        } finally {
+            try {
+                if (this.verrou != null) {
+                    this.verrou.close();
+                }
+            } finally {
+                if (this.base != null) {
+                    this.base.close();
+                }
+            }
         }
     }
 
@@ -167,7 +179,7 @@ public final class SHCasino extends JavaPlugin {
         try {
             recharger();
         } catch (Exception e) {
-            String detail = e.getMessage();
+            String detail = detail(e);
             getLogger().warning(detail + " La configuration en place reste active.");
             if (!(demandeur instanceof ConsoleCommandSender)) {
                 messages().envoyer(demandeur, "erreur.rechargement-refuse", Map.of("detail", detail));
@@ -179,15 +191,28 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /**
-     * Ouvre la base et crée les tables (sur le fil du serveur, une seule fois au démarrage), met l'écrivain en route, puis
-     * lit les caisses et les gains dus sur un autre fil. Sans base, le plugin reste allumé mais {@link #pret()} reste faux.
+     * Ouvre la base, prend le verrou de ses tables et crée les tables (sur le fil du serveur, une seule fois au démarrage),
+     * met l'écrivain en route, puis lit les caisses et les gains dus sur un autre fil. Sans base, ou si un autre serveur
+     * tient déjà ces tables, le plugin reste allumé mais {@link #pret()} reste faux.
      */
     private void demarrerBase() {
+        Settings.BaseConfig config = settings().base();
         BaseDeDonnees ouverte = null;
+        VerrouTables pris = null;
         try {
-            ouverte = BaseDeDonnees.ouvrir(settings().base());
+            ouverte = BaseDeDonnees.ouvrir(config);
+            pris = ouverte.verrouiller(VerrouTables.nom(config.prefixe(), config.nom()));
             ouverte.creerTables();
+        } catch (VerrouTables.Occupe occupe) {
+            ouverte.close();
+            getLogger().severe(messages().brut("console.base-occupee", Map.of("tables", config.prefixe(), "base", config.nom(),
+                    "verrou", occupe.verrou(), "connexion", occupe.detenteur() == null ? "inconnue" : occupe.detenteur().toString())));
+            getLogger().info(messages().brut("console.pret-sans-base", Map.of()));
+            return;
         } catch (Exception | LinkageError e) {
+            if (pris != null) {
+                pris.close();
+            }
             if (ouverte != null) {
                 ouverte.close();
             }
@@ -196,20 +221,23 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         this.base = ouverte;
-        this.caisses = new Caisses();
+        this.verrou = pris;
         this.ecrivain = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
                 getLogger()::warning);
-        this.gains = new GainsDus(this.ecrivain, new VersementVault(), System::currentTimeMillis, getLogger()::info);
         this.ecrivain.demarrer();
         Lectures lectures = new Lectures(ouverte);
         getServer().getScheduler().runTaskAsynchronously(this, () -> lire(lectures));
     }
 
-    /** Fil à part : la base se lit ici (Lectures attend sa réponse), le résultat est donné au fil du serveur. */
+    /**
+     * Fil à part : la base se lit ici (Lectures attend sa réponse), le résultat est donné au fil du serveur. Les numéros
+     * des nouvelles lignes partent au-dessus du plus grand déjà écrit, avant que quoi que ce soit n'en demande un.
+     */
     private void lire(Lectures lectures) {
         Map<UUID, Long> soldes;
         List<Lectures.GainDuLu> dus;
         try {
+            Identifiants.auDessusDe(lectures.plusGrandNumero());
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
         } catch (SQLException | RuntimeException e) {
@@ -225,28 +253,40 @@ public final class SHCasino extends JavaPlugin {
         }
     }
 
-    /** Fil du serveur : les caisses et les gains dus prennent leur place, les joueurs déjà en ligne sont payés, puis le jeu s'ouvre. */
+    /**
+     * Fil du serveur : des caisses et des gains dus neufs sont créés et chargés une fois, ils prennent leur place, les
+     * joueurs déjà en ligne sont payés, puis le jeu s'ouvre. Une lecture refusée ne met rien en place.
+     */
     private void appliquer(Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus) {
         if (!isEnabled()) {
             return;
         }
+        Caisses lues = new Caisses();
+        GainsDus aPayer = new GainsDus(this.ecrivain, new VersementVault(), System::currentTimeMillis, getLogger()::info);
         try {
-            this.caisses.charger(soldes);
-            this.gains.charger(dus);
+            lues.charger(soldes);
+            aPayer.charger(dus);
         } catch (RuntimeException e) {
             getLogger().severe(messages().brut("console.lecture-impossible", Map.of("detail", cause(e))));
             return;
         }
+        this.caisses = lues;
+        this.gains = aPayer;
         for (Player joueur : getServer().getOnlinePlayers()) {
             try {
-                this.gains.connexion(joueur.getUniqueId());
+                aPayer.connexion(joueur.getUniqueId());
             } catch (RuntimeException e) {
                 getLogger().warning("gains dus de " + joueur.getName() + " pas payés à la mise en route (" + e + ")");
             }
         }
         this.pret = true;
-        getLogger().info(messages().brut("console.pret", Map.of("caisses", String.valueOf(this.caisses.toutes().size()),
-                "gains", String.valueOf(this.gains.enAttente()))));
+        getLogger().info(messages().brut("console.pret", Map.of("caisses", String.valueOf(lues.toutes().size()),
+                "gains", String.valueOf(aPayer.enAttente()))));
+    }
+
+    /** Ce que dit une erreur de rechargement : son message, ou son nom quand elle n'en a pas. */
+    static String detail(Throwable e) {
+        return e.getMessage() == null ? e.toString() : e.getMessage();
     }
 
     /** Ce que la base dit de son refus, sans la pile : la dernière cause, sur une seule ligne. */

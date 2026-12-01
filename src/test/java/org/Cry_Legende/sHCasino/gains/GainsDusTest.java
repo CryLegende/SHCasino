@@ -28,7 +28,7 @@ class GainsDusTest {
     static final UUID J = new UUID(2, 2);
     static final UUID AUTRE = new UUID(2, 3);
 
-    static final class Banque implements GainsDus.Versement {
+    static class Banque implements GainsDus.Versement {
         final List<Long> depots = new ArrayList<>();
         final List<String> evenements;
         final List<Operation> base;
@@ -364,6 +364,129 @@ class GainsDusTest {
 
         gains.creer(J, 700, "partie", 9L);
         assertTrue(journal.stream().anyMatch(l -> l.contains("pas inscrit en base") && l.contains(J.toString())), journal.toString());
+    }
+
+    // --- chargement une seule fois (I2) -----------------------------------------------------------------------------
+
+    /**
+     * I2 (b) : une lecture faite avant qu'un gain soit payé contient encore sa ligne. La recharger le remettrait « dû » et
+     * il serait payé deux fois : un deuxième chargement est refusé.
+     */
+    @Test void lesGainsDusSeChargentUneSeuleFois() {
+        Banc b = new Banc();
+        List<Lectures.GainDuLu> lus = List.of(new Lectures.GainDuLu(5L, J, 300, "partie", 41L, 900L));
+        b.gains.charger(lus);
+        b.gains.connexion(J);
+        assertEquals(List.of(300L), b.banque.depots);
+        IllegalStateException refus = assertThrows(IllegalStateException.class, () -> b.gains.charger(lus));
+        assertTrue(refus.getMessage().contains("une seule fois"), refus.getMessage());
+        assertEquals(0, b.gains.enAttente(), "le gain payé n'est pas revenu");
+        b.gains.connexion(J);
+        assertEquals(List.of(300L), b.banque.depots, "payé une seule fois");
+        assertThrows(IllegalStateException.class, () -> b.gains.charger(List.of()), "même une lecture vide est refusée");
+    }
+
+    @Test void unRegistreQuiADejaUnGainNeSeChargePas() {
+        Banc b = new Banc();
+        b.gains.creer(J, 100, "partie", null);
+        assertThrows(IllegalStateException.class,
+                () -> b.gains.charger(List.of(new Lectures.GainDuLu(5L, AUTRE, 300, "partie", null, 900L))));
+        assertEquals(0, b.gains.totalDu(AUTRE), "rien de la lecture n'est mis en place");
+        assertEquals(100, b.gains.totalDu(J));
+    }
+
+    /** I3 : un numéro déjà pris par un gain connu n'est jamais redonné, la ligne de l'autre joueur n'est pas écrasée. */
+    @Test void unNumeroDejaPrisNEcrasePasLeGainDUnAutreJoueur() {
+        List<Operation> base = new ArrayList<>();
+        List<String> journal = new ArrayList<>();
+        java.util.Iterator<Long> numeros = List.of(5L, 5L, 6L).iterator();
+        GainsDus gains = new GainsDus(Ecrivain.synchronePourTests(base::addAll), new Banque(new ArrayList<>(), base),
+                () -> 1000L, journal::add, numeros::next);
+        gains.charger(List.of(new Lectures.GainDuLu(5L, AUTRE, 300, "partie", 41L, 900L)));
+        GainsDus.GainDu nouveau = gains.creer(J, 100, "partie", 9L);
+        assertEquals(6L, nouveau.id(), "le 5 est pris : le numéro suivant est donné");
+        assertEquals(300, gains.totalDu(AUTRE), "le gain de l'autre joueur est intact");
+        assertEquals(100, gains.totalDu(J));
+        assertEquals(List.of(new Operation.GainDuCree(6L, J, 100, "partie", 9L, 1000L)), base, "rien n'est écrit sur la ligne 5");
+        assertTrue(journal.stream().anyMatch(l -> l.contains("5") && l.contains("déjà pris")), journal.toString());
+    }
+
+    // --- erreurs graves pendant le versement (#22) ------------------------------------------------------------------
+
+    /** Une banque dont le dépôt lève l'erreur donnée, une seule fois. */
+    static Banque banqueQuiLeve(List<Operation> base, Error erreur) {
+        return new Banque(new ArrayList<>(), base) {
+            boolean levee;
+
+            @Override
+            public boolean deposer(UUID joueur, long montant) {
+                if (!levee) {
+                    levee = true;
+                    throw erreur;
+                }
+                return super.deposer(joueur, montant);
+            }
+        };
+    }
+
+    /**
+     * #22 : un fournisseur d'économie cassé lève une LinkageError pendant le dépôt. La ligne du gain est déjà supprimée en
+     * base : le gain ne reste pas coincé « en cours », sa ligne est réécrite et le journal donne son numéro.
+     */
+    @Test void uneLinkageErrorDuFournisseurLaisseLeGainDuEtJournalisee() {
+        List<Operation> base = new ArrayList<>();
+        List<String> journal = new ArrayList<>();
+        Banque banque = banqueQuiLeve(base, new NoClassDefFoundError("net/milkbowl/vault/economy/Economy"));
+        GainsDus gains = new GainsDus(Ecrivain.synchronePourTests(base::addAll), banque, () -> 1000L, journal::add);
+        gains.charger(List.of(new Lectures.GainDuLu(5L, J, 25_000, "partie", 41L, 900L)));
+        AtomicReference<Boolean> resultat = new AtomicReference<>();
+        gains.solder(5L, resultat::set);
+        assertEquals(Boolean.FALSE, resultat.get(), "le rappel dit que rien n'a été versé");
+        assertEquals(List.of(new Operation.GainDuSolde(5L), new Operation.GainDuCree(5L, J, 25_000, "partie", 41L, 900L)), base,
+                "supprimée puis réécrite telle quelle");
+        assertEquals(25_000, gains.totalDu(J));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("gain dû 5 ") && l.contains("NoClassDefFoundError")
+                && l.contains("reste dû")), journal.toString());
+        gains.connexion(J);
+        assertEquals(List.of(25_000L), banque.depots, "pas coincé « en cours » : la connexion suivante le paie");
+    }
+
+    /** #22 : une VirtualMachineError est traitée comme un refus (gain remis dû, journalisé), puis repart. */
+    @Test void uneVirtualMachineErrorRemetLeGainDuPuisRepart() {
+        List<Operation> base = new ArrayList<>();
+        List<String> journal = new ArrayList<>();
+        GainsDus gains = new GainsDus(Ecrivain.synchronePourTests(base::addAll),
+                banqueQuiLeve(base, new OutOfMemoryError("essai")), () -> 1000L, journal::add);
+        gains.charger(List.of(new Lectures.GainDuLu(5L, J, 300, "partie", null, 900L)));
+        List<Boolean> rappels = new ArrayList<>();
+        assertThrows(OutOfMemoryError.class, () -> gains.solder(5L, rappels::add));
+        assertEquals(List.of(false), rappels, "le rappel a tourné avant que l'erreur reparte");
+        assertInstanceOf(Operation.GainDuCree.class, base.get(base.size() - 1), "la ligne est réécrite");
+        assertEquals(300, gains.totalDu(J));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("gain dû 5 ") && l.contains("OutOfMemoryError")), journal.toString());
+    }
+
+    /**
+     * #22 avec le vrai écrivain, à l'arrêt (rappels lancés par vider) : le premier versement lève une Error, le gain est
+     * remis dû et sa ligne réécrite avant la fin de vider, et le versement suivant est fait quand même.
+     */
+    @Test void uneErrorPendantLArretNEmpechePasLesAutresVersements() {
+        List<Operation> base = new CopyOnWriteArrayList<>();
+        List<String> journal = new CopyOnWriteArrayList<>();
+        Ecrivain ecrivain = new Ecrivain(lot -> base.addAll(lot), r -> {
+            throw new IllegalStateException("le planificateur refuse tout pendant l'arrêt");
+        }, m -> { });
+        Banque banque = banqueQuiLeve(base, new NoClassDefFoundError("Economy"));
+        GainsDus gains = new GainsDus(ecrivain, banque, () -> 1000L, journal::add);
+        ecrivain.demarrer();
+        gains.charger(List.of(new Lectures.GainDuLu(5L, J, 300, "partie", null, 900L),
+                new Lectures.GainDuLu(6L, J, 200, "partie", null, 950L)));
+        gains.connexion(J);
+        ecrivain.vider(Duration.ofSeconds(10));
+        assertEquals(List.of(200L), banque.depots, "le gain 6 est versé malgré l'erreur du 5");
+        assertTrue(base.contains(new Operation.GainDuCree(5L, J, 300, "partie", null, 900L)), "le 5 est réécrit avant la fin de vider");
+        assertEquals(300, gains.totalDu(J));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("gain dû 5 ") && l.contains("NoClassDefFoundError")), journal.toString());
     }
 
     @Test void ecritureQuiEchoueSurLaSuppressionNeLaisseRienEnCours() {

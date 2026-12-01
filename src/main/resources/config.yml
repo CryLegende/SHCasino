@@ -23,7 +23,7 @@
 #                                   shcasino.admin.<sous-commande>.
 # ======================================================================== #
 
-# Nom de ce serveur dans la base (plusieurs serveurs peuvent partager les mêmes tables).
+# Nom de ce serveur dans la base. Un jeu de tables (préfixe) ne sert qu'à un seul serveur.
 serveur: opale
 
 base-de-donnees:
@@ -34,8 +34,14 @@ base-de-donnees:
   nom: minecraft
   utilisateur: minecraft
   mot-de-passe: CHANGE_ME
-  # Préfixe des tables du plugin (minuscules, chiffres et _).
+  # Préfixe des tables du plugin (minuscules, chiffres et _). Un deuxième serveur sur les mêmes tables est refusé au
+  # démarrage et n'ouvre aucune partie.
   prefixe: casino_
+
+base:
+  # Une nouvelle partie est refusée dès qu'une écriture en base échoue, ou quand la plus ancienne écriture en attente
+  # attend depuis plus de ce nombre de secondes
+  refus-apres-secondes: 10
 
 jouer:
   # Permission qu'il faut pour jouer (vide = aucune)

@@ -72,6 +72,22 @@ class MessagesTest {
         assertEquals("", PlainTextComponentSerializer.plainText().serialize(messages.chat("erreur.inconnue", Map.of())));
     }
 
+    /** Chaque ligne que le démarrage écrit à la console est livrée, variables remplacées. */
+    @Test
+    void lesLignesDeConsoleDuDemarrageSontLivrees(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Map<String, String> valeurs = Map.of("caisses", "2", "gains", "1", "detail", "refus", "tables", "casino_",
+                "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42");
+        for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-occupee",
+                "console.lecture-impossible", "console.economie", "console.economie-absente")) {
+            String texte = messages.brut(cle, valeurs);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+        }
+        String occupee = messages.brut("console.base-occupee", valeurs);
+        assertTrue(occupee.contains("casino_mc_casino_Opale") && occupee.contains("42") && occupee.contains("mc_casino_Opale"), occupee);
+    }
+
     @Test
     void remplaceLesVariablesConnuesEtLaisseLesAutres() {
         assertEquals("Mise 1 500", Messages.remplacer("Mise {mise}", Map.of("mise", "1 500")));

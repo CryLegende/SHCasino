@@ -52,6 +52,7 @@ class SettingsTest {
         assertEquals(24, s.distanceRendu());
         assertEquals(16, s.distanceEtiquette());
         assertEquals(100, s.delaiGainsDusTicks());
+        assertEquals(10, s.refusBaseSecondes());
     }
 
     @Test
@@ -139,7 +140,7 @@ class SettingsTest {
     void valeursIncoherentesNommentLaCle() throws Exception {
         for (String cle : List.of("base-de-donnees.port", "jouer.confirmation-secondes", "machines.max-ouvertes-par-ile",
                 "gros-gain.multiplicateur", "roulette.decompte-secondes", "roulette.jetons-max-par-joueur",
-                "roulette.resultat-secondes", "rendu.distance", "rendu.distance-etiquette")) {
+                "roulette.resultat-secondes", "rendu.distance", "rendu.distance-etiquette", "base.refus-apres-secondes")) {
             YamlConfiguration c = jar();
             c.set(cle, 0);
             assertTrue(refus(c).contains(cle), cle);

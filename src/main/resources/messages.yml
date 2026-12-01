@@ -29,6 +29,8 @@ console:
   pret: "SHCasino prêt (base : oui, caisses : {caisses}, gains dus : {gains})"
   pret-sans-base: "SHCasino prêt (base : non)"
   base-impossible: "Base de données inutilisable, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
+  # {tables} = préfixe des tables, {base} = nom de la base, {verrou} = verrou MariaDB, {connexion} = connexion qui le tient
+  base-occupee: "Les tables {tables}* de la base {base} servent déjà à un autre serveur (verrou {verrou} tenu par la connexion MariaDB {connexion}). Un jeu de tables ne sert qu'à un seul serveur, aucune partie ne sera acceptée avant le prochain démarrage."
   lecture-impossible: "Lecture des caisses et des gains dus impossible, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
   economie: "Économie Vault trouvée."
   economie-absente: "Aucune économie Vault au démarrage : les gains dus restent dus tant qu'elle n'est pas disponible."

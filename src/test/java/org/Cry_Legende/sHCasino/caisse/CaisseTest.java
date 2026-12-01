@@ -198,13 +198,38 @@ class CaisseTest {
 
     @Test void registreCharge() {
         Caisses caisses = new Caisses();
-        caisses.de(AUTRE).deposer(9);
+        caisses.charger(Map.of(ILE, 1_234L, AUTRE, 9L));
+        assertEquals(2, caisses.toutes().size());
+        assertEquals(1_234, caisses.de(ILE).solde());
+        assertEquals(9, caisses.de(AUTRE).solde());
+    }
+
+    /** I2 : une deuxième lecture détacherait les caisses déjà servies et écraserait leur solde. */
+    @Test void registreSeChargeUneSeuleFois() {
+        Caisses caisses = new Caisses();
         caisses.charger(Map.of(ILE, 1_234L));
-        assertEquals(1, caisses.toutes().size());
-        assertEquals(1_234, caisses.de(ILE).solde());
-        assertTrue(caisses.existante(AUTRE).isEmpty());
-        assertThrows(IllegalArgumentException.class, () -> caisses.charger(Map.of(ILE, -1L)));
-        assertEquals(1_234, caisses.de(ILE).solde());
+        Caisse servie = caisses.de(ILE);
+        servie.deposer(66);
+        IllegalStateException refus = assertThrows(IllegalStateException.class, () -> caisses.charger(Map.of(ILE, 5L)));
+        assertTrue(refus.getMessage().contains("une seule fois"), refus.getMessage());
+        assertSame(servie, caisses.de(ILE), "la caisse servie reste celle du registre");
+        assertEquals(1_300, servie.solde(), "son solde n'est pas écrasé par la lecture");
+        assertThrows(IllegalStateException.class, () -> caisses.charger(Map.of()), "même une lecture vide est refusée");
+    }
+
+    /** I2 : un registre qui a déjà servi (caisse créée avant la lecture) ne se charge plus. */
+    @Test void registreDejaServiNeSeChargePas() {
+        Caisses caisses = new Caisses();
+        caisses.de(AUTRE).deposer(9);
+        assertThrows(IllegalStateException.class, () -> caisses.charger(Map.of(ILE, 1_234L)));
+        assertTrue(caisses.existante(ILE).isEmpty(), "rien de la lecture n'est mis en place");
+        assertEquals(9, caisses.de(AUTRE).solde());
+    }
+
+    @Test void registreAvecUnSoldeNegatifNeChargeRien() {
+        Caisses caisses = new Caisses();
+        assertThrows(IllegalArgumentException.class, () -> caisses.charger(Map.of(ILE, 1_234L, AUTRE, -1L)));
+        assertEquals(0, caisses.toutes().size(), "aucune caisse mise en place");
     }
 
     @Test void registreRetireUneIle() {

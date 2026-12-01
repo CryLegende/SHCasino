@@ -257,6 +257,99 @@ class BaseDeDonneesTest {
         assertEquals(1, compter("caisses"));
     }
 
+    /**
+     * #23 : la transaction échoue, puis même son annulation. Repasser la connexion en auto-commit validerait la caisse
+     * déjà écrite (la moitié du lot) ; elle est jetée hors du pool à la place, et la base n'a rien du lot.
+     */
+    @Test void uneAnnulationQuiEchoueNeValideJamaisLaMoitieDuLot() throws SQLException {
+        SourceEspionne source = new SourceEspionne(sourceH2());
+        List<Connection> jetees = new CopyOnWriteArrayList<>();
+        BaseDeDonnees espionnee = BaseDeDonnees.surSource(source, "casino_", jetees::add);
+        try (Connection c = this.base.connexion(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE casino_gains_dus");
+        }
+        source.annulationImpossible = true;
+        SQLException refus = assertThrows(SQLException.class, () -> espionnee.cible().ecrire(List.of(
+                new Operation.SoldeCaisse(ILE, 1_000, 1),
+                new Operation.GainDuCree(5, JOUEUR, 750_000, "partie", 42L, 7))));
+        assertTrue(java.util.Arrays.stream(refus.getSuppressed()).anyMatch(t -> t.getMessage().contains("annulation impossible")),
+                "l'échec de l'annulation reste attaché à l'erreur");
+        assertEquals(List.of("setAutoCommit(false)", "rollback refusé", "close"), source.appels,
+                "jamais de setAutoCommit(true) après une annulation ratée");
+        assertEquals(1, jetees.size(), "la connexion est sortie du pool");
+        assertEquals(0, compter("caisses"), "la caisse écrite avant l'échec n'est pas validée");
+    }
+
+    @Test void uneTransactionReussieRendSaConnexionAuPoolSansLaJeter() throws SQLException {
+        SourceEspionne source = new SourceEspionne(sourceH2());
+        List<Connection> jetees = new CopyOnWriteArrayList<>();
+        BaseDeDonnees espionnee = BaseDeDonnees.surSource(source, "casino_", jetees::add);
+        espionnee.cible().ecrire(List.of(new Operation.SoldeCaisse(ILE, 1_000, 1)));
+        assertEquals(List.of("setAutoCommit(false)", "commit", "close"), source.appels, "le pool remet l'auto-commit lui-même");
+        assertTrue(jetees.isEmpty());
+        assertEquals(1, compter("caisses"));
+    }
+
+    @Test void uneTransactionAnnuleeProprementRendSaConnexionAuPool() throws SQLException {
+        SourceEspionne source = new SourceEspionne(sourceH2());
+        List<Connection> jetees = new CopyOnWriteArrayList<>();
+        BaseDeDonnees espionnee = BaseDeDonnees.surSource(source, "casino_", jetees::add);
+        try (Connection c = this.base.connexion(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE casino_gains_dus");
+        }
+        assertThrows(SQLException.class, () -> espionnee.cible().ecrire(List.of(
+                new Operation.SoldeCaisse(ILE, 1_000, 1), new Operation.GainDuCree(5, JOUEUR, 1, "partie", null, 7))));
+        assertEquals(List.of("setAutoCommit(false)", "rollback", "close"), source.appels);
+        assertTrue(jetees.isEmpty(), "une connexion bien annulée reste bonne");
+        assertEquals(0, compter("caisses"));
+    }
+
+    /** La même base H2 que {@link #base}, pour une autre façon d'y accéder. */
+    JdbcDataSource sourceH2() {
+        JdbcDataSource source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:casino" + NUMERO.get() + ";MODE=MariaDB;DB_CLOSE_DELAY=-1");
+        source.setUser("sa");
+        return source;
+    }
+
+    @Test void lePlusGrandNumeroCouvreLesQuatreTablesNumerotees() throws SQLException {
+        Lectures lectures = new Lectures(this.base);
+        assertEquals(0, lectures.plusGrandNumero(), "tout est vide");
+        this.base.cible().ecrire(List.of(machine(40, 10, ILE), partie(30, 40, ILE, JOUEUR, 1, 0, 1)));
+        assertEquals(40, lectures.plusGrandNumero());
+        this.base.cible().ecrire(List.of(new Operation.GainDuCree(70, JOUEUR, 1, "partie", null, 1)));
+        assertEquals(70, lectures.plusGrandNumero());
+        this.base.cible().ecrire(List.of(new Operation.MouvementCaisse(9_000_000_000_000L, ILE, null, 1, 1, "depot", 1)));
+        assertEquals(9_000_000_000_000L, lectures.plusGrandNumero());
+        this.base.cible().ecrire(List.of(new Operation.GainDuSolde(70)));
+        assertEquals(9_000_000_000_000L, lectures.plusGrandNumero(), "le plus grand de toutes les tables");
+    }
+
+    /**
+     * I1 avec le vrai SQL : une partie (historique, caisse, gain dû) donnée en un groupe n'arrive en base qu'entière. Tant
+     * qu'une de ses lignes est refusée, aucune n'y est ; l'écriture est signalée en échec.
+     */
+    @Test void unePartieDonneeEnGroupeArriveEntiereOuPasDuTout() throws Exception {
+        try (Connection c = this.base.connexion(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE casino_gains_dus");
+        }
+        AtomicInteger apres = new AtomicInteger();
+        Ecrivain ecrivain = new Ecrivain(this.base.cible(), r -> { throw new IllegalStateException("arrêt"); }, m -> { },
+                EcrivainTest.VITE);
+        ecrivain.demarrer();
+        ecrivain.ajouter(List.of(partie(100, 1, ILE, JOUEUR, 100_000, 750_000, 5), new Operation.SoldeCaisse(ILE, 350_000, 5),
+                new Operation.GainDuCree(101, JOUEUR, 750_000, "partie", 100L, 5)), apres::incrementAndGet);
+        EcrivainTest.attendre(ecrivain::enEchec, "le gain dû est refusé, le groupe avec lui");
+        assertEquals(0, compter("parties"), "ni la partie");
+        assertEquals(0, compter("caisses"), "ni la caisse");
+        this.base.executer(schemaPourH2().stream().filter(r -> r.contains("casino_gains_dus")).toList());
+        ecrivain.vider(Duration.ofSeconds(10));
+        assertEquals(1, compter("parties"));
+        assertEquals(1, compter("caisses"));
+        assertEquals(1, compter("gains_dus"));
+        assertEquals(1, apres.get());
+    }
+
     @Test void lesTextesTropLongsSontCoupesAvantLEcriture() throws SQLException {
         String long200 = "x".repeat(200);
         this.base.cible().ecrire(List.of(

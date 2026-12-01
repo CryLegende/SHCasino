@@ -14,9 +14,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
- * Connexion MariaDB du plugin (petit pool), création des tables au démarrage et écriture des opérations.
+ * Connexion MariaDB du plugin (petit pool), verrou « un seul serveur par jeu de tables », création des tables au
+ * démarrage et écriture des opérations.
  *
  * <p>Le texte SQL est tout dans {@link Sql}. L'écriture des opérations ({@link #cible()}) tourne sur le fil d'écriture de
  * {@link Ecrivain}, jamais sur celui du serveur.
@@ -25,19 +27,23 @@ public final class BaseDeDonnees implements AutoCloseable {
 
     private final DataSource source;
     private final AutoCloseable fermeture;
+    /** Sort une connexion du pool pour de bon (elle est fermée, jamais rendue) : celle dont l'annulation a échoué, celle du verrou. */
+    private final Consumer<Connection> jeter;
     private final String prefixe;
     private final Sql sql;
 
-    private BaseDeDonnees(DataSource source, AutoCloseable fermeture, String prefixe) {
+    private BaseDeDonnees(DataSource source, AutoCloseable fermeture, Consumer<Connection> jeter, String prefixe) {
         this.source = source;
         this.fermeture = fermeture;
+        this.jeter = jeter;
         this.prefixe = prefixe;
         this.sql = new Sql(prefixe);
     }
 
     /**
      * Ouvre le pool. Hikari essaie une première connexion tout de suite : si la base ne répond pas ou refuse le mot de
-     * passe, l'appel lève l'erreur de Hikari ({@code RuntimeException}).
+     * passe, l'appel lève l'erreur de Hikari ({@code RuntimeException}). Une des connexions reste au verrou
+     * ({@link #verrouiller}) toute la vie du plugin, les autres servent à l'écriture et aux lectures.
      */
     public static BaseDeDonnees ouvrir(Settings.BaseConfig config) {
         HikariConfig hikari = new HikariConfig();
@@ -48,15 +54,20 @@ public final class BaseDeDonnees implements AutoCloseable {
         hikari.setPassword(config.motDePasse());
         hikari.setPoolName("SHCasino");
         hikari.setMinimumIdle(1);
-        hikari.setMaximumPoolSize(3);
+        hikari.setMaximumPoolSize(4);
         hikari.setConnectionTimeout(5_000);
         HikariDataSource pool = new HikariDataSource(hikari);
-        return new BaseDeDonnees(pool, pool, config.prefixe());
+        return new BaseDeDonnees(pool, pool, pool::evictConnection, config.prefixe());
     }
 
     /** Une base déjà ouverte, pour les tests qui jouent le SQL sans MariaDB. */
     static BaseDeDonnees surSource(DataSource source, String prefixe) {
-        return new BaseDeDonnees(source, () -> { }, prefixe);
+        return surSource(source, prefixe, connexion -> { });
+    }
+
+    /** Comme {@link #surSource(DataSource, String)}, avec ce qui sort une connexion du pool (les tests le regardent). */
+    static BaseDeDonnees surSource(DataSource source, String prefixe, Consumer<Connection> jeter) {
+        return new BaseDeDonnees(source, () -> { }, jeter, prefixe);
     }
 
     /** Adresse de la base ; une requête bloquée (disque plein…) finit en erreur après 30 s au lieu d'attendre toujours. */
@@ -75,6 +86,14 @@ public final class BaseDeDonnees implements AutoCloseable {
 
     Sql sql() {
         return this.sql;
+    }
+
+    /**
+     * Prend le verrou de ce jeu de tables ({@link VerrouTables#nom}) sur une connexion gardée jusqu'à sa fermeture. Lève
+     * {@link VerrouTables.Occupe} si un autre processus le tient déjà : un autre serveur se sert de ces tables.
+     */
+    public VerrouTables verrouiller(String nom) throws SQLException, VerrouTables.Occupe {
+        return VerrouTables.prendre(connexion(), this.sql, nom, this.jeter);
     }
 
     public void creerTables() throws SQLException {
@@ -105,37 +124,52 @@ public final class BaseDeDonnees implements AutoCloseable {
 
     private final class EcritureSql implements Ecrivain.Cible {
 
+        /**
+         * Tout le lot dans une transaction. Si elle échoue, elle est annulée ; si même l'annulation échoue, la connexion
+         * est jetée hors du pool sans repasser en auto-commit (ce qui validerait la moitié du lot déjà envoyée) : en la
+         * perdant, MariaDB annule ce qui n'est pas validé. Une connexion saine retourne au pool, qui remet lui-même
+         * l'auto-commit.
+         */
         @Override
         public void ecrire(List<Operation> lot) throws SQLException {
-            try (Connection c = connexion()) {
+            Connection c = connexion();
+            try {
                 c.setAutoCommit(false);
+                Map<String, PreparedStatement> requetes = new HashMap<>();
                 try {
-                    Map<String, PreparedStatement> requetes = new HashMap<>();
-                    try {
-                        for (Operation op : lot) {
-                            executer(c, requetes, op);
-                        }
-                    } finally {
-                        for (PreparedStatement requete : requetes.values()) {
-                            requete.close();
-                        }
+                    for (Operation op : lot) {
+                        executer(c, requetes, op);
                     }
-                    c.commit();
-                } catch (SQLException | RuntimeException e) {
-                    try {
-                        c.rollback();
-                    } catch (SQLException deuxieme) {
-                        e.addSuppressed(deuxieme);
-                    }
-                    throw e;
                 } finally {
-                    try {
-                        c.setAutoCommit(true);
-                    } catch (SQLException ignoree) {
-                        // la connexion est rendue au pool juste après, qui la remet en état ou la jette
+                    for (PreparedStatement requete : requetes.values()) {
+                        requete.close();
                     }
                 }
+                c.commit();
+            } catch (Throwable e) {
+                boolean annulee;
+                try {
+                    c.rollback();
+                    annulee = true;
+                } catch (SQLException | RuntimeException deuxieme) {
+                    e.addSuppressed(deuxieme);
+                    annulee = false;
+                }
+                if (!annulee) {
+                    try {
+                        jeter.accept(c);
+                    } catch (RuntimeException troisieme) {
+                        e.addSuppressed(troisieme);
+                    }
+                }
+                try {
+                    c.close();
+                } catch (SQLException | RuntimeException quatrieme) {
+                    e.addSuppressed(quatrieme);
+                }
+                throw e;
             }
+            c.close();
         }
 
         private void executer(Connection c, Map<String, PreparedStatement> requetes, Operation op) throws SQLException {
