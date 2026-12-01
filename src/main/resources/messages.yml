@@ -369,6 +369,64 @@ menus:
         - "&8Clic pour réessayer"
     fermer:
       nom: "&cFermer le menu"
+  # Fiche des gains, ouverte d'un clic droit accroupi. {nom} = nom de la machine
+  gains:
+    titre: "&8Gains &7{nom}"
+    entete:
+      nom: "&6&l{nom}"
+      # {retour} = ce que le profil rend en moyenne, {sur} = une partie gagnante sur combien
+      description-sous:
+        - "&7Rend &a{retour} &7des mises"
+        - "&71 partie sur &e{sur} &7rapporte"
+      description-roulette:
+        - "&7Rend jusqu'à &a{retour} &7des mises"
+        - "&7Chaque type paie le jeton compris"
+      # {commission} = la part des deux mises que garde la table
+      description-duel:
+        - "&7Commission de la table &e{commission}"
+        - "&7Le gagnant reçoit les deux mises moins la commission"
+    # {symboles} = les symboles, {multiple} = le multiple de la mise, {sur} = une partie sur combien la voit sortir
+    ligne-sous:
+      nom: "&f{symboles} &8• &a×{multiple}"
+      description:
+        - "&71 sur &e{sur}"
+    ligne-sous-deux:
+      nom: "&f{symboles} &8• &a×{multiple}"
+      description:
+        - "&7Les deux premiers rouleaux, le troisième différent"
+        - "&71 sur &e{sur}"
+    # {type}, {multiplicateur} = ce que paie un jeton, jeton compris, {numeros}, {retour}
+    ligne-roulette:
+      nom: "&f{type} &8• &a×{multiplicateur}"
+      description:
+        - "&7Numéros &f{numeros}"
+        - "&7Rend &a{retour}"
+    # {mise}, {gain} = ce que reçoit le gagnant, {commission}
+    ligne-duel:
+      nom: "&eMise &6{mise}"
+      description:
+        - "&7Le gagnant reçoit &a{gain}"
+        - "&7Commission &e{commission}"
+    liaison-symboles: " &8· &f"
+    numeros-nombre: "{n} numéros"
+    # Les derniers gains de la machine depuis le démarrage du serveur. {joueur}, {gain}, {depuis}
+    dernieres:
+      nom: "&6Derniers gains"
+      aucun:
+        - "&7Aucun gain pour l'instant"
+      ligne: "&f{joueur} &a+{gain} &8• &7{depuis}"
+    depuis:
+      maintenant: "à l'instant"
+      secondes: "il y a {n} s"
+      minutes: "il y a {n} min"
+      heures: "il y a {n} h"
+      jours: "il y a {n} j"
+    precedent:
+      nom: "&ePage précédente &8({page}/{pages})"
+    suivant:
+      nom: "&ePage suivante &8({page}/{pages})"
+    fermer:
+      nom: "&cFermer la fiche"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
   # {max} = le plus de jetons permis, {jetons-table} = jetons de tous les joueurs, {type} = type de mise,
   # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent tes jetons si un numéro du type sort

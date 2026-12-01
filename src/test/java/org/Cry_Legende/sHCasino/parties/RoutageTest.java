@@ -25,8 +25,15 @@ class RoutageTest {
     @Test
     void leGestionnaireOuvreSonMenuOuverteOuFermeeAccroupiOuPas() {
         assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, false, true, false));
-        assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, true, true, true));
+        assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, true, true, false));
+        assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, false, true, true), "fermée, accroupi ou non");
+        assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, true, false, true), "sans moteur de jeu");
         assertEquals(Routage.Action.MENU_PROPRIETAIRE, d(true, true, Role.GESTIONNAIRE, false, false, false));
+    }
+
+    @Test
+    void leGestionnaireAccroupiSurUneMachineOuverteLitLaFicheDesGains() {
+        assertEquals(Routage.Action.FICHE_GAINS, d(true, true, Role.GESTIONNAIRE, true, true, true));
     }
 
     @Test

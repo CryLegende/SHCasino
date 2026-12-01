@@ -7,7 +7,8 @@ import org.Cry_Legende.sHCasino.ile.Role;
  * <ul>
  *   <li>casino pas prêt : « indisponible » sous le viseur ;</li>
  *   <li>pas une machine, ou son île n'existe plus : une simple décoration ;</li>
- *   <li>le chef ou un membre qui gère le casino : le menu de la machine, ouverte ou fermée, accroupi ou non ;</li>
+ *   <li>le chef ou un membre qui gère le casino : le menu de la machine, ouverte ou fermée ; accroupi devant une machine
+ *       ouverte, la fiche des gains ;</li>
  *   <li>machine fermée : une décoration pour tous les autres ;</li>
  *   <li>machine ouverte : refus pour un membre de l'île, partie pour un visiteur (la fiche des gains s'il est accroupi),
  *       décoration tant que son jeu n'a pas de moteur.</li>
@@ -46,7 +47,8 @@ public final class Routage {
             return Action.DECORATION;
         }
         if (s.role() == Role.GESTIONNAIRE) {
-            return Action.MENU_PROPRIETAIRE;
+            // accroupi sur une machine ouverte, le propriétaire lit la fiche des gains comme ses visiteurs ; sinon son menu
+            return s.accroupi() && s.ouverte() && s.jeuPresent() ? Action.FICHE_GAINS : Action.MENU_PROPRIETAIRE;
         }
         if (!s.ouverte()) {
             return Action.DECORATION;

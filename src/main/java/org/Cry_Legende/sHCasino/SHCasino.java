@@ -38,6 +38,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.menus.ConfigGains;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
 import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
 import org.Cry_Legende.sHCasino.menus.ConfigTapis;
@@ -61,6 +62,7 @@ import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
+import org.Cry_Legende.sHCasino.suivi.Gagnants;
 import org.Cry_Legende.sHCasino.suivi.Journal;
 import org.Cry_Legende.sHCasino.suivi.Reconciliation;
 import org.Cry_Legende.sHCasino.suivi.ResumeConnexion;
@@ -89,7 +91,7 @@ public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
     private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER, ConfigGains.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt, avant d'attendre encore le lot en route
@@ -184,6 +186,7 @@ public final class SHCasino extends JavaPlugin {
     private final AtomicBoolean pause = new AtomicBoolean();
     private Journal journal;
     private Suivi suivi;
+    private Gagnants gagnants;
 
     public static SHCasino instance() {
         return instance;
@@ -255,6 +258,16 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /** Disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml) ; sans danger sur n'importe quel fil. */
+    /** La disposition de la fiche des gains (menus/gains.yml). */
+    public ConfigGains menuGains() {
+        return this.contenu.gains();
+    }
+
+    /** Les 10 derniers gains de chaque machine, depuis le démarrage ; en place dès le démarrage. */
+    public Gagnants gagnants() {
+        return this.gagnants;
+    }
+
     public ConfigPileOuFace menuPileOuFace() {
         return this.contenu.pileOuFace();
     }
@@ -524,6 +537,7 @@ public final class SHCasino extends JavaPlugin {
             String nom = getServer().getOfflinePlayer(id).getName();
             return nom == null ? id.toString() : nom;
         });
+        this.gagnants = new Gagnants(id -> getServer().getOfflinePlayer(id).getName());
         getServer().getPluginManager().registerEvents(new ResumeConnexion(this), this);
         this.sons = new Sons(this::settings, (nom, cle) -> getLogger().warning(messages().brut("console.son-inconnu",
                 Map.of("nom", nom, "son", cle))));
@@ -789,7 +803,10 @@ public final class SHCasino extends JavaPlugin {
                 });
         Ecrivain ecrire = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
                 getLogger()::warning);
-        ecrire.observer(this.suivi);
+        ecrire.observer(op -> {
+            this.suivi.accept(op);
+            this.gagnants.accept(op);
+        });
         BaseDeDonnees base = ouverte;
         VerrouTables verrou = pris;
         if (!this.allumages.pourLeCycle(cycle, () -> mettreEnPlace(cycle, base, verrou, sante, ecrire))) {
@@ -1113,6 +1130,7 @@ public final class SHCasino extends JavaPlugin {
             getLogger().log(Level.WARNING, "machine " + machine.id() + " retirée, son jeu n'a pas pu s'arrêter", e);
         }
         this.registre.retirer(machine);
+        this.gagnants.oublier(machine.id());
         if (!this.ecrivain.ajouter(new Operation.MachineSupprimee(machine.id()))) {
             getLogger().warning("machine " + machine.id() + " retirée sans être effacée de la base, l'écriture est arrêtée");
         }

@@ -6,6 +6,7 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.menus.ConfigGains;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
 import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
 import org.Cry_Legende.sHCasino.menus.ConfigTapis;
@@ -35,10 +36,11 @@ import java.util.function.Function;
  * @param menuProprietaire disposition du menu d'une machine pour qui la gère (menus/proprietaire.yml)
  * @param tapis   disposition du tapis de mise d'une roulette (menus/tapis.yml)
  * @param pileOuFace disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml)
+ * @param gains      disposition de la fiche des gains (menus/gains.yml)
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
                Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles, ConfigMenu menuProprietaire,
-               ConfigTapis tapis, ConfigPileOuFace pileOuFace) {
+               ConfigTapis tapis, ConfigPileOuFace pileOuFace, ConfigGains gains) {
 
     /**
      * Lit les huit fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
@@ -88,7 +90,10 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
 
         ConfigPileOuFace pileOuFace = menu(dossier, ressource, ConfigPileOuFace.FICHIER, ConfigPileOuFace::lire);
 
-        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis, pileOuFace);
+        ConfigGains gains = menu(dossier, ressource, ConfigGains.FICHIER, ConfigGains::lire);
+
+        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis, pileOuFace,
+                gains);
     }
 
     /** Un fichier de menu du dossier, avec la copie du jar en valeurs par défaut ; une erreur lève une exception qui le nomme. */

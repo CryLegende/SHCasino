@@ -1,0 +1,37 @@
+# ======================================================================== #
+# Fiche des gains d'une machine, d'une roulette ou d'une table de Pile ou Face : un clic droit accroupi sur une machine ouverte
+# (visiteurs et propriétaire) l'ouvre. Les textes sont dans messages.yml (menus.gains). Cases de 0 (en haut à gauche) à
+# lignes * 9 - 1 (en bas à droite). Les gains de la machine remplissent cases-lignes, page après page.
+# ======================================================================== #
+
+lignes: 5
+fond: BLACK_STAINED_GLASS_PANE
+
+boutons:
+  # Ce que rend la machine, ou la commission de la table
+  entete:
+    case: 4
+    objet: GOLD_INGOT
+  # Page précédente des gains (montrée seulement quand il y a plusieurs pages)
+  precedent:
+    case: 37
+    objet: ARROW
+  # Les derniers gains de la machine, depuis le dernier redémarrage du serveur
+  dernieres:
+    case: 40
+    objet: BOOK
+  # Page suivante des gains
+  suivant:
+    case: 43
+    objet: ARROW
+  # Fermer la fiche
+  fermer:
+    case: 44
+    objet: BARRIER
+
+# Les cases des gains, de la première à la dernière : une plage « 9-35 » (de la case 9 à la case 35)
+cases-lignes: "9-35"
+# Objet d'un type de mise de roulette (une machine à sous montre l'objet de son symbole)
+objet-roulette: RED_CONCRETE
+# Objet d'une mise de Pile ou Face
+objet-duel: GOLD_NUGGET

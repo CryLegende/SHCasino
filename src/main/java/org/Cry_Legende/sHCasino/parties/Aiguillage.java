@@ -9,6 +9,7 @@ import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.machines.Jeu;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.menus.MenuGains;
 import org.Cry_Legende.sHCasino.machines.Reperes;
 import org.bukkit.World;
 import org.bukkit.block.BlockFace;
@@ -69,7 +70,14 @@ public final class Aiguillage implements Listener {
             case REFUS_MEMBRE -> this.plugin.retours().refus(joueur, Refus.MEMBRE, Map.of());
             case JOUER -> jeu.orElseThrow().clic(joueur, machine, modele);
             case FICHE_GAINS -> {
-                // la fiche des gains viendra avec les menus de suivi ; jamais une partie
+                // jamais une partie : seulement la fiche des gains de la machine
+                MenuGains fiche = MenuGains.de(this.plugin, machine, modele, jeu.orElseThrow().id());
+                if (fiche == null) {
+                    this.plugin.retours().refus(joueur, Refus.INDISPONIBLE, Map.of());
+                } else {
+                    this.plugin.sons().jouer(joueur, "navigation");
+                    fiche.ouvrir(joueur);
+                }
             }
         }
     }
