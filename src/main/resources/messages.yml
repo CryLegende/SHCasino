@@ -113,6 +113,11 @@ alerte:
   duel-mise-gardee: "&e{montant} Monnaie &7de ta mise gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
+  # {min} et {max} = longueurs permises d'un nom de machine
+  nom-trop-court: "&7Un nom fait au moins &c{min} &7caractères."
+  nom-trop-long: "&7Un nom fait au plus &c{max} &7caractères."
+  # Un bouton de fenêtre resté à l'écran pendant un rechargement du plugin
+  casino-recharge: "&7Le casino a été &erechargé&7, rouvre le menu de ta machine."
   commande-permission: "&7Tu n'as pas la permission d'employer cette sous-commande."
   commande-pas-pret: "&7Le casino n'est pas prêt, réessaie dans un instant."
   commande-joueur-seulement: "&7Vise une machine en jeu pour employer cette sous-commande."
@@ -328,6 +333,40 @@ menus:
       couverture-roulette-manque: "&cIl faut {couverture} en caisse pour un jeton sur {type}"
       # Pile ou Face : la caisse ne paie rien, elle reçoit la part du propriétaire de chaque duel
       commission-pile-ou-face: "&7Elle reçoit ta part de chaque duel de Pile ou Face."
+    # {profil} = le nom du profil, {retour} = ce qu'il rend aux joueurs, {sur} = une partie gagnante sur combien (machine à sous)
+    profil:
+      nom: "&bProfil de jeu"
+      description:
+        - "&7Ce que rend la machine aux joueurs."
+        - "&8Clic pour le profil suivant"
+      ligne: "&7{profil} &8• &7rend &a{retour} &8• &7gagne 1 partie sur &e{sur}"
+      ligne-actuel: "&a▶ &f{profil} &8• &7rend &a{retour} &8• &7gagne 1 partie sur &e{sur}"
+      ligne-roulette: "&7{profil} &8• &7rend &a{retour}"
+      ligne-roulette-actuel: "&a▶ &f{profil} &8• &7rend &a{retour}"
+    nom:
+      nom: "&dNom de la machine"
+      description:
+        - "&7Celui de l'étiquette et de ce menu."
+        - "&8Clic pour le changer, vide pour reprendre celui du modèle"
+    # {parties}, {mise} = ce qui a été misé, {gains} = ce qui a été reversé, {benefice} = ce que la caisse a gagné ou perdu,
+    # {gain} et {joueur} = le plus gros gain
+    stats:
+      nom: "&6Statistiques"
+      entete-semaine: "&e7 derniers jours"
+      entete-pose: "&eDepuis la pose"
+      aucune-partie: "&7Aucune partie"
+      parties: "&7{parties} parties &8• &7misé &e{mise}"
+      parties-un: "&71 partie &8• &7misé &e{mise}"
+      bilan-gagne: "&7Reversé &e{gains} &8• &7caisse &a+{benefice}"
+      bilan-perdu: "&7Reversé &e{gains} &8• &7caisse &c-{benefice}"
+      gros-gain: "&7Plus gros gain &e{gain} &8par &f{joueur}"
+      aucun-gain: "&7Aucun gain"
+      pied: "&8Clic pour relire"
+      chargement:
+        - "&7Lecture en cours"
+      indisponible:
+        - "&cLa base ne répond pas"
+        - "&8Clic pour réessayer"
     fermer:
       nom: "&cFermer le menu"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
@@ -444,6 +483,15 @@ dialogue:
     champ: "Montant"
     deposer: "&aDéposer"
     retirer: "&eRetirer"
+    annuler: "&7Annuler"
+  # Fenêtre du nom d'une machine : les lignes du titre, puis la raison du dernier refus sous elles
+  nom:
+    titre:
+      - "&6&lNom de la machine"
+      - "&7De 3 à 24 caractères, sans couleurs"
+      - "&8Vide pour reprendre le nom du modèle"
+    champ: "Nom"
+    valider: "&aValider"
     annuler: "&7Annuler"
 
 # /shcasino info : l'état d'une machine

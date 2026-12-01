@@ -22,7 +22,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -56,6 +55,7 @@ public final class DialogueMontant implements Listener {
     private final DialogBlindness aveuglement;
     private final Supplier<Messages> messages;
     private final Consumer<Runnable> surLeFilDuServeur;
+    private final Jetons jetons = new Jetons();
     private final Map<UUID, Attente> attentes = new ConcurrentHashMap<>();
 
     /**
@@ -73,7 +73,7 @@ public final class DialogueMontant implements Listener {
      * retire ; Annuler et Échap ne la lancent pas.
      */
     public void ouvrir(Player joueur, List<Component> lignes, BiConsumer<Player, Saisie> suite) {
-        String jeton = Long.toHexString(ThreadLocalRandom.current().nextLong());
+        String jeton = this.jetons.nouveau();
         this.attentes.put(joueur.getUniqueId(), new Attente(jeton, suite));
         Messages t = this.messages.get();
         List<DialogBody> corps = new ArrayList<>();
@@ -103,6 +103,14 @@ public final class DialogueMontant implements Listener {
             return;
         }
         Player joueur = connexion.getPlayer();
+        if (this.jetons.dUnAutreChargement(cle.value(), "caisse")) {
+            // la fenêtre date d'avant un rechargement du plugin : le joueur lit pourquoi rien ne se passe, elle se ferme
+            this.surLeFilDuServeur.accept(() -> {
+                this.messages.get().envoyer(joueur, "erreur.casino-recharge");
+                this.aveuglement.close(joueur);
+            });
+            return;
+        }
         Attente attente = this.attentes.get(joueur.getUniqueId());
         if (attente == null) {
             return;

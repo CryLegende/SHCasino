@@ -50,6 +50,52 @@ class ReglagesTest {
         assertTrue(reglages.basculer(registre.parId(1).orElseThrow(), 2, true).ok(), "fermer reste possible");
     }
 
+    @Test void leProfilPasseAuSuivantEnBoucleEtSEcrit() {
+        Machine m = poser(1, ILE, true, 500_000);
+        List<String> profils = List.of("classique", "prudente", "audacieuse");
+        assertTrue(reglages.changerProfil(m, profils).ok());
+        assertEquals("prudente", m.profil());
+        assertEquals("prudente", ((Operation.MachineEcrite) lots.get(0).get(0)).profil());
+        reglages.changerProfil(m, profils);
+        reglages.changerProfil(m, profils);
+        assertEquals("classique", m.profil(), "après le dernier vient le premier");
+        m.profil("retire-du-fichier");
+        reglages.changerProfil(m, profils);
+        assertEquals("classique", m.profil(), "un profil qui n'est plus permis laisse la place au premier");
+    }
+
+    @Test void unSeulProfilOuAucunNeChangeRienEtNEcritRien() {
+        Machine m = poser(1, ILE, true, 500_000);
+        assertTrue(reglages.changerProfil(m, List.of("classique")).ok());
+        assertTrue(reglages.changerProfil(m, List.of()).ok());
+        assertEquals("classique", m.profil());
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test void profilEtNomSontRefusesPendantUnePartieEtPourUneMachineRetiree() {
+        Machine m = poser(1, ILE, true, 500_000);
+        m.occupee(true);
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, reglages.changerProfil(m, List.of("classique", "prudente")).echec());
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, reglages.renommer(m, "Ma machine").echec());
+        assertEquals("classique", m.profil());
+        assertNull(m.nom());
+        assertTrue(lots.isEmpty());
+        m.occupee(false);
+        registre.retirer(m);
+        assertEquals(Reglages.Echec.RETIREE, reglages.renommer(m, "Ma machine").echec());
+        assertEquals(Reglages.Echec.RETIREE, reglages.changerProfil(m, List.of("classique", "prudente")).echec());
+    }
+
+    @Test void leNomSEcritEtUnNomVideRendLeNomDuModele() {
+        Machine m = poser(1, ILE, true, 500_000);
+        assertTrue(reglages.renommer(m, "Le Jackpot").ok());
+        assertEquals("Le Jackpot", m.nom());
+        assertEquals("Le Jackpot", ((Operation.MachineEcrite) lots.get(0).get(0)).nom());
+        assertTrue(reglages.renommer(m, null).ok());
+        assertNull(m.nom());
+        assertNull(((Operation.MachineEcrite) lots.get(1).get(0)).nom());
+    }
+
     @Test void fermerPendantUnePartieEstRefuse() {
         Machine m = poser(1, ILE, true, 500_000);
         m.occupee(true);

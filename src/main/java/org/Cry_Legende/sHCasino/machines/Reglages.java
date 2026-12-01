@@ -181,6 +181,51 @@ public final class Reglages {
         return FAIT;
     }
 
+    /**
+     * Passe au profil d'à côté dans {@code profils} (les identifiants permis pour cette machine, dans l'ordre de leur fichier),
+     * en boucle ; une machine dont le profil n'y est plus (retiré du fichier) prend le premier. Refusé pendant une partie, et
+     * pour une machine retirée. Rien ne bouge avec moins de deux profils : le réglage est « fait » sans écriture.
+     */
+    public Issue changerProfil(Machine m, List<String> profils) {
+        FilPrincipal.verifier("profil d'une machine");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        if (profils.isEmpty()) {
+            return FAIT;
+        }
+        int actuel = profils.indexOf(m.profil());
+        String suivant = profils.get((actuel + 1) % profils.size());
+        if (suivant.equals(m.profil())) {
+            return FAIT;
+        }
+        m.profil(suivant);
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
+        return FAIT;
+    }
+
+    /**
+     * Donne un nom à la machine ({@code nom} null : elle reprend celui de son modèle). Le nom est déjà vérifié par celui qui
+     * appelle ({@link org.Cry_Legende.sHCasino.menus.NomMachine}). Refusé comme {@link #changerProfil}.
+     */
+    public Issue renommer(Machine m, String nom) {
+        FilPrincipal.verifier("nom d'une machine");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        m.nom(nom);
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
+        return FAIT;
+    }
+
     /** Le réglage est fait et écrit : ce qui le suit ne peut plus le défaire (l'affichage dit lui-même ses pannes). */
     private void prevenir(Machine m) {
         try {

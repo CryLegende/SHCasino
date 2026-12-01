@@ -476,6 +476,26 @@ class BaseDeDonneesTest {
         assertEquals(Map.of(ILE, JOUEUSE), new Lectures(this.base).derniersJoueursDeCaisse());
     }
 
+    @Test void lesStatistiquesDUneMachineSurSeptJoursEtDepuisSaPose() throws SQLException {
+        long jour = 24L * 60 * 60 * 1000;
+        long maintenant = 100 * jour;
+        this.base.cible().ecrire(List.of(
+                partie(1, 7, ILE, JOUEUR, 100_000, 0, maintenant - 20 * jour),
+                partie(2, 7, ILE, JOUEUR, 100_000, 400_000, maintenant - 3 * jour),
+                partie(3, 7, ILE, JOUEUSE, 500_000, 0, maintenant - jour),
+                partie(4, 8, ILE, JOUEUSE, 500_000, 0, maintenant - jour)));
+        org.Cry_Legende.sHCasino.menus.StatsMachine.Bilan bilan = org.Cry_Legende.sHCasino.menus.StatsMachine.lire(
+                new Lectures(this.base), 7, maintenant - 30 * jour, maintenant);
+        assertEquals(2, bilan.semaine().parties());
+        assertEquals(600_000, bilan.semaine().mises());
+        assertEquals(3, bilan.depuisLaPose().parties());
+        assertEquals(new Lectures.GrosGain(400_000, JOUEUR, maintenant - 3 * jour), bilan.depuisLaPose().plusGrosGain());
+        org.Cry_Legende.sHCasino.menus.StatsMachine.Bilan recente = org.Cry_Legende.sHCasino.menus.StatsMachine.lire(
+                new Lectures(this.base), 7, maintenant - 2 * jour, maintenant);
+        assertEquals(1, recente.semaine().parties(), "la semaine ne remonte jamais avant la pose");
+        assertEquals(1, recente.depuisLaPose().parties());
+    }
+
     @Test void lesStatistiquesDUneIleEtDUneMachine() throws SQLException {
         this.base.cible().ecrire(List.of(
                 partie(1, 7, ILE, JOUEUR, 100_000, 0, 1_000),

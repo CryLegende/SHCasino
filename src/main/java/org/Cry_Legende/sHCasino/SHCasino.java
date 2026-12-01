@@ -16,6 +16,7 @@ import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.dialogues.DialogBlindness;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
+import org.Cry_Legende.sHCasino.dialogues.DialogueNom;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
@@ -172,6 +173,7 @@ public final class SHCasino extends JavaPlugin {
     private volatile Effets effets;
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
+    private volatile DialogueNom dialogueNom;
     /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
     private volatile Aiguillage aiguillage;
     /** Le pont avec BlockDisplayCreator ; null quand BDC n'est pas là (aucune décoration ne devient alors une machine). */
@@ -311,6 +313,11 @@ public final class SHCasino extends JavaPlugin {
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
     public DialogueMontant dialogueMontant() {
         return this.dialogueMontant;
+    }
+
+    /** La fenêtre du nom d'une machine. */
+    public DialogueNom dialogueNom() {
+        return this.dialogueNom;
     }
 
     /** Où va un clic sur un modèle du casino ; toujours disponible. Fil du serveur. */
@@ -532,6 +539,8 @@ public final class SHCasino extends JavaPlugin {
         this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
         this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
         getServer().getPluginManager().registerEvents(this.dialogueMontant, this);
+        this.dialogueNom = new DialogueNom(this.aveuglement, this::messages, this::surLeFilDuServeur);
+        getServer().getPluginManager().registerEvents(this.dialogueNom, this);
         getServer().getPluginManager().registerEvents(new Menus(), this);
         this.economie = Economie.depuis(getServer());
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));

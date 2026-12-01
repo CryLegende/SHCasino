@@ -8,6 +8,8 @@ import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
+import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
+import org.Cry_Legende.sHCasino.donnees.Lectures;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
@@ -28,7 +30,9 @@ import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.plugin.IllegalPluginAccessException;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,7 +53,7 @@ public final class MenuProprietaire extends Menu {
     /** Disposition du menu (cases, objets), dans le dossier du plugin ; les textes sont dans messages.yml. */
     public static final String FICHIER = "menus/proprietaire.yml";
     /** Les boutons que le fichier doit écrire. */
-    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "fermer");
+    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "profil", "nom", "stats", "fermer");
 
     /** Un code de couleur ou de style écrit par un joueur (&a, &l, &#12ab34, §k…). */
     private static final Pattern CODE_COULEUR = Pattern.compile("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])");
@@ -63,6 +67,11 @@ public final class MenuProprietaire extends Menu {
     private Component raison;
     /** Nombre de fois que le menu a été dessiné : dit si un clic l'a déjà redessiné. */
     private int dessins;
+    /** Celui qui regarde le menu : les statistiques lues sur un autre fil s'y dessinent à leur retour. */
+    private Player spectateur;
+    /** Les statistiques de la machine, quand la base les a données ; null avant, ou si elle n'a pas répondu. */
+    private StatsMachine.Bilan stats;
+    private boolean statsEnCours;
 
     public MenuProprietaire(SHCasino plugin, Machine machine) {
         super(plugin.menuProprietaire().lignes(), plugin.messages().texte("menus.proprietaire.titre",
@@ -135,8 +144,183 @@ public final class MenuProprietaire extends Menu {
                 duel ? e -> reglagesDuel((Player) e.getWhoClicked()) : e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
         poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
                 descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))), e -> caisse((Player) e.getWhoClicked()));
+        List<String> permis = profilsPermis();
+        if (!permis.isEmpty()) {
+            poser(c.caseDe("profil"), objetSimple(c.objet("profil", "objet"), t.texte("menus.proprietaire.profil.nom", v),
+                    avecRaison("profil", descriptionProfil(permis))), e -> changerProfil((Player) e.getWhoClicked()));
+        }
+        poser(c.caseDe("nom"), objetSimple(c.objet("nom", "objet"), t.texte("menus.proprietaire.nom.nom", v),
+                avecRaison("nom", t.lignes("menus.proprietaire.nom.description", v))), e -> renommer((Player) e.getWhoClicked()));
+        poser(c.caseDe("stats"), objetSimple(c.objet("stats", "objet"), t.texte("menus.proprietaire.stats.nom", v),
+                descriptionStats()), e -> relireStats((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
                 e -> e.getWhoClicked().closeInventory());
+    }
+
+    @Override
+    public void ouvrir(Player joueur) {
+        this.spectateur = joueur;
+        super.ouvrir(joueur);
+        lireStats();
+    }
+
+    /**
+     * Lance la lecture des statistiques sur un autre fil (une seule à la fois) ; seul un enregistrement qui ne bouge plus
+     * revient au fil du serveur, qui redessine le menu s'il est encore ouvert. Sans base, le bouton le dit.
+     */
+    private void lireStats() {
+        BaseDeDonnees base = this.plugin.base();
+        if (base == null || this.statsEnCours) {
+            return;
+        }
+        this.statsEnCours = true;
+        long id = this.machine.id();
+        long pose = this.machine.pose();
+        long maintenant = System.currentTimeMillis();
+        try {
+            this.plugin.getServer().getScheduler().runTaskAsynchronously(this.plugin, () -> {
+                StatsMachine.Bilan bilan = null;
+                try {
+                    bilan = StatsMachine.lire(new Lectures(base), id, pose, maintenant);
+                } catch (SQLException | RuntimeException e) {
+                    this.plugin.getLogger().log(Level.WARNING, "statistiques de la machine " + id + " illisibles", e);
+                }
+                StatsMachine.Bilan lu = bilan;
+                try {
+                    this.plugin.getServer().getScheduler().runTask(this.plugin, () -> statsLues(lu));
+                } catch (IllegalPluginAccessException arret) {
+                    // le plugin s'arrête : le menu se ferme avec lui
+                }
+            });
+        } catch (IllegalPluginAccessException arret) {
+            this.statsEnCours = false;
+        }
+    }
+
+    /** Fil du serveur : le menu reprend les statistiques lues, et se redessine s'il est encore sous les yeux du joueur. */
+    private void statsLues(StatsMachine.Bilan bilan) {
+        this.statsEnCours = false;
+        this.stats = bilan;
+        Player joueur = this.spectateur;
+        if (joueur != null && joueur.isOnline()
+                && joueur.getOpenInventory().getTopInventory().getHolder(false) == this) {
+            dessiner();
+        }
+    }
+
+    /** Clic sur le bouton des statistiques : elles se relisent. */
+    private void relireStats(Player joueur) {
+        if (!gere(joueur)) {
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "clic");
+        this.stats = null;
+        lireStats();
+        dessiner();
+    }
+
+    /** Les profils que cette machine peut prendre, dans l'ordre de leur fichier ; vide pour un jeu qui n'en a pas. */
+    private List<String> profilsPermis() {
+        String jeu = jeu();
+        if (Modeles.MACHINE_A_SOUS.equals(jeu)) {
+            return List.copyOf(this.plugin.profilsSous().keySet());
+        }
+        if (Modeles.ROULETTE.equals(jeu)) {
+            Modele modele = this.plugin.modeles().get(this.machine.modele());
+            return modele == null ? List.of() : Modeles.profilsPossibles(modele, this.plugin.profilsRoulette());
+        }
+        return List.of();
+    }
+
+    /**
+     * La description du bouton du profil : une ligne par profil permis, avec ce qu'il rend aux joueurs et, pour une machine à
+     * sous, une partie gagnante sur combien ; le profil de la machine est marqué.
+     */
+    private List<Component> descriptionProfil(List<String> permis) {
+        Messages t = this.plugin.messages();
+        List<Component> lignes = new ArrayList<>(t.lignes("menus.proprietaire.profil.description", variables()));
+        boolean machine = Modeles.MACHINE_A_SOUS.equals(jeu());
+        for (String id : permis) {
+            String nom;
+            double retour;
+            String sur = "";
+            if (machine) {
+                ProfilSous profil = this.plugin.profilsSous().get(id);
+                nom = profil.nom();
+                retour = profil.retour();
+                sur = profil.chanceGain() > 0 ? String.valueOf(Math.max(1, Math.round(1.0 / profil.chanceGain()))) : "0";
+            } else {
+                ProfilRoulette profil = this.plugin.profilsRoulette().get(id);
+                nom = profil.nom();
+                retour = profil.retourMax();
+            }
+            String cle = "menus.proprietaire.profil.ligne" + (machine ? "" : "-roulette")
+                    + (id.equals(this.machine.profil()) ? "-actuel" : "");
+            lignes.add(t.texte(cle, Map.of("profil", nom, "retour", Etiquette.pourcent(retour), "sur", sur)));
+        }
+        return lignes;
+    }
+
+    /** Les lignes du bouton des statistiques : celles lues, ou ce qui les attend. */
+    private List<Component> descriptionStats() {
+        Messages t = this.plugin.messages();
+        if (this.stats != null) {
+            return StatsMachine.lignes(t, this.stats, id -> this.plugin.getServer().getOfflinePlayer(id).getName());
+        }
+        return t.lignes(this.statsEnCours ? "menus.proprietaire.stats.chargement" : "menus.proprietaire.stats.indisponible", Map.of());
+    }
+
+    private void changerProfil(Player joueur) {
+        if (!gere(joueur)) {
+            return;
+        }
+        retour(joueur, "profil", this.plugin.reglages().changerProfil(this.machine, profilsPermis()));
+    }
+
+    /** Le nom de la machine se tape dans une fenêtre ; refusé tant qu'une partie tourne, comme la mise. */
+    private void renommer(Player joueur) {
+        if (!gere(joueur)) {
+            return;
+        }
+        if (this.machine.occupee()) {
+            retour(joueur, "nom", new Reglages.Issue(Reglages.Echec.PARTIE_EN_COURS, 0, 0));
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "navigation");
+        joueur.closeInventory();
+        ouvrirFenetreNom(joueur, null);
+    }
+
+    /** La fenêtre du nom, avec sous ses lignes de titre la raison du nom qui vient d'être refusé (null : aucune). */
+    private void ouvrirFenetreNom(Player joueur, Component raisonDuRefus) {
+        List<Component> lignes = new ArrayList<>(this.plugin.messages().lignes("dialogue.nom.titre", variables()));
+        if (raisonDuRefus != null) {
+            lignes.add(raisonDuRefus);
+        }
+        this.plugin.dialogueNom().ouvrir(joueur, lignes, this.machine.nom() == null ? "" : sansCodes(this.machine.nom()),
+                this::apresNom);
+    }
+
+    /** Fil du serveur, bouton Valider : le nom tapé est jugé, puis donné à la machine, puis le menu rouvert à jour. */
+    private void apresNom(Player joueur, String saisie) {
+        if (!gere(joueur)) {
+            return;
+        }
+        NomMachine.Lecture lecture = NomMachine.lire(saisie);
+        if (!lecture.ok()) {
+            this.plugin.sons().jouer(joueur, "refus");
+            ouvrirFenetreNom(joueur, this.plugin.messages().texte(lecture.refus(),
+                    Map.of("min", String.valueOf(NomMachine.MIN), "max", String.valueOf(NomMachine.MAX))));
+            return;
+        }
+        Reglages.Issue issue = this.plugin.reglages().renommer(this.machine, lecture.nom());
+        if (issue.ok()) {
+            this.plugin.sons().jouer(joueur, "validation");
+        } else {
+            this.plugin.sons().jouer(joueur, "refus");
+            this.plugin.messages().envoyer(joueur, "erreur.partie-en-cours");
+        }
+        rouvrir(joueur);
     }
 
     /** Un clic dans le menu, en haut. */

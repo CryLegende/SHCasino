@@ -26,6 +26,18 @@ boutons:
   caisse:
     case: 15
     objet: CHEST
+  # Profil de jeu de la machine : un clic passe au suivant (machines à sous et roulettes ; rien pour le Pile ou Face)
+  profil:
+    case: 20
+    objet: COMPARATOR
+  # Nom donné à la machine, montré sur son étiquette et dans ce menu
+  nom:
+    case: 22
+    objet: NAME_TAG
+  # Parties de la machine sur 7 jours et depuis sa pose
+  stats:
+    case: 24
+    objet: BOOK
   # Fermer le menu
   fermer:
     case: 26
