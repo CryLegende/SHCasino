@@ -4,6 +4,7 @@ import org.Cry_Legende.sHCasino.argent.ArgentVault;
 import org.Cry_Legende.sHCasino.argent.Economie;
 import org.Cry_Legende.sHCasino.bdc.PontBdc;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
+import org.Cry_Legende.sHCasino.commandes.CommandeAdmin;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
@@ -59,6 +60,7 @@ import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
 import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.IllegalPluginAccessException;
@@ -171,6 +173,8 @@ public final class SHCasino extends JavaPlugin {
     private volatile PontBdc pont;
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
     private volatile boolean pret;
+    /** Vrai quand le staff a coupé toutes les parties (/shcasino pause) : rien de nouveau ne démarre, ce qui tourne se termine. */
+    private final AtomicBoolean pause = new AtomicBoolean();
 
     public static SHCasino instance() {
         return instance;
@@ -449,6 +453,16 @@ public final class SHCasino extends JavaPlugin {
         return this.pret;
     }
 
+    /** Vrai quand le staff a coupé les parties ; n'existe qu'en mémoire, un redémarrage rouvre. */
+    public boolean enPause() {
+        return this.pause.get();
+    }
+
+    /** Coupe ou rouvre les parties ; rend vrai quand cela a changé quelque chose. */
+    public boolean pause(boolean coupee) {
+        return this.pause.getAndSet(coupee) != coupee;
+    }
+
     /** Le droit d'île CASINO doit exister avant que SuperiorSkyblock2 lise les droits de ses îles. */
     @Override
     public void onLoad() {
@@ -463,6 +477,7 @@ public final class SHCasino extends JavaPlugin {
         this.echecsDemarrage = 0;
         this.attente = Attente.DEMARRAGE;
         instance = this;
+        this.pause.set(false);
         FilPrincipal.retenir();
         Permissions.enregistrerManquantes(this);
         saveDefaultConfig();
@@ -523,6 +538,12 @@ public final class SHCasino extends JavaPlugin {
             getServer().getPluginManager().registerEvents(this.pont, this);
         } else {
             getLogger().warning(messages().brut("console.bdc-absent", Map.of()));
+        }
+        PluginCommand admin = getCommand("shcasino");
+        if (admin != null) {
+            CommandeAdmin commande = new CommandeAdmin(this);
+            admin.setExecutor(commande);
+            admin.setTabCompleter(commande);
         }
         demarrerBase(cycle);
     }
@@ -646,7 +667,7 @@ public final class SHCasino extends JavaPlugin {
      * qu'au démarrage.
      */
     public void recharger() throws Exception {
-        this.contenu = Contenu.lire(getDataFolder(), this::getResource);
+        this.contenu = Rechargeur.construire(getDataFolder(), this::getResource, this.serveur, this.configBase).contenu();
     }
 
     /**
@@ -654,8 +675,9 @@ public final class SHCasino extends JavaPlugin {
      * console et, par messages.yml, à celui qui a demandé. Rend vrai si la nouvelle configuration est en place.
      */
     public boolean recharger(CommandSender demandeur) {
+        Rechargeur.Bilan bilan;
         try {
-            recharger();
+            bilan = Rechargeur.construire(getDataFolder(), this::getResource, this.serveur, this.configBase);
         } catch (Exception e) {
             String detail = detail(e);
             getLogger().warning(detail + " La configuration en place reste active.");
@@ -664,7 +686,16 @@ public final class SHCasino extends JavaPlugin {
             }
             return false;
         }
+        // tout est lu et valide : l'ensemble neuf prend la place de l'ancien d'un seul coup
+        this.contenu = bilan.contenu();
+        DialogBlindness aveugle = this.aveuglement;
+        if (aveugle != null) {
+            aveugle.setEnabled(settings().aveuglerPendantDialogues());
+        }
         messages().envoyer(demandeur, "succes.recharge");
+        if (!bilan.redemarrage().isEmpty()) {
+            messages().envoyer(demandeur, "alerte.recharge-redemarrage", Map.of("cles", String.join(", ", bilan.redemarrage())));
+        }
         return true;
     }
 
@@ -860,6 +891,9 @@ public final class SHCasino extends JavaPlugin {
                 System::currentTimeMillis, this::ecritureSaine, this.serveur, this.jeuRoulette, getLogger()::warning);
         Duels paires = new Duels(lues, this.argent, aPayer, this.planificateur, Tirage.securise(), System::currentTimeMillis,
                 this::ecritureSaine, this::visiteur, this.jeuPileOuFace, getLogger()::warning);
+        service.pause(this::enPause);
+        manches.pause(this::enPause);
+        paires.pause(this::enPause);
         this.caisses = lues;
         this.gains = aPayer;
         this.registre = posees;

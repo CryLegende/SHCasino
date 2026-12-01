@@ -150,6 +150,14 @@ public final class ToursRoulette {
     private final Tirage tirage;
     private final LongSupplier horloge;
     private final BooleanSupplier ecritureSaine;
+
+    /** Vrai tant que le staff a coupé les parties (/shcasino pause) : rien de nouveau ne s'ouvre, ce qui tourne se termine. */
+    private volatile BooleanSupplier pause = () -> false;
+
+    /** Branche la pause du staff ; sans appel, jamais en pause. */
+    public void pause(BooleanSupplier pause) {
+        this.pause = Objects.requireNonNull(pause, "pause");
+    }
     private final String serveur;
     private final Suites suites;
     private final Consumer<String> journal;
@@ -209,6 +217,9 @@ public final class ToursRoulette {
         FilPrincipal.verifier("jeton de roulette");
         Objects.requireNonNull(joueur, "joueur");
         Objects.requireNonNull(ouverture, "ouverture");
+        if (this.pause.getAsBoolean()) {
+            return Refus.PAUSE;
+        }
         if (!this.ecritureSaine.getAsBoolean()) {
             return Refus.BASE;
         }

@@ -120,6 +120,14 @@ public final class Duels {
     private final Tirage tirage;
     private final LongSupplier horloge;
     private final BooleanSupplier ecritureSaine;
+
+    /** Vrai tant que le staff a coupé les parties (/shcasino pause) : rien de nouveau ne s'ouvre, ce qui tourne se termine. */
+    private volatile BooleanSupplier pause = () -> false;
+
+    /** Branche la pause du staff ; sans appel, jamais en pause. */
+    public void pause(BooleanSupplier pause) {
+        this.pause = Objects.requireNonNull(pause, "pause");
+    }
     private final BiPredicate<UUID, UUID> visiteur;
     private final Suites suites;
     private final Consumer<String> journal;
@@ -188,6 +196,9 @@ public final class Duels {
         FilPrincipal.verifier("ouverture d'un duel");
         Objects.requireNonNull(joueur, "joueur");
         Objects.requireNonNull(ouverture, "ouverture");
+        if (this.pause.getAsBoolean()) {
+            return Refus.PAUSE;
+        }
         if (!this.ecritureSaine.getAsBoolean()) {
             return Refus.BASE;
         }
@@ -255,6 +266,9 @@ public final class Duels {
     public Refus accepter(UUID joueur, String nom, Machine table, long numero, int dureeLancerTicks) {
         FilPrincipal.verifier("acceptation d'un duel");
         Objects.requireNonNull(joueur, "joueur");
+        if (this.pause.getAsBoolean()) {
+            return Refus.PAUSE;
+        }
         if (!this.ecritureSaine.getAsBoolean()) {
             return Refus.BASE;
         }

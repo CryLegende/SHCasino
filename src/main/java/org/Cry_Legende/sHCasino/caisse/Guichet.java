@@ -38,6 +38,10 @@ public final class Guichet {
 
     public static final String RAISON_DEPOT = "depot";
     public static final String RAISON_RETRAIT = "retrait";
+    /** Le staff a ajouté de la Monnaie à une caisse (/shcasino cashbox ... add). */
+    public static final String RAISON_ADMIN_AJOUT = "admin-ajout";
+    /** Le staff a retiré de la Monnaie d'une caisse (/shcasino cashbox ... remove). */
+    public static final String RAISON_ADMIN_RETRAIT = "admin-retrait";
 
     /** Pourquoi une opération est refusée ; chaque raison a son message dans messages.yml. */
     public enum Echec {
@@ -220,6 +224,58 @@ public final class Guichet {
             relancerSiErreur(e);
         }
         return new Issue(null, montant, caisse.solde(), reserve);
+    }
+
+    /**
+     * Réglage du staff : {@code montant} ajouté à la caisse de l'île, ou retiré. L'argent ne vient d'aucun joueur et ne va à
+     * personne : seule la caisse change, avec sa ligne de mouvement (au nom de {@code joueur}, le joueur visé par la commande)
+     * et son nouveau solde, en un seul groupe d'écriture. Un retrait ne touche jamais à la réserve des parties en cours : il
+     * est refusé en entier s'il dépasse ce qui est disponible. Si l'écriture est arrêtée, la caisse revient comme avant.
+     */
+    public Issue ajuster(UUID joueur, UUID ile, long montant, boolean ajout) {
+        FilPrincipal.verifier("réglage de caisse du staff");
+        if (montant <= 0) {
+            return new Issue(Echec.MONTANT_NUL, 0, 0);
+        }
+        if (!this.ecritureSaine.getAsBoolean()) {
+            return new Issue(Echec.ECRITURE, 0, 0);
+        }
+        Caisse caisse;
+        if (ajout) {
+            if (this.caisses.existante(ile).isEmpty() && !this.ileAvecMachines.test(ile)) {
+                return new Issue(Echec.ILE_FERMEE, 0, 0);
+            }
+            caisse = this.caisses.de(ile);
+            caisse.deposer(montant);
+        } else {
+            caisse = this.caisses.existante(ile).orElse(null);
+            if (caisse == null || montant > caisse.disponible()) {
+                return new Issue(Echec.CAISSE_VIDE, 0, caisse == null ? 0 : caisse.solde(), caisse == null ? 0 : caisse.reserve());
+            }
+            caisse.retirer(montant);
+        }
+        long date = this.horloge.getAsLong();
+        long signe = ajout ? montant : -montant;
+        boolean ecrit;
+        try {
+            ecrit = this.ecrivain.ajouter(List.of(
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, signe, caisse.solde(),
+                            ajout ? RAISON_ADMIN_AJOUT : RAISON_ADMIN_RETRAIT, date),
+                    new Operation.SoldeCaisse(ile, caisse.solde(), date)), null);
+        } catch (RuntimeException e) {
+            dire("réglage du staff de " + Prix.ecrire(signe) + " sur la caisse de l'île " + ile + " pas écrit (" + e + "), annulé");
+            ecrit = false;
+        }
+        if (!ecrit) {
+            // rien n'est parti en base : la caisse reprend son solde d'avant, sinon elle ne le garderait qu'en mémoire
+            if (ajout) {
+                caisse.retirer(montant);
+            } else {
+                caisse.deposer(montant);
+            }
+            return new Issue(Echec.ECRITURE, 0, caisse.solde());
+        }
+        return new Issue(null, montant, caisse.solde(), caisse.reserve());
     }
 
     /**

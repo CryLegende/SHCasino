@@ -761,6 +761,21 @@ class ToursRouletteTest {
     }
 
     @Test
+    void laPauseDuStaffRefuseUnNouveauJetonMaisLaMancheEnCoursSeTermine() {
+        ToursRoulette t = tours();
+        caisses.de(ILE).deposer(100 * J);
+        comptes.soldes.put(A, 10 * J);
+        poser(t, A, "rouge");
+        t.pause(() -> true);
+        assertEquals(Refus.PAUSE, t.poser(A, table, "noir", ouverture));
+        assertEquals(9 * J, comptes.solde(A));
+        assertTrue(t.de(table).isPresent(), "la manche déjà ouverte reste");
+        t.pause(() -> false);
+        poser(t, A, "noir");
+        assertEquals(8 * J, comptes.solde(A));
+    }
+
+    @Test
     void unTirageEnPanneRendLesJetons() {
         ToursRoulette t = tours(Tirage.suite());
         caisses.de(ILE).deposer(100 * J);

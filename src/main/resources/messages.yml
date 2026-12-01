@@ -37,6 +37,13 @@ noms:
 
 succes:
   recharge: "&7Configuration &arechargée&7."
+  commande-pause: "&7Parties &ccoupées&7, celles en cours se terminent."
+  commande-reprise: "&7Parties &arouvertes&7."
+  # {id} = numéro de la machine
+  commande-fermee: "&7Machine &f{id} &7fermée, ses jetons et ses mises sont rendus."
+  # {joueur} = le joueur dont on règle la caisse, {montant} = ce qui a bougé, {solde} = ce que la caisse contient ensuite
+  commande-caisse-ajoutee: "&7Caisse de &f{joueur} &7augmentée de &a{montant}&7, elle contient &e{solde}&7."
+  commande-caisse-retiree: "&7Caisse de &f{joueur} &7diminuée de &a{montant}&7, elle contient &e{solde}&7."
   # {montant} = ce que le propriétaire a mis, {solde} = ce que la caisse contient ensuite
   depot: "&7Caisse remplie de &a{montant}&7, elle contient &e{solde}&7."
   # {montant} = ce qui lui est versé
@@ -50,6 +57,14 @@ succes:
   duel-gagne: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &a+{gain} Monnaie &7(/money)"
 
 info:
+  # {liste} = les sous-commandes que tu peux employer
+  commande-emploi: "&7Emploi &e/shcasino &7<&f{liste}&7>"
+  commande-emploi-caisse: "&7Emploi &e/shcasino cashbox &7<joueur> [&fadd&7|&fremove &7<montant>]"
+  commande-deja-en-pause: "&7Les parties sont déjà coupées."
+  commande-deja-ouvert: "&7Les parties ne sont pas coupées."
+  commande-deja-fermee: "&7Cette machine est déjà fermée."
+  # {joueur}, {solde} = tout l'argent de la caisse, {reserve} = ce que les parties en cours retiennent, {disponible}
+  commande-caisse: "&7Caisse de l'île de &f{joueur} &8• &7solde &e{solde} &8• &7réserve &e{reserve} &8• &7disponible &a{disponible}"
   # Fin d'une partie perdue, dans le chat. Livrée muette : la perte se lit sous le viseur (resultat.perdu), une ligne par
   # partie perdue noierait le chat de qui enchaîne. « &7{symboles} &8• &7perdu » la ramène. {symboles} = les trois symboles
   partie-perdue: ""
@@ -71,6 +86,8 @@ info:
   duel-ferme: "&7La table de ton duel a fermé, ta mise te revient &8• &a+{montant} Monnaie &7(/money)"
 
 alerte:
+  # {cles} = les réglages que le fichier change et que seul un redémarrage prend en compte
+  recharge-redemarrage: "&7Ces réglages demandent un redémarrage pour changer &e{cles}&7."
   # La caisse n'avait pas assez et aucune partie n'en retient une part. {montant} = ce que la caisse a donné, moins que demandé
   retrait-plafonne: "&7La caisse n'avait que &e{montant}&7."
   # Des parties en cours retiennent une part de la caisse. {montant} = ce que la caisse a donné, {reserve} = ce que les parties
@@ -90,6 +107,17 @@ alerte:
   duel-mise-gardee: "&e{montant} Monnaie &7de ta mise gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
+  commande-permission: "&7Tu n'as pas la permission d'employer cette sous-commande."
+  commande-pas-pret: "&7Le casino n'est pas prêt, réessaie dans un instant."
+  commande-joueur-seulement: "&7Vise une machine en jeu pour employer cette sous-commande."
+  commande-aucune-machine: "&7Aucune machine devant toi, approche-toi et regarde-la."
+  commande-machine-retiree: "&7Cette machine n'existe plus."
+  # {joueur} = ce que tu as tapé
+  commande-joueur-inconnu: "&c{joueur} &7n'est pas un joueur connu du serveur."
+  commande-sans-ile: "&c{joueur} &7n'a pas d'île."
+  # {disponible} = ce que la caisse peut donner sans toucher aux parties en cours
+  commande-caisse-insuffisante: "&7La caisse ne peut donner que &c{disponible}&7, le reste couvre les parties en cours."
+  commande-caisse-ile-fermee: "&7Cette île n'a ni caisse ni machine."
   prix-vide: "&7Indique un &cmontant&7."
   prix-invalide: "&c{saisie} &7n'est pas un montant valable. Exemples acceptés &e250&7, &e1 000&7, &e12 500&7."
   prix-negatif: "&7Un montant ne peut pas être &cnégatif&7."
@@ -109,6 +137,8 @@ erreur:
 
 # Raisons d'un refus, sous le viseur ; {mise} la mise de la machine
 refus:
+  # Le staff a coupé les parties du serveur (/shcasino pause)
+  pause: "&cCasino en pause&7, les parties reprennent bientôt"
   base: "&cLe casino est en pause&7, la base de données ne répond pas"
   indisponible: "&7Le casino n'est pas disponible pour l'instant"
   permission: "&cTu ne peux pas jouer ici"
@@ -410,8 +440,25 @@ dialogue:
     retirer: "&eRetirer"
     annuler: "&7Annuler"
 
+# /shcasino info : l'état d'une machine
+commande:
+  etat-ouverte: "&aouverte"
+  etat-fermee: "&cfermée"
+  aucun-record: "aucun"
+  # {nom} {id} {modele} {etat} {ile} {mise} {profil} {caisse} {disponible} {record}
+  fiche:
+    - "&6&l{nom} &8• &7machine &f{id}"
+    - "&7Modèle &f{modele} &8• &7elle est {etat}"
+    - "&7Île &f{ile}"
+    - "&7Mise &e{mise} &8• &7profil &f{profil}"
+    - "&7Caisse &e{caisse} &8• &7disponible &a{disponible}"
+    - "&7Record &e{record}"
+
 # Journal de la console
 console:
+  # {qui} = celui qui a tapé la commande
+  pause: "Parties coupées par {qui}."
+  reprise: "Parties rouvertes par {qui}."
   pret: "SHCasino prêt (base : oui, machines : {machines}, caisses : {caisses}, gains dus : {gains})"
   pret-sans-base: "SHCasino prêt (base : non)"
   # Après base-occupee : la base répond, mais ses tables servent à un autre serveur
@@ -451,3 +498,9 @@ console:
   symbole-inconnu: "Le symbole {symbole} montre l'objet « {objet} », que ce serveur ne connaît pas, une barrière le remplace dans les fenêtres."
   # {objet} = roulette.bille.objet de config.yml
   bille-inconnue: "La bille des roulettes montre l'objet « {objet} », que ce serveur ne connaît pas, une boule de neige la remplace."
+
+# Lignes de journal de la console
+journal:
+  # {qui} = le staff, {joueur} = le joueur dont on règle la caisse, {ile}, {montant}, {solde} = le solde ensuite
+  admin-ajout: "Caisse de l'île {ile} ({joueur}) augmentée de {montant} par {qui}, solde {solde}."
+  admin-retrait: "Caisse de l'île {ile} ({joueur}) diminuée de {montant} par {qui}, solde {solde}."

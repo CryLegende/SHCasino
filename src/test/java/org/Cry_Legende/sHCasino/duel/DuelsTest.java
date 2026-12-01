@@ -704,6 +704,21 @@ class DuelsTest {
     }
 
     @Test
+    void laPauseDuStaffRefuseOuvertureEtAcceptationMaisLeDuelOuvertVaJusquAuBout() {
+        Duels d = duels(1);
+        d.pause(() -> true);
+        assertEquals(Refus.PAUSE, d.ouvrir(A, "LAPRAI", table, ouverture));
+        assertEquals(DEPART, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        d.pause(() -> false);
+        ouvrirA(d);
+        d.pause(() -> true);
+        assertEquals(Refus.PAUSE, accepterB(d));
+        assertEquals(DEPART, comptes.solde(B));
+        assertTrue(d.de(table).isPresent(), "le duel ouvert reste jusqu'à son expiration");
+    }
+
+    @Test
     void uneTableFermeeOuRetireeRefuse() {
         Duels d = duels(1);
         table.ouverte(false);

@@ -84,6 +84,24 @@ public final class AccesIle {
         return this.superiorSkyblock ? Ssb.joueursDans(ile) : List.of();
     }
 
+    /** L'île de ce joueur (même hors ligne) ; vide sans SuperiorSkyblock2 ou quand il n'en a pas. */
+    public Optional<Ile> ileDe(UUID joueur) {
+        return this.superiorSkyblock ? Ssb.ileDe(joueur) : Optional.empty();
+    }
+
+    /**
+     * Vrai quand SuperiorSkyblock2 connaît cette île. Faux aussi bien pour une île supprimée que pour un SuperiorSkyblock2
+     * qui n'a pas fini de charger : à n'employer qu'avec {@link #ilesConnues()}.
+     */
+    public boolean ileExiste(UUID ile) {
+        return this.superiorSkyblock && Ssb.existe(ile);
+    }
+
+    /** Le nombre d'îles que SuperiorSkyblock2 a chargées (0 sans lui, ou tant qu'il charge). */
+    public int ilesConnues() {
+        return this.superiorSkyblock ? Ssb.nombre() : 0;
+    }
+
     /** Appels à SuperiorSkyblock2, dans une classe à part chargée seulement quand le plugin est là. */
     private static final class Ssb {
 
@@ -105,6 +123,24 @@ public final class AccesIle {
             }
             SuperiorPlayer chef = ile.getOwner();
             return Optional.of(new Ile(ile.getUniqueId(), chef == null ? null : chef.getUniqueId()));
+        }
+
+        static Optional<Ile> ileDe(UUID joueur) {
+            SuperiorPlayer membre = SuperiorSkyblockAPI.getPlayer(joueur);
+            Island ile = membre == null ? null : membre.getIsland();
+            if (ile == null) {
+                return Optional.empty();
+            }
+            SuperiorPlayer chef = ile.getOwner();
+            return Optional.of(new Ile(ile.getUniqueId(), chef == null ? null : chef.getUniqueId()));
+        }
+
+        static boolean existe(UUID id) {
+            return SuperiorSkyblockAPI.getIslandByUUID(id) != null;
+        }
+
+        static int nombre() {
+            return SuperiorSkyblockAPI.getGrid().getIslands().size();
         }
 
         static Optional<Role> role(Player joueur, UUID id, Consumer<String> avertir) {

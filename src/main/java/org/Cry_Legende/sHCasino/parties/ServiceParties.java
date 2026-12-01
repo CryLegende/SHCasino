@@ -105,6 +105,14 @@ public final class ServiceParties {
     private final Tirage tirage;
     private final LongSupplier horloge;
     private final BooleanSupplier ecritureSaine;
+
+    /** Vrai tant que le staff a coupé les parties (/shcasino pause) : rien de nouveau ne s'ouvre, ce qui tourne se termine. */
+    private volatile BooleanSupplier pause = () -> false;
+
+    /** Branche la pause du staff ; sans appel, jamais en pause. */
+    public void pause(BooleanSupplier pause) {
+        this.pause = Objects.requireNonNull(pause, "pause");
+    }
     private final String serveur;
     private final Consumer<String> journal;
 
@@ -156,6 +164,9 @@ public final class ServiceParties {
         Objects.requireNonNull(suites, "suites");
         if (!this.confirmations.compte(joueur, machine.id(), regles.maintienMs(), regles.relacheMs())) {
             return Resultat.refuse(Refus.MAINTENU);
+        }
+        if (this.pause.getAsBoolean()) {
+            return Resultat.refuse(Refus.PAUSE);
         }
         if (!this.ecritureSaine.getAsBoolean()) {
             return Resultat.refuse(Refus.BASE);

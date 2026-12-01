@@ -27,11 +27,11 @@ class ContenuTest {
     static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
             MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER);
 
-    private static InputStream jar(String nom) {
+    static InputStream jar(String nom) {
         return ContenuTest.class.getResourceAsStream("/" + nom);
     }
 
-    private static void copierLivres(File dossier) throws Exception {
+    static void copierLivres(File dossier) throws Exception {
         for (String nom : FICHIERS) {
             File cible = new File(dossier, nom);
             cible.getParentFile().mkdirs();
@@ -41,7 +41,7 @@ class ContenuTest {
         }
     }
 
-    private static void remplacer(File dossier, String nom, String avant, String apres) throws Exception {
+    static void remplacer(File dossier, String nom, String avant, String apres) throws Exception {
         File fichier = new File(dossier, nom);
         String texte = Files.readString(fichier.toPath(), StandardCharsets.UTF_8);
         assertTrue(texte.contains(avant), nom + " ne contient pas " + avant);

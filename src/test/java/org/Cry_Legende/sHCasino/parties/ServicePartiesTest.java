@@ -37,6 +37,7 @@ import java.util.Random;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -370,6 +371,20 @@ class ServicePartiesTest {
         gains.connexion(A);
         assertEquals(1_000_000L, comptes.solde(A));
         assertEquals(0, gains.totalDu(A));
+    }
+
+    @Test void laPauseDuStaffRefuseAvantToutSansToucherALArgent() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        ServiceParties s = service();
+        s.pause(() -> true);
+        assertEquals(Refus.PAUSE, s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(1_000_000L, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+        s.pause(() -> false);
+        assertNotEquals(Refus.PAUSE, s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
     }
 
     @Test void ecritureEnPanneRefuseAvantTout() throws Exception {

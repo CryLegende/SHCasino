@@ -1,0 +1,213 @@
+package org.Cry_Legende.sHCasino.commandes;
+
+import org.Cry_Legende.sHCasino.Messages;
+import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.caisse.Guichet;
+import org.Cry_Legende.sHCasino.ile.AccesIle;
+import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.machines.Vecteur;
+import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.prix.PrixInvalide;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandExecutor;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+
+/**
+ * {@code /shcasino}, la commande du staff : reload, info, cashbox, close, pause, resume. Utilisable depuis la console
+ * (info et close demandent un joueur, qui vise la machine). Chaque sous-commande a sa permission
+ * ({@link SousCommande#permission()}), la ligne d'emploi et la complétion ne montrent que celles que l'on a. Tout tourne sur
+ * le fil du serveur, comme toute commande.
+ */
+public final class CommandeAdmin implements CommandExecutor, TabCompleter {
+
+    private final SHCasino plugin;
+
+    public CommandeAdmin(SHCasino plugin) {
+        this.plugin = plugin;
+    }
+
+    @Override
+    public boolean onCommand(@NotNull CommandSender expediteur, @NotNull Command commande, @NotNull String label,
+                             @NotNull String[] args) {
+        Messages messages = this.plugin.messages();
+        List<SousCommande> permises = SousCommande.permises(expediteur::hasPermission);
+        SousCommande sous = args.length == 0 ? null : SousCommande.depuis(args[0]);
+        if (permises.isEmpty()) {
+            messages.envoyer(expediteur, "erreur.commande-permission");
+            return true;
+        }
+        if (sous == null) {
+            messages.envoyer(expediteur, "info.commande-emploi", Map.of("liste", SousCommande.liste(permises)));
+            return true;
+        }
+        if (!permises.contains(sous)) {
+            messages.envoyer(expediteur, "erreur.commande-permission");
+            return true;
+        }
+        switch (sous) {
+            case RELOAD -> this.plugin.recharger(expediteur);
+            case PAUSE -> basculerPause(expediteur, true);
+            case RESUME -> basculerPause(expediteur, false);
+            case INFO, CLOSE, CASHBOX -> {
+                if (!this.plugin.pret()) {
+                    messages.envoyer(expediteur, "erreur.commande-pas-pret");
+                } else if (sous == SousCommande.CASHBOX) {
+                    caisse(expediteur, args);
+                } else {
+                    sousUneMachine(expediteur, sous);
+                }
+            }
+        }
+        return true;
+    }
+
+    @Override
+    public List<String> onTabComplete(@NotNull CommandSender expediteur, @NotNull Command commande, @NotNull String alias,
+                                      @NotNull String[] args) {
+        List<String> joueurs = args.length == 2 ? Bukkit.getOnlinePlayers().stream().map(Player::getName).toList() : List.of();
+        return SousCommande.completer(expediteur::hasPermission, args, joueurs);
+    }
+
+    private void basculerPause(CommandSender expediteur, boolean pause) {
+        boolean change = this.plugin.pause(pause);
+        String cle = pause ? (change ? "succes.commande-pause" : "info.commande-deja-en-pause")
+                : (change ? "succes.commande-reprise" : "info.commande-deja-ouvert");
+        this.plugin.messages().envoyer(expediteur, cle);
+        if (change) {
+            this.plugin.getLogger().info(this.plugin.messages().brut(pause ? "console.pause" : "console.reprise",
+                    Map.of("qui", expediteur.getName())));
+        }
+    }
+
+    /** info et close : la machine que le joueur regarde. */
+    private void sousUneMachine(CommandSender expediteur, SousCommande sous) {
+        Messages messages = this.plugin.messages();
+        if (!(expediteur instanceof Player joueur)) {
+            messages.envoyer(expediteur, "erreur.commande-joueur-seulement");
+            return;
+        }
+        Location oeil = joueur.getEyeLocation();
+        Vecteur direction = new Vecteur(oeil.getDirection().getX(), oeil.getDirection().getY(), oeil.getDirection().getZ());
+        Optional<Machine> visee = Visee.machine(joueur.getWorld().getName(), new Vecteur(oeil.getX(), oeil.getY(), oeil.getZ()),
+                direction, this.plugin.registre().toutes());
+        if (visee.isEmpty()) {
+            messages.envoyer(expediteur, "erreur.commande-aucune-machine");
+            return;
+        }
+        Machine machine = visee.get();
+        if (sous == SousCommande.INFO) {
+            fiche(expediteur, machine);
+        } else {
+            fermer(expediteur, machine);
+        }
+    }
+
+    private void fiche(CommandSender expediteur, Machine machine) {
+        Messages messages = this.plugin.messages();
+        Map<String, String> v = new HashMap<>();
+        v.put("id", String.valueOf(machine.id()));
+        v.put("ile", String.valueOf(machine.ile()));
+        v.put("nom", MenuProprietaire.nom(this.plugin, machine));
+        v.put("modele", machine.modele());
+        v.put("etat", messages.brut(machine.ouverte() ? "commande.etat-ouverte" : "commande.etat-fermee", Map.of()));
+        v.put("mise", Prix.ecrire(machine.mise()));
+        v.put("profil", machine.profil());
+        Caisse caisse = this.plugin.caisses().existante(machine.ile()).orElse(null);
+        v.put("caisse", caisse == null ? Prix.ecrire(0) : Prix.ecrire(caisse.solde()));
+        v.put("disponible", caisse == null ? Prix.ecrire(0) : Prix.ecrire(caisse.disponible()));
+        v.put("record", machine.record().gain() <= 0 ? messages.brut("commande.aucun-record", Map.of())
+                : Prix.ecrire(machine.record().gain()));
+        messages.lignes("commande.fiche", v).forEach(expediteur::sendMessage);
+    }
+
+    private void fermer(CommandSender expediteur, Machine machine) {
+        Messages messages = this.plugin.messages();
+        if (!machine.ouverte()) {
+            messages.envoyer(expediteur, "info.commande-deja-fermee");
+            return;
+        }
+        // la machine est ouverte : basculer la ferme ; une roulette en mises rend ses jetons, un duel ouvert sa mise
+        // (SHCasino#apresReglage), une partie qui tourne refuse
+        Reglages.Issue issue = this.plugin.reglages().basculer(machine, this.plugin.settings().maxOuvertesParIle(), true);
+        if (issue.ok()) {
+            messages.envoyer(expediteur, "succes.commande-fermee", Map.of("id", String.valueOf(machine.id())));
+        } else {
+            messages.envoyer(expediteur, issue.echec() == Reglages.Echec.RETIREE ? "erreur.commande-machine-retiree"
+                    : "erreur.partie-en-cours");
+        }
+    }
+
+    /** cashbox <joueur> [add|remove <montant>] */
+    private void caisse(CommandSender expediteur, String[] args) {
+        Messages messages = this.plugin.messages();
+        if (args.length != 2 && args.length != 4) {
+            messages.envoyer(expediteur, "info.commande-emploi-caisse");
+            return;
+        }
+        OfflinePlayer cible = Bukkit.getOfflinePlayerIfCached(args[1]);
+        if (cible == null) {
+            messages.envoyer(expediteur, "erreur.commande-joueur-inconnu", Map.of("joueur", args[1]));
+            return;
+        }
+        UUID joueur = cible.getUniqueId();
+        String nom = cible.getName() == null ? args[1] : cible.getName();
+        Optional<AccesIle.Ile> ile = this.plugin.acces().ileDe(joueur);
+        if (ile.isEmpty()) {
+            messages.envoyer(expediteur, "erreur.commande-sans-ile", Map.of("joueur", nom));
+            return;
+        }
+        UUID id = ile.get().id();
+        if (args.length == 2) {
+            Caisse caisse = this.plugin.caisses().existante(id).orElse(null);
+            messages.envoyer(expediteur, "info.commande-caisse", Map.of("joueur", nom,
+                    "solde", Prix.ecrire(caisse == null ? 0 : caisse.solde()),
+                    "reserve", Prix.ecrire(caisse == null ? 0 : caisse.reserve()),
+                    "disponible", Prix.ecrire(caisse == null ? 0 : caisse.disponible())));
+            return;
+        }
+        boolean ajout = args[2].equalsIgnoreCase("add");
+        if (!ajout && !args[2].equalsIgnoreCase("remove")) {
+            messages.envoyer(expediteur, "info.commande-emploi-caisse");
+            return;
+        }
+        long montant;
+        try {
+            montant = Prix.lire(args[3]);
+        } catch (PrixInvalide e) {
+            messages.envoyer(expediteur, e.cleMessage(), Map.of("saisie", args[3]));
+            return;
+        }
+        Guichet.Issue issue = this.plugin.guichet().ajuster(joueur, id, montant, ajout);
+        if (issue.ok()) {
+            messages.envoyer(expediteur, ajout ? "succes.commande-caisse-ajoutee" : "succes.commande-caisse-retiree",
+                    Map.of("joueur", nom, "montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
+            this.plugin.getLogger().info(messages.brut(ajout ? "journal.admin-ajout" : "journal.admin-retrait",
+                    Map.of("qui", expediteur.getName(), "joueur", nom, "ile", id.toString(),
+                            "montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse()))));
+            return;
+        }
+        String cle = switch (issue.echec()) {
+            case MONTANT_NUL -> "erreur.montant-nul";
+            case CAISSE_VIDE -> "erreur.commande-caisse-insuffisante";
+            case ILE_FERMEE -> "erreur.commande-caisse-ile-fermee";
+            default -> "erreur.base";
+        };
+        messages.envoyer(expediteur, cle, Map.of("joueur", nom, "montant", Prix.ecrire(montant),
+                "disponible", Prix.ecrire(Math.max(0, issue.soldeCaisse() - issue.reserve()))));
+    }
+}

@@ -37,6 +37,8 @@ public enum Refus {
     DUEL_PRIS,
     /** Pile ou Face : le propriétaire vient d'éteindre cette mise. */
     MISE_RETIREE,
+    /** Le staff a coupé toutes les parties du serveur (/shcasino pause) ; celles en cours se terminent. */
+    PAUSE,
     /**
      * Le clic vient d'un clic droit maintenu (le jeu répète le clic tout seul tant que le bouton est enfoncé) : il ne
      * compte pas, et rien n'est montré, ni texte ni son.

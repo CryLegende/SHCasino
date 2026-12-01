@@ -468,4 +468,41 @@ class GuichetTest {
         }
         return somme;
     }
+    @Test void leStaffAjouteALaCaisseSansToucherAuJoueurEtLeJournalise() {
+        Guichet.Issue i = guichet.ajuster(CHEF, ILE, 250_000, true);
+        assertTrue(i.ok());
+        assertEquals(250_000, caisses.de(ILE).solde());
+        assertEquals(0L, comptes.solde(CHEF));
+        Operation.MouvementCaisse mvt = (Operation.MouvementCaisse) lots.get(0).get(0);
+        assertEquals(new Operation.MouvementCaisse(mvt.id(), ILE, CHEF, 250_000, 250_000, Guichet.RAISON_ADMIN_AJOUT, 7L), mvt);
+        assertEquals(new Operation.SoldeCaisse(ILE, 250_000, 7L), lots.get(0).get(1));
+    }
+
+    @Test void leStaffNeRetireJamaisSousLaReserveEtRefuseEnEntier() {
+        Caisse c = caisses.de(ILE);
+        c.deposer(100_000);
+        c.reserver(80_000);
+        Guichet.Issue trop = guichet.ajuster(CHEF, ILE, 30_000, false);
+        assertEquals(Guichet.Echec.CAISSE_VIDE, trop.echec());
+        assertEquals(100_000, c.solde(), "refusé en entier : rien n'a bougé");
+        assertTrue(lots.isEmpty());
+        Guichet.Issue ok = guichet.ajuster(CHEF, ILE, 20_000, false);
+        assertTrue(ok.ok());
+        assertEquals(80_000, c.solde());
+        assertEquals(80_000, c.reserve());
+        assertEquals(-20_000, ((Operation.MouvementCaisse) lots.get(0).get(0)).montant());
+        assertEquals(Guichet.RAISON_ADMIN_RETRAIT, ((Operation.MouvementCaisse) lots.get(0).get(0)).raison());
+        assertEquals(0L, comptes.solde(CHEF), "l'argent retiré ne va à personne");
+    }
+
+    @Test void leStaffNeCreePasLaCaisseDUneIleSansMachineEtRefuseSansEcritureSaine() {
+        UUID autre = new UUID(9, 9);
+        assertEquals(Guichet.Echec.ILE_FERMEE, guichet.ajuster(CHEF, autre, 100, true).echec());
+        assertTrue(caisses.existante(autre).isEmpty());
+        assertEquals(Guichet.Echec.MONTANT_NUL, guichet.ajuster(CHEF, ILE, 0, true).echec());
+        ecritureSaine = false;
+        assertEquals(Guichet.Echec.ECRITURE, guichet.ajuster(CHEF, ILE, 100, true).echec());
+        assertTrue(lots.isEmpty());
+        assertTrue(caisses.existante(ILE).isEmpty());
+    }
 }
