@@ -11,6 +11,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * Toutes les machines du serveur en mémoire, retrouvées par numéro, par bloc, par chunk et par île. Sûr depuis plusieurs
  * fils à la fois (les clics arrivent sur les fils des régions) : chaque index se modifie par une opération atomique sur sa
  * clé, et une machine retirée ne peut plus revenir dans un index. Ajouter et retirer se font sur le fil du serveur.
+ *
+ * <p>Les index ne se changent pas d'un seul coup : une lecture faite pendant un ajout ou un retrait peut voir la machine
+ * dans l'un et pas encore dans l'autre, et les listes rendues ({@link #duChunk}, {@link #deLIle}, {@link #toutes}) sont des
+ * copies de l'instant où elles ont été prises. Celui qui agit sur une machine depuis le fil du serveur, après avoir lu l'un
+ * de ces index sur un autre fil, vérifie encore {@link Machine#retiree()} avant d'y toucher.
  */
 public final class Registre {
 

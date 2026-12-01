@@ -6,8 +6,9 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Les jeux qui ont un moteur, par nom. Un modèle dont le jeu n'est pas ici reste une décoration. Ajouter un jeu, c'est
- * l'enregistrer ici : rien d'autre ne change. Sûr depuis plusieurs fils à la fois.
+ * Les jeux qui ont un moteur, par nom. Un modèle dont le jeu n'est pas ici reste une décoration. Un jeu s'enregistre ici,
+ * mais il lui faut aussi un modèle dans modeles.yml qui le nomme (et son nom dans {@link Modeles#JEUX}) pour que des machines
+ * puissent le jouer. Sûr depuis plusieurs fils à la fois.
  */
 public final class Jeux {
 

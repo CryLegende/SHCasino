@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHCasino;
 
+import org.Cry_Legende.sHCasino.argent.ArgentVault;
 import org.Cry_Legende.sHCasino.argent.Economie;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
@@ -9,6 +10,7 @@ import org.Cry_Legende.sHCasino.donnees.Lectures;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
+import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
@@ -51,6 +53,11 @@ public final class SHCasino extends JavaPlugin {
 
     private volatile Contenu contenu;
     private Economie economie;
+    /** L'argent des joueurs par Vault ; créé au démarrage avec l'économie, avant la base. */
+    private ArgentVault argent;
+    /** Lance une action plus tard sur le fil du serveur (le planificateur de Bukkit, délai négatif ramené à 0). */
+    private final Planificateur planificateur =
+            (ticks, action) -> getServer().getScheduler().runTaskLater(this, action, Math.max(0, ticks));
     /** La base, son verrou et l'écrivain : en place dès que la base a répondu, fermés à l'arrêt ; seul pret() les montre. */
     private BaseDeDonnees base;
     private VerrouTables verrou;
@@ -99,6 +106,19 @@ public final class SHCasino extends JavaPlugin {
 
     public Economie economie() {
         return this.economie;
+    }
+
+    /**
+     * L'argent des joueurs (leur compte Vault, en centimes) ; ne s'utilise que sur le fil du serveur. En place dès le
+     * démarrage, même si le casino n'est pas encore prêt : sans économie, tous ses échanges sont refusés.
+     */
+    public ArgentVault argent() {
+        return this.argent;
+    }
+
+    /** Lance une action plus tard sur le fil du serveur ; toujours disponible. */
+    public Planificateur planificateur() {
+        return this.planificateur;
     }
 
     /** La base (lectures des statistiques) ; null tant que pret() est faux. */
@@ -167,6 +187,10 @@ public final class SHCasino extends JavaPlugin {
         }
         this.economie = Economie.depuis(getServer());
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
+        this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
+        // les joueurs déjà en ligne sont payés par appliquer() ; ceux qui arrivent ensuite, par cet écouteur
+        getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
+                () -> settings().delaiGainsDusTicks()), this);
         demarrerBase();
     }
 
@@ -294,7 +318,7 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         Caisses lues = new Caisses();
-        GainsDus aPayer = new GainsDus(this.ecrivain, new VersementVault(), System::currentTimeMillis, getLogger()::info);
+        GainsDus aPayer = new GainsDus(this.ecrivain, this.argent, System::currentTimeMillis, getLogger()::info);
         try {
             lues.charger(soldes);
             aPayer.charger(dus);
@@ -319,8 +343,9 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /**
-     * Le registre des machines lues en base. Une ligne illisible (sans île, mise nulle…) ou dont le bloc est déjà pris par
-     * une machine plus ancienne est ignorée, une ligne par machine à la console : les autres machines se chargent.
+     * Le registre des machines lues en base. Une ligne illisible (sans île, mise nulle…) est ignorée, une ligne par machine
+     * à la console : les autres machines se chargent. Par prudence, une ligne dont le bloc est déjà pris par une machine lue
+     * avant elle l'est aussi ; la base a une clé unique sur le bloc, donc cela ne devrait pas arriver.
      */
     private Registre machinesLues(List<Operation.MachineEcrite> lignes) {
         Registre posees = new Registre();
@@ -334,6 +359,7 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         if (posees.charger(lues) < lues.size()) {
+            // défensif : la clé unique de la table interdit deux lignes sur le même bloc, ceci ne sert qu'à ne pas y perdre le démarrage
             for (Machine machine : lues) {
                 if (posees.parId(machine.id()).filter(presente -> presente == machine).isEmpty()) {
                     getLogger().warning(messages().brut("console.machine-illisible", Map.of("id", String.valueOf(machine.id()),
@@ -358,19 +384,5 @@ public final class SHCasino extends JavaPlugin {
         }
         String message = racine.getMessage() == null ? racine.getClass().getSimpleName() : racine.getMessage();
         return message.lines().findFirst().orElse(message).trim();
-    }
-
-    /** L'argent des gains dus passe par Vault, sur le fil du serveur. */
-    private final class VersementVault implements GainsDus.Versement {
-
-        @Override
-        public boolean deposer(UUID joueur, long montant) {
-            return economie().deposer(getServer().getOfflinePlayer(joueur), montant);
-        }
-
-        @Override
-        public boolean enLigne(UUID joueur) {
-            return getServer().getPlayer(joueur) != null;
-        }
     }
 }

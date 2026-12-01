@@ -30,6 +30,11 @@ public final class Economie {
         return new Economie(fournisseur == null ? null : fournisseur.getProvider());
     }
 
+    /** Une économie sur ce fournisseur Vault, null pour une économie indisponible : l'entrée des tests, sans serveur. */
+    static Economie pour(Economy vault) {
+        return new Economie(vault);
+    }
+
     public boolean disponible() {
         return this.vault != null;
     }
