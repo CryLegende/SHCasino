@@ -38,6 +38,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -201,7 +202,7 @@ public final class Affichage implements Listener {
 
     /**
      * Fil du serveur : fait tourner les rouleaux d'un tirage accepté ; {@code apresArret.accept(i)} à l'arrêt du rouleau i
-     * (le son, tâche 4). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
+     * (son son d'arrêt). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
      * quand son chunk est arrivé) la construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce
      * que montrent les fenêtres ; à chaque arrêt, la vue montre le rouleau posé, à ceux qui reçoivent le chunk ensuite aussi
      * ({@link #apresChaqueArret}). Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
@@ -341,6 +342,21 @@ public final class Affichage implements Listener {
         for (Machine machine : registre.deLIle(ile)) {
             machineChangee(machine);
         }
+    }
+
+    /**
+     * Fil du serveur : le point du monde où se tient le rouleau du milieu (sa pose, devant la fenêtre du milieu), là où un
+     * gros gain fait ses particules ; vide quand la machine n'a pas de vue.
+     */
+    public Optional<Location> pointDesRouleaux(Machine machine) {
+        FilPrincipal.verifier("point des rouleaux d'une machine");
+        Vue vue = this.vues.get(machine.id());
+        World monde = vue == null ? null : this.plugin.getServer().getWorld(vue.bloc.monde());
+        if (monde == null) {
+            return Optional.empty();
+        }
+        PoseRouleau milieu = vue.poses[1];
+        return Optional.of(new Location(monde, milieu.x(), milieu.y(), milieu.z()));
     }
 
     /** Le nom de qui détient le record ; null sans record ou quand le serveur ne le connaît pas. */

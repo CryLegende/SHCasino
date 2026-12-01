@@ -43,6 +43,7 @@ import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
+import org.Cry_Legende.sHCasino.rendu.Effets;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
@@ -136,6 +137,8 @@ public final class SHCasino extends JavaPlugin {
     /** Qui voit une machine, et ce qu'il en voit par paquets (ses symboles) ; créés au démarrage avec les retours. */
     private volatile Spectateurs spectateurs;
     private volatile Affichage affichage;
+    /** Sons d'une partie, résultat sous le viseur et fête d'un gros gain ; créé au démarrage avec l'accès aux îles. */
+    private volatile Effets effets;
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
     /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
@@ -231,6 +234,11 @@ public final class SHCasino extends JavaPlugin {
     /** Les symboles des machines, montrés par paquets ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
     public Affichage affichage() {
         return this.affichage;
+    }
+
+    /** Les sons d'une partie, son résultat sous le viseur et la fête d'un gros gain ; toujours disponible. Fil du serveur. */
+    public Effets effets() {
+        return this.effets;
     }
 
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
@@ -421,6 +429,7 @@ public final class SHCasino extends JavaPlugin {
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
         this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
         this.acces = new AccesIle(getServer(), getLogger()::warning);
+        this.effets = new Effets(this, this.spectateurs);
         if (this.acces.disponible()) {
             getServer().getPluginManager().registerEvents(new SuppressionIle(this), this);
         }

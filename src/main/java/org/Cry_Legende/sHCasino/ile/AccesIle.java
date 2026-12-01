@@ -8,6 +8,8 @@ import org.bukkit.Location;
 import org.bukkit.Server;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,8 +17,8 @@ import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 /**
- * Les îles vues par le casino : l'île d'un lieu, et ce qu'un joueur y est (chef, membre qui gère le casino, simple membre,
- * visiteur). Le droit d'île « Gérer le casino » se nomme {@value #PRIVILEGE} dans SuperiorSkyblock2 ; le chef l'a toujours,
+ * Les îles vues par le casino : l'île d'un lieu, ce qu'un joueur y est (chef, membre qui gère le casino, simple membre,
+ * visiteur), et qui s'y trouve. Le droit d'île « Gérer le casino » se nomme {@value #PRIVILEGE} dans SuperiorSkyblock2 ; le chef l'a toujours,
  * un membre l'a quand le menu des permissions de l'île le lui donne. Sans SuperiorSkyblock2 il n'y a pas d'île : toute
  * réponse est vide et les décorations du casino restent des décorations. Ne sert que sur le fil du serveur.
  */
@@ -74,6 +76,14 @@ public final class AccesIle {
         return this.superiorSkyblock ? Ssb.role(joueur, ile, this.avertir) : Optional.empty();
     }
 
+    /**
+     * Les joueurs en ligne sur cette île (SuperiorSkyblock2 suit qui y entre et qui en sort) ; vide sans SuperiorSkyblock2 ou
+     * quand l'île n'existe plus.
+     */
+    public List<UUID> joueursDans(UUID ile) {
+        return this.superiorSkyblock ? Ssb.joueursDans(ile) : List.of();
+    }
+
     /** Appels à SuperiorSkyblock2, dans une classe à part chargée seulement quand le plugin est là. */
     private static final class Ssb {
 
@@ -112,6 +122,18 @@ public final class AccesIle {
             }
             IslandPrivilege privilege = privilege(avertir);
             return Optional.of(privilege != null && ile.hasPermission(membre, privilege) ? Role.GESTIONNAIRE : Role.MEMBRE);
+        }
+
+        static List<UUID> joueursDans(UUID id) {
+            Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+            if (ile == null) {
+                return List.of();
+            }
+            List<UUID> dedans = new ArrayList<>();
+            for (SuperiorPlayer joueur : ile.getAllPlayersInside()) {
+                dedans.add(joueur.getUniqueId());
+            }
+            return dedans;
         }
 
         /** Le droit CASINO ; sans lui (enregistrement raté), seul le chef gère, et la console le dit une fois. */

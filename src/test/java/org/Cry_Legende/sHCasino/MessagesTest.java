@@ -304,12 +304,16 @@ class MessagesTest {
         assertEquals("Texte {inconnu} reste", Messages.remplacer("Texte {inconnu} reste", Map.of("mise", "1")));
     }
 
-    /** Les trois lignes de fin d'une partie de machine à sous, au format des gains du serveur, variables remplacées. */
+    /**
+     * Les lignes de chat de fin d'une partie de machine à sous, au format des gains du serveur, variables remplacées. Celle
+     * d'une partie perdue est livrée muette (la perte se lit sous le viseur, une ligne par partie perdue noierait le chat) ;
+     * un texte de l'équipe la ramène.
+     */
     @Test
     void lesLignesDeFinDePartieSontLivrees(@TempDir File dossier) throws Exception {
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("symboles", "Or Or Or", "gain", "25 000", "multiplicateur", "5");
-        for (String cle : List.of("succes.partie-gagnee", "info.partie-perdue", "alerte.gain-garde")) {
+        for (String cle : List.of("succes.partie-gagnee", "alerte.gain-garde")) {
             String texte = m.brut(cle, v);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains("{"), cle + " : " + texte);
@@ -317,8 +321,46 @@ class MessagesTest {
             assertTrue(texte.contains("Or Or Or"), cle + " : " + texte);
         }
         assertTrue(m.brut("succes.partie-gagnee", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("succes.partie-gagnee", v));
-        String perdue = PlainTextComponentSerializer.plainText().serialize(m.chat("info.partie-perdue", v));
-        assertEquals("« SH » Or Or Or • perdu", perdue);
+        assertEquals("", m.brut("info.partie-perdue", v), "livrée muette");
+        assertEquals("", PlainTextComponentSerializer.plainText().serialize(m.chat("info.partie-perdue", v)));
+        Messages ramenee = depuis(dossier, "info:\n  partie-perdue: \"&7{symboles} &8• &7perdu\"\n");
+        assertEquals("« SH » Or Or Or • perdu", PlainTextComponentSerializer.plainText().serialize(ramenee.chat("info.partie-perdue", v)));
+    }
+
+    /**
+     * Le résultat d'une partie sous le viseur : un titre et une ligne pour chaque issue (perdu, gagné, record, gros gain), le
+     * titre d'une partie perdue vide (seule la ligne se montre), la ligne d'un gain au format des gains du serveur. La ligne
+     * de l'île pour un gros gain parle du gain d'un autre : pas de « (/money) ». Aucun « label : texte ».
+     */
+    @Test
+    void lesResultatsSontLivres(@TempDir File dossier) throws Exception {
+        YamlConfiguration livre = new YamlConfiguration();
+        livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("symboles", "Diamant Diamant Diamant", "multiplicateur", "5", "gain", "25 000",
+                "joueur", "LAPRAI", "machine", "La Chance");
+        for (String issue : List.of("perdu", "gagne", "record", "gros-gain")) {
+            for (String partie : List.of("titre", "sous-titre")) {
+                String cle = "resultat." + issue + "." + partie;
+                assertTrue(livre.isString(cle), cle + " livrée");
+                String texte = m.brut(cle, v);
+                assertFalse(texte.contains("{"), cle + " : " + texte);
+                assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
+            }
+            String ligne = m.brut("resultat." + issue + ".sous-titre", v);
+            assertTrue(ligne.startsWith("&7Diamant Diamant Diamant"), ligne);
+            if (!issue.equals("perdu")) {
+                assertFalse(m.brut("resultat." + issue + ".titre", v).isEmpty(), issue);
+                assertTrue(ligne.endsWith("&8• &a+25 000 Monnaie &7(/money)"), ligne);
+            }
+        }
+        assertEquals("", m.brut("resultat.perdu.titre", v), "une partie perdue ne montre que sa ligne");
+        assertEquals("Diamant Diamant Diamant • perdu",
+                PlainTextComponentSerializer.plainText().serialize(m.texte("resultat.perdu.sous-titre", v)));
+        assertTrue(livre.isString("info.gros-gain-ile"), "info.gros-gain-ile livrée");
+        String ile = m.brut("info.gros-gain-ile", v);
+        assertTrue(ile.contains("LAPRAI") && ile.contains("25 000") && ile.contains("La Chance") && ile.contains("×5"), ile);
+        assertFalse(ile.contains("{") || ile.contains(":") || ile.contains("/money"), ile);
     }
 
     /** Une machine sans nom donné porte le nom de son modèle, ceux que Cry a choisis. */

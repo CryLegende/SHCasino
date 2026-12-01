@@ -22,10 +22,11 @@ import java.util.logging.Level;
 
 /**
  * La machine à sous jouée par un visiteur. Un clic passe la permission de jouer et la porte du temps de jeu
- * ({@code jouer.permission}), puis {@link ServiceParties} règle la partie tout entière ; une partie acceptée lance
- * l'animation du modèle et fait tourner les rouleaux. Quand le dernier rouleau est posé, le joueur lit son résultat sur
- * une ligne de chat : les symboles et « perdu », ou son gain une fois versé, ou le gain gardé pour sa prochaine connexion.
- * Fil du serveur.
+ * ({@code jouer.permission}), puis {@link ServiceParties} règle la partie tout entière ; une partie acceptée sonne au
+ * joueur, lance l'animation du modèle et fait tourner les rouleaux, chaque arrêt sonnant aux joueurs proches. Quand le
+ * dernier rouleau est posé, le joueur lit son résultat sous le viseur ({@link org.Cry_Legende.sHCasino.rendu.Effets}), un
+ * gros gain se fête à la machine et sur l'île ; dans le chat, son gain une fois versé, ou le gain gardé pour sa prochaine
+ * connexion (la ligne d'une partie perdue est livrée muette). Fil du serveur.
  *
  * <p>La fin n'écrit rien en base : une machine retirée pendant sa partie (île supprimée) paie quand même son gain, par
  * {@link ServiceParties}, et son joueur a sa ligne. Elle relit les étiquettes des machines de l'île (le record et la caisse
@@ -62,19 +63,22 @@ public final class JeuMachineASous implements Jeu {
             this.plugin.retours().refus(joueur, Refus.INDISPONIBLE, mise);
             return;
         }
+        // le record d'avant la partie : la partie le règle au clic, sa fin dit s'il est battu
+        long recordAvant = machine.record().gain();
         // la partie finit quand le dernier rouleau est posé (le suspense la rallonge), ou avec l'animation si elle dure plus
         ServiceParties.Resultat r = this.plugin.parties().jouer(joueur.getUniqueId(), machine, profil,
                 ServiceParties.Regles.de(this.plugin.settings()), tirage -> duree(modele, tirage, this.plugin.settings().rouleaux()),
-                suites());
+                suites(recordAvant));
         if (!r.accepte()) {
             this.plugin.retours().refus(joueur, r.refus(), mise);
             return;
         }
+        this.plugin.effets().lancement(joueur);
         Animation.partie(machine.bloc(), modele, cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle,
                 Map.of("modele", modele.id(), "animation", modele.animation()))),
                 e -> this.plugin.getLogger().log(Level.WARNING, "animation de partie de " + modele.id()
                         + " pas jouée par BlockDisplayCreator, la partie se joue sans (signalé une seule fois)", e));
-        this.plugin.affichage().lancer(machine, profil, r.tirage(), rouleau -> { });
+        this.plugin.affichage().lancer(machine, profil, r.tirage(), rouleau -> this.plugin.effets().arretRouleau(machine, rouleau));
     }
 
     @Override
@@ -82,10 +86,13 @@ public final class JeuMachineASous implements Jeu {
         // une partie de machine à sous est réglée au clic : il n'y a rien à rendre, le gain dû suit son cours (R22)
     }
 
-    private ServiceParties.Suites suites() {
+    /** @param recordAvant le plus gros gain de la machine avant la partie */
+    private ServiceParties.Suites suites(long recordAvant) {
         return new ServiceParties.Suites() {
             @Override
             public void fin(ServiceParties.Fin fin) {
+                // le résultat sous le viseur, son son, et la fête d'un gros gain ; ne lève jamais
+                plugin.effets().resultat(fin, recordAvant);
                 Player joueur = plugin.getServer().getPlayer(fin.joueur());
                 if (fin.gain() == 0 && joueur != null) {
                     plugin.messages().envoyer(joueur, "info.partie-perdue", variables(fin));
@@ -129,7 +136,7 @@ public final class JeuMachineASous implements Jeu {
     }
 
     /** Les noms des symboles des trois rouleaux, de gauche à droite. */
-    static String symboles(ProfilSous profil, ResultatSous tirage) {
+    public static String symboles(ProfilSous profil, ResultatSous tirage) {
         StringJoiner noms = new StringJoiner(" ");
         for (int i : tirage.rouleaux()) {
             noms.add(profil.symboles().get(i).nom());

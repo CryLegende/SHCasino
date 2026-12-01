@@ -184,6 +184,37 @@ class RetoursTest {
                 f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
 
+    /**
+     * Le résultat d'une partie se lit plus longtemps qu'un refus (0 / 2,5 s / 0,5 s), titre et ligne tels qu'on les donne ;
+     * il ne joue aucun son (le jeu joue celui du résultat).
+     */
+    @Test void unResultatResteAffichePlusLongtempsQuUnRefus(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().resultat(f.joueur().joueur, net.kyori.adventure.text.Component.text("Gagné"),
+                net.kyori.adventure.text.Component.text("Diamant Diamant Diamant • ×5 • +25 000 Monnaie (/money)"));
+        assertEquals(1, f.joueur().titres.size());
+        Title titre = f.joueur().titres.get(0);
+        assertEquals("Gagné", PlainTextComponentSerializer.plainText().serialize(titre.title()));
+        assertEquals("Diamant Diamant Diamant • ×5 • +25 000 Monnaie (/money)", texte(titre));
+        assertEquals(java.time.Duration.ZERO, titre.times().fadeIn());
+        assertEquals(java.time.Duration.ofMillis(2500), titre.times().stay());
+        assertEquals(java.time.Duration.ofMillis(500), titre.times().fadeOut());
+        assertTrue(f.joueur().sons.isEmpty());
+    }
+
+    /** Le résultat a remplacé le refus à l'écran : le même refus, juste après, se montre de nouveau. */
+    @Test void unRefusApresUnResultatSeMontreDeNouveau(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.TOUR_EN_COURS, Map.of());
+        f.ms()[0] += 300;
+        f.retours().resultat(f.joueur().joueur, net.kyori.adventure.text.Component.empty(),
+                net.kyori.adventure.text.Component.text("Charbon Diamant Charbon • perdu"));
+        f.ms()[0] += 300;
+        f.retours().refus(f.joueur().joueur, Refus.TOUR_EN_COURS, Map.of());
+        assertEquals(3, f.joueur().titres.size());
+        assertEquals("Tour en cours", texte(f.joueur().titres.get(2)));
+    }
+
     /** Deux textes pareils donnent la même clé de comparaison, quel que soit l'ordre des valeurs ; deux textes différents non. */
     @Test void leTexteComparéTientCompteDesValeurs() {
         assertEquals(Retours.texte("refus.solde", Map.of("mise", "5 000", "x", "1")),
