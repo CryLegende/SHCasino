@@ -38,6 +38,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -52,7 +53,8 @@ import java.util.logging.Level;
  * affichages construits mais jamais ajoutés au monde, dont les numéros et les UUID restent les mêmes toute la vie de la
  * machine, envoyés par paquets à chaque joueur qui reçoit son chunk et retirés quand il l'oublie, quand la machine part et
  * quand le plugin s'arrête. Une machine immobile n'envoie rien ; une étiquette ne change que quand ce qu'elle dit change, et
- * jamais pendant une partie de la machine (son record et la caisse sont réglés au clic : ils attendent le dernier rouleau).
+ * jamais pendant une partie de la machine (son record et la caisse sont réglés au clic : ils attendent le dernier rouleau) ;
+ * sa ligne « Caisse vide » attend aussi la fin des parties des autres machines de l'île.
  *
  * <p>Tout se construit sur le fil du serveur. Les écouteurs des chunks peuvent tourner sur le fil d'une région : ils ne
  * lisent que {@link SHCasino#pret()}, le registre et les vues, envoient des paquets déjà prêts et passent la main au fil
@@ -201,7 +203,7 @@ public final class Affichage implements Listener {
 
     /**
      * Fil du serveur : fait tourner les rouleaux d'un tirage accepté ; {@code apresArret.accept(i)} à l'arrêt du rouleau i
-     * (le son, tâche 4). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
+     * (son son d'arrêt). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
      * quand son chunk est arrivé) la construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce
      * que montrent les fenêtres ; à chaque arrêt, la vue montre le rouleau posé, à ceux qui reçoivent le chunk ensuite aussi
      * ({@link #apresChaqueArret}). Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
@@ -276,23 +278,29 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * Server thread: re-reads the label state of this machine; nothing when equal, when the machine has no Vue or while
-     * occupee(). Fermée, son étiquette part de chez ceux qui ont le chunk ; ouverte, elle leur arrive, ou ses données
-     * changent. L'apparition est remplacée avant l'envoi : un joueur qui reçoit le chunk pendant ce temps finit sur le bon
-     * état. Le nom du détenteur du record ne se lit que quand le texte se refait. Une panne ne remonte jamais jusqu'au
-     * réglage ou à la partie qui l'a appelé.
+     * Fil du serveur : relit l'étiquette de cette machine ; rien quand elle n'a pas de vue, pendant sa partie, ou quand ce
+     * qu'elle dit n'a pas changé. Tant qu'une partie tourne sur l'île, sa couverture reste celle d'avant ({@link #etatMontre}).
+     * Fermée, son étiquette part de chez ceux qui ont le chunk ; ouverte, elle leur arrive, ou ses données changent.
+     * L'apparition est remplacée avant l'envoi : un joueur qui reçoit le chunk pendant ce temps finit sur le bon état. Le nom
+     * du détenteur du record ne se lit que quand le texte se refait. Une panne ne remonte jamais jusqu'au réglage ou à la
+     * partie qui l'a appelé.
      */
     public void machineChangee(Machine machine) {
         FilPrincipal.verifier("étiquette d'une machine");
         if (!actif() || this.arrete) {
             return;
         }
+        machineChangee(machine, ileAuRepos(machine.ile()));
+    }
+
+    /** Fil du serveur : {@link #machineChangee(Machine)}, l'île au repos ou non déjà su. */
+    private void machineChangee(Machine machine, boolean ileAuRepos) {
         Vue vue = this.vues.get(machine.id());
         if (vue == null || machine.occupee() || machine.retiree()) {
             return;
         }
         try {
-            Etiquette.Etat etat = Etiquette.etat(this.plugin, machine);
+            Etiquette.Etat etat = etatMontre(Etiquette.etat(this.plugin, machine), vue.etat, ileAuRepos);
             if (etat.equals(vue.etat)) {
                 return;
             }
@@ -331,16 +339,64 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** Server thread: machineChangee for every machine of the island (Registre.deLIle). */
+    /**
+     * Fil du serveur : {@link #machineChangee} pour chaque machine de l'île. La caisse est réglée au clic : tant qu'une
+     * partie tourne sur l'île, aucune couverture ne change (elle dirait le résultat de cette partie avant son dernier
+     * rouleau) ; la fin de chaque partie relit l'île, celle de la dernière remet donc tout à jour.
+     */
     public void caisseChangee(UUID ile) {
         FilPrincipal.verifier("étiquettes des machines d'une île");
         Registre registre = this.plugin.registre();
         if (!actif() || this.arrete || registre == null || this.vues.isEmpty()) {
             return;
         }
-        for (Machine machine : registre.deLIle(ile)) {
-            machineChangee(machine);
+        Collection<Machine> machines = registre.deLIle(ile);
+        boolean auRepos = ileAuRepos(machines);
+        for (Machine machine : machines) {
+            machineChangee(machine, auRepos);
         }
+    }
+
+    /** Fil du serveur : vrai quand aucune machine de cette île ne tourne (ou que le registre n'est pas là). */
+    private boolean ileAuRepos(UUID ile) {
+        Registre registre = this.plugin.registre();
+        return registre == null || ileAuRepos(registre.deLIle(ile));
+    }
+
+    /** Vrai quand aucune de ces machines ne tourne : la caisse de leur île ne porte alors aucun résultat pas encore montré. */
+    static boolean ileAuRepos(Collection<Machine> machines) {
+        for (Machine machine : machines) {
+            if (machine.occupee()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * L'état à montrer : celui qui vient d'être lu, sauf sa couverture tant qu'une partie tourne sur l'île (la caisse, réglée
+     * au clic, dirait son résultat avant le dernier rouleau). Elle reste alors celle d'avant, ou couverte sans état d'avant
+     * (vue construite pendant la partie) ; le reste se lit (le record de la machine dont la partie vient de finir).
+     */
+    static Etiquette.Etat etatMontre(Etiquette.Etat lu, Etiquette.Etat avant, boolean ileAuRepos) {
+        boolean couverte = ileAuRepos ? lu.couverte() : avant == null || avant.couverte();
+        return couverte == lu.couverte() ? lu : new Etiquette.Etat(lu.ouverte(), lu.nom(), lu.mise(),
+                lu.multiplicateurMaxCentiemes(), lu.retour(), lu.recordGain(), lu.recordJoueur(), couverte);
+    }
+
+    /**
+     * Fil du serveur : le point du monde où se tient le rouleau du milieu (sa pose, devant la fenêtre du milieu), là où un
+     * gros gain fait ses particules ; vide quand la machine n'a pas de vue.
+     */
+    public Optional<Location> pointDesRouleaux(Machine machine) {
+        FilPrincipal.verifier("point des rouleaux d'une machine");
+        Vue vue = this.vues.get(machine.id());
+        World monde = vue == null ? null : this.plugin.getServer().getWorld(vue.bloc.monde());
+        if (monde == null) {
+            return Optional.empty();
+        }
+        PoseRouleau milieu = vue.poses[1];
+        return Optional.of(new Location(monde, milieu.x(), milieu.y(), milieu.z()));
     }
 
     /** Le nom de qui détient le record ; null sans record ou quand le serveur ne le connaît pas. */
@@ -576,7 +632,7 @@ public final class Affichage implements Listener {
                     hauteurEtiquette, this.paquets.retrait(ids), this.paquets.retrait(ids[ROULEAUX]));
             if (!machine.occupee()) {
                 try {
-                    Etiquette.Etat etat = Etiquette.etat(this.plugin, machine);
+                    Etiquette.Etat etat = etatMontre(Etiquette.etat(this.plugin, machine), null, ileAuRepos(machine.ile()));
                     if (etat.ouverte()) {
                         etiquette.text(Etiquette.texte(this.plugin.messages(), etat, nomRecord(etat)));
                     }

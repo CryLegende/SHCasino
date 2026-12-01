@@ -42,8 +42,12 @@ succes:
   manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
 
 info:
-  # Fin d'une partie perdue. {symboles} = les trois symboles
-  partie-perdue: "&7{symboles} &8• &7perdu"
+  # Fin d'une partie perdue, dans le chat. Livrée muette : la perte se lit sous le viseur (resultat.perdu), une ligne par
+  # partie perdue noierait le chat de qui enchaîne. « &7{symboles} &8• &7perdu » la ramène. {symboles} = les trois symboles
+  partie-perdue: ""
+  # Aux joueurs présents sur l'île quand quelqu'un y fait un gros gain. {joueur} = le gagnant, {gain} = son gain,
+  # {multiplicateur} = le multiple de la mise, {machine} = le nom de la machine
+  gros-gain-ile: "&e{joueur} &7gagne &a{gain} Monnaie &7sur &f{machine} &8• &7×{multiplicateur}"
   # Fin d'une manche de roulette perdue (vide = rien dans le chat, le résultat se lit sous le viseur). {numero}
   manche-perdue: ""
   # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
@@ -124,6 +128,22 @@ etiquette:
   record-sans-nom: "&7Record &e{gain}"
   jouer: "&aClic droit pour jouer"
   caisse-vide: "&cCaisse vide"
+
+# Résultat d'une partie, sous le viseur de celui qui joue, en un titre et une ligne dessous. {symboles} = les trois
+# symboles, {multiplicateur} = le multiple de la mise, {gain} = ce qu'il gagne. Un titre vide ne montre que la ligne.
+resultat:
+  perdu:
+    titre: ""
+    sous-titre: "&7{symboles} &8• &7perdu"
+  gagne:
+    titre: "&a&lGagné"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  record:
+    titre: "&6&lNouveau record"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  gros-gain:
+    titre: "&6&lGros gain"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
 
 # Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
 # l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus

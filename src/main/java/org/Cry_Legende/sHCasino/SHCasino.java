@@ -47,6 +47,7 @@ import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
+import org.Cry_Legende.sHCasino.rendu.Effets;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
@@ -109,8 +110,11 @@ public final class SHCasino extends JavaPlugin {
     /** Le nom de ce serveur dans la base et l'adresse de la base : lus dans config.yml une seule fois, au démarrage. */
     private volatile String serveur;
     private volatile Settings.BaseConfig configBase;
-    /** Vrai dès que l'arrêt commence : un essai de démarrage qui finit après cela ne laisse rien d'ouvert. */
-    private final AtomicBoolean arrete = new AtomicBoolean();
+    /**
+     * Les cycles d'activation : chaque essai de démarrage n'agit que pour le sien. Un essai qui finit après l'arrêt, ou après
+     * un rallumage de la même instance, ne laisse rien d'ouvert et ne touche à rien du nouveau cycle.
+     */
+    private final Allumages allumages = new Allumages();
     /** Pourquoi le casino n'est pas prêt : démarrage ordinaire, base qui ne répond pas, ou fermé jusqu'au prochain démarrage. */
     private volatile Attente attente = Attente.DEMARRAGE;
     /** Les essais de démarrage ratés de suite, pour attendre plus longtemps à chaque fois ; un seul essai tourne à la fois. */
@@ -144,6 +148,8 @@ public final class SHCasino extends JavaPlugin {
     /** Qui voit une machine, et ce qu'il en voit par paquets (ses symboles) ; créés au démarrage avec les retours. */
     private volatile Spectateurs spectateurs;
     private volatile Affichage affichage;
+    /** Sons d'une partie, résultat sous le viseur et fête d'un gros gain ; créé au démarrage avec l'accès aux îles. */
+    private volatile Effets effets;
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
     /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
@@ -244,6 +250,11 @@ public final class SHCasino extends JavaPlugin {
     /** Les symboles des machines, montrés par paquets ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
     public Affichage affichage() {
         return this.affichage;
+    }
+
+    /** Les sons d'une partie, son résultat sous le viseur et la fête d'un gros gain ; toujours disponible. Fil du serveur. */
+    public Effets effets() {
+        return this.effets;
     }
 
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
@@ -396,8 +407,9 @@ public final class SHCasino extends JavaPlugin {
 
     @Override
     public void onEnable() {
-        // la même instance peut être arrêtée puis rallumée (gestionnaire de plugins) : elle repart comme au premier démarrage
-        this.arrete.set(false);
+        // la même instance peut être arrêtée puis rallumée (gestionnaire de plugins) : elle repart comme au premier démarrage,
+        // et un essai de démarrage du cycle d'avant qui finirait maintenant ne touche à rien de celui-ci
+        int cycle = this.allumages.allumer();
         this.echecsDemarrage = 0;
         this.attente = Attente.DEMARRAGE;
         instance = this;
@@ -438,6 +450,7 @@ public final class SHCasino extends JavaPlugin {
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
         this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
         this.acces = new AccesIle(getServer(), getLogger()::warning);
+        this.effets = new Effets(this, this.spectateurs);
         if (this.acces.disponible()) {
             getServer().getPluginManager().registerEvents(new SuppressionIle(this), this);
         }
@@ -455,12 +468,12 @@ public final class SHCasino extends JavaPlugin {
         } else {
             getLogger().warning(messages().brut("console.bdc-absent", Map.of()));
         }
-        demarrerBase();
+        demarrerBase(cycle);
     }
 
     @Override
     public void onDisable() {
-        this.arrete.set(true);
+        this.allumages.eteindre();
         this.pret = false;
         try {
             // d'abord les manches de roulette en cours de mises : chaque jeton est rendu, la suppression de sa ligne part dans
@@ -580,17 +593,20 @@ public final class SHCasino extends JavaPlugin {
      * Ouvre la base, prend le verrou de ses tables et crée les tables (sur le fil du serveur au démarrage), met l'écrivain
      * en route, puis lit les caisses et les gains dus sur un autre fil. Si la base ne répond pas, le plugin reste allumé,
      * {@link #pret()} reste faux et le démarrage est réessayé en arrière-plan, de plus en plus lentement jusqu'à un plafond
-     * ({@link #echecDeBase}). Si un autre serveur tient déjà ces tables, rien n'est réessayé.
+     * ({@link #echecDeBase}). Si un autre serveur tient déjà ces tables, rien n'est réessayé. Chaque essai appartient au
+     * cycle d'activation qui l'a lancé ({@link Allumages}).
      */
-    private void demarrerBase() {
-        essayerDemarrage();
+    private void demarrerBase(int cycle) {
+        essayerDemarrage(cycle);
     }
 
     /**
      * Un essai de démarrage de la base, sur le fil qui l'appelle (celui du serveur au démarrage, un fil à part ensuite). Une
-     * base qui ne répond pas prépare l'essai suivant ; un essai qui finit après le début de l'arrêt ne laisse rien d'ouvert.
+     * base qui ne répond pas prépare l'essai suivant. Ce qu'il a ouvert ne prend sa place que si son cycle est toujours en
+     * cours, d'un bloc avec l'arrêt : l'arrêt qui suit le voit et le ferme. Un essai d'un cycle fini (plugin arrêté, ou
+     * rallumé depuis) referme ce qu'il a ouvert et ne fait rien d'autre.
      */
-    private void essayerDemarrage() {
+    private void essayerDemarrage(int cycle) {
         Settings.BaseConfig config = this.configBase;
         BaseDeDonnees ouverte = null;
         VerrouTables pris = null;
@@ -600,11 +616,13 @@ public final class SHCasino extends JavaPlugin {
             ouverte.creerTables();
         } catch (VerrouTables.Occupe occupe) {
             ouverte.close();
-            this.attente = Attente.FERME;
-            getLogger().severe(messages().brut("console.base-occupee", Map.of("tables", config.prefixe(), "base", config.nom(),
-                    "verrou", occupe.verrou(), "connexion", occupe.detenteur() == null ? "inconnue" : occupe.detenteur().toString())));
-            // la base a répondu : « base : non » serait faux
-            getLogger().info(messages().brut("console.pret-ferme", Map.of()));
+            this.allumages.pourLeCycle(cycle, () -> {
+                this.attente = Attente.FERME;
+                getLogger().severe(messages().brut("console.base-occupee", Map.of("tables", config.prefixe(), "base", config.nom(),
+                        "verrou", occupe.verrou(), "connexion", occupe.detenteur() == null ? "inconnue" : occupe.detenteur().toString())));
+                // la base a répondu : « base : non » serait faux
+                getLogger().info(messages().brut("console.pret-ferme", Map.of()));
+            });
             return;
         } catch (Exception | LinkageError e) {
             if (pris != null) {
@@ -613,15 +631,13 @@ public final class SHCasino extends JavaPlugin {
             if (ouverte != null) {
                 ouverte.close();
             }
-            echecDeBase(e);
+            echecDeBase(cycle, e);
             return;
         }
-        this.base = ouverte;
-        this.verrou = pris;
         String nomVerrou = pris.nom();
         // les lignes ne se disent que pendant le jeu : un contrôle qui croise l'arrêt (verrou rendu) ne dit rien
         // horloge qui ne recule pas, intervalle relu à chaque demande : base.verification-verrou-secondes suit les rechargements
-        this.santeVerrou = new SanteVerrou(pris, SanteVerrou::maintenantMs,
+        SanteVerrou sante = new SanteVerrou(pris, SanteVerrou::maintenantMs,
                 tache -> getServer().getScheduler().runTaskAsynchronously(this, tache),
                 () -> Duration.ofSeconds(settings().verificationVerrouSecondes()).toMillis(),
                 () -> {
@@ -634,15 +650,28 @@ public final class SHCasino extends JavaPlugin {
                         getLogger().info(messages().brut("console.verrou-repris", Map.of("verrou", nomVerrou)));
                     }
                 });
-        this.ecrivain = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
+        Ecrivain ecrire = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
                 getLogger()::warning);
-        if (this.arrete.get()) {
-            // le plugin s'est arrêté pendant l'essai : l'arrêt a pu ne pas voir ce qu'il vient d'ouvrir
+        BaseDeDonnees base = ouverte;
+        VerrouTables verrou = pris;
+        if (!this.allumages.pourLeCycle(cycle, () -> mettreEnPlace(cycle, base, verrou, sante, ecrire))) {
+            // le plugin s'est arrêté pendant l'essai, ou a été rallumé depuis : l'arrêt n'a pas vu ce qui vient de s'ouvrir,
+            // et le nouveau cycle a ses propres essais
             pris.close();
             ouverte.close();
-            return;
         }
-        this.ecrivain.demarrer();
+    }
+
+    /**
+     * Pour le cycle en cours, sans arrêt possible pendant : la base, son verrou et l'écrivain prennent leur place, l'écrivain
+     * se met en route, puis les caisses et les gains dus se lisent sur un autre fil.
+     */
+    private void mettreEnPlace(int cycle, BaseDeDonnees ouverte, VerrouTables pris, SanteVerrou sante, Ecrivain ecrire) {
+        this.base = ouverte;
+        this.verrou = pris;
+        this.santeVerrou = sante;
+        this.ecrivain = ecrire;
+        ecrire.demarrer();
         if (this.echecsDemarrage > 0) {
             getLogger().info(messages().brut("console.base-revenue", Map.of("essais", String.valueOf(this.echecsDemarrage + 1))));
         }
@@ -650,7 +679,7 @@ public final class SHCasino extends JavaPlugin {
         this.attente = Attente.DEMARRAGE;
         Lectures lectures = new Lectures(ouverte);
         try {
-            getServer().getScheduler().runTaskAsynchronously(this, () -> lire(lectures));
+            getServer().getScheduler().runTaskAsynchronously(this, () -> lire(cycle, lectures));
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête : l'arrêt ferme ce qui vient de s'ouvrir
         }
@@ -660,45 +689,47 @@ public final class SHCasino extends JavaPlugin {
      * La base ne répond pas au démarrage : le casino reste fermé, l'échec est dit à la console (en entier la première fois, en
      * une ligne ensuite) et un nouvel essai est lancé en arrière-plan après {@code base.reessai-secondes}, doublé à chaque
      * échec jusqu'à {@code base.reessai-plafond-secondes}. Un seul essai à la fois, chacun lancé une seule fois par le
-     * précédent : aucune tâche qui se répète, aucune attente active, et plus rien une fois démarré.
+     * précédent : aucune tâche qui se répète, aucune attente active, et plus rien une fois démarré. L'échec d'un essai d'un
+     * cycle fini ne dit rien et ne relance rien.
      */
-    private void echecDeBase(Throwable e) {
-        this.attente = Attente.BASE_INJOIGNABLE;
-        int echecs = this.echecsDemarrage + 1;
-        this.echecsDemarrage = echecs;
-        Duration delai = Recul.delai(echecs, Duration.ofSeconds(settings().reessaiBaseSecondes()),
-                Duration.ofSeconds(settings().reessaiBasePlafondSecondes()));
-        Map<String, String> valeurs = Map.of("detail", cause(e), "essai", String.valueOf(echecs),
-                "secondes", String.valueOf(delai.toSeconds()));
-        if (echecs == 1) {
-            getLogger().severe(messages().brut("console.base-impossible", valeurs));
-            getLogger().info(messages().brut("console.pret-sans-base", Map.of()));
-        } else {
-            getLogger().warning(messages().brut("console.base-toujours-impossible", valeurs));
-        }
-        if (this.arrete.get()) {
-            return;
-        }
-        try {
-            getServer().getScheduler().runTaskLaterAsynchronously(this, this::nouvelEssai, Math.max(1, delai.toMillis() / 50));
-        } catch (IllegalPluginAccessException arret) {
-            // le plugin s'arrête : plus d'essai
-        }
+    private void echecDeBase(int cycle, Throwable e) {
+        this.allumages.pourLeCycle(cycle, () -> {
+            this.attente = Attente.BASE_INJOIGNABLE;
+            int echecs = this.echecsDemarrage + 1;
+            this.echecsDemarrage = echecs;
+            Duration delai = Recul.delai(echecs, Duration.ofSeconds(settings().reessaiBaseSecondes()),
+                    Duration.ofSeconds(settings().reessaiBasePlafondSecondes()));
+            Map<String, String> valeurs = Map.of("detail", cause(e), "essai", String.valueOf(echecs),
+                    "secondes", String.valueOf(delai.toSeconds()));
+            if (echecs == 1) {
+                getLogger().severe(messages().brut("console.base-impossible", valeurs));
+                getLogger().info(messages().brut("console.pret-sans-base", Map.of()));
+            } else {
+                getLogger().warning(messages().brut("console.base-toujours-impossible", valeurs));
+            }
+            try {
+                getServer().getScheduler().runTaskLaterAsynchronously(this, () -> nouvelEssai(cycle),
+                        Math.max(1, delai.toMillis() / 50));
+            } catch (IllegalPluginAccessException arret) {
+                // le plugin s'arrête : plus d'essai
+            }
+        });
     }
 
-    /** Fil à part, une fois par échec : un nouvel essai de démarrage, sauf si le plugin s'arrête ou est déjà prêt. */
-    private void nouvelEssai() {
-        if (this.arrete.get() || this.pret) {
+    /** Fil à part, une fois par échec : un nouvel essai de démarrage, sauf si son cycle est fini ou le casino déjà prêt. */
+    private void nouvelEssai(int cycle) {
+        if (!this.allumages.enCours(cycle) || this.pret) {
             return;
         }
-        essayerDemarrage();
+        essayerDemarrage(cycle);
     }
 
     /**
      * Fil à part : la base se lit ici (Lectures attend sa réponse), le résultat est donné au fil du serveur. Les numéros
-     * des nouvelles lignes partent au-dessus du plus grand déjà écrit, avant que quoi que ce soit n'en demande un.
+     * des nouvelles lignes partent au-dessus du plus grand déjà écrit, avant que quoi que ce soit n'en demande un. La lecture
+     * d'un cycle fini ne dit rien et ne met rien en place.
      */
-    private void lire(Lectures lectures) {
+    private void lire(int cycle, Lectures lectures) {
         Map<UUID, Long> soldes;
         List<Lectures.GainDuLu> dus;
         List<Operation.MachineEcrite> machines;
@@ -708,14 +739,14 @@ public final class SHCasino extends JavaPlugin {
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
         } catch (SQLException | RuntimeException e) {
-            this.attente = Attente.FERME;
-            if (isEnabled()) {
+            this.allumages.pourLeCycle(cycle, () -> {
+                this.attente = Attente.FERME;
                 getLogger().severe(messages().brut("console.lecture-impossible", Map.of("detail", cause(e))));
-            }
+            });
             return;
         }
         try {
-            getServer().getScheduler().runTask(this, () -> appliquer(soldes, dus, machines));
+            getServer().getScheduler().runTask(this, () -> appliquer(cycle, soldes, dus, machines));
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête avant la fin de la lecture : il n'y a plus rien à mettre en place
         }
@@ -724,10 +755,11 @@ public final class SHCasino extends JavaPlugin {
     /**
      * Fil du serveur : le registre des machines, des caisses et des gains dus neufs sont créés et chargés une fois, ils
      * prennent leur place avec les parties de machine à sous, les joueurs déjà en ligne sont payés, puis le jeu s'ouvre.
-     * Une lecture refusée ne met rien en place ; une machine illisible est ignorée, avec une ligne à la console.
+     * Une lecture refusée ne met rien en place ; une machine illisible est ignorée, avec une ligne à la console. Rien pour
+     * une lecture d'un cycle fini (le plugin s'est arrêté, ou a été rallumé depuis).
      */
-    private void appliquer(Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines) {
-        if (!isEnabled()) {
+    private void appliquer(int cycle, Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines) {
+        if (!this.allumages.enCours(cycle)) {
             return;
         }
         Caisses lues = new Caisses();

@@ -18,7 +18,8 @@ import java.util.function.Supplier;
 
 /**
  * Ce que voit et entend le joueur qui regarde une machine : une ligne sous le viseur (le sous-titre), jamais dans le chat,
- * puis le son de la charte. Un refus donne toujours sa raison au même endroit ; seul le refus d'un clic maintenu ne montre
+ * puis le son de la charte ; à la fin d'une partie, son résultat au même endroit ({@link #resultat}). Un refus donne toujours
+ * sa raison au même endroit ; seul le refus d'un clic maintenu ne montre
  * rien. Un texte exactement pareil au dernier montré à ce joueur (même raison, mêmes valeurs) ne se remontre qu'une fois
  * passé {@code jouer.refus-intervalle-ms} : il est encore à l'écran, et des clics rapides ne rejouent pas le son à chaque
  * clic. Un texte différent se montre toujours tout de suite, et la mise à confirmer (« Clique encore pour miser … »)
@@ -28,6 +29,8 @@ import java.util.function.Supplier;
 public final class Retours {
 
     private static final Title.Times RAPIDE = Title.Times.times(Duration.ZERO, Duration.ofMillis(1200), Duration.ofMillis(300));
+    /** Le résultat d'une partie reste plus longtemps qu'un refus : le joueur lit ses symboles et son gain. */
+    private static final Title.Times RESULTAT = Title.Times.times(Duration.ZERO, Duration.ofMillis(2500), Duration.ofMillis(500));
 
     /** Le dernier texte montré à un joueur (sa clé de messages.yml et ses valeurs) et quand, en millisecondes. */
     private record Montre(String texte, long quand) {
@@ -87,6 +90,17 @@ public final class Retours {
         }
         sousTitre(joueur, cle, variables);
         this.sons.jouer(joueur, "refus");
+    }
+
+    /**
+     * Le résultat d'une partie sous le viseur du joueur : un titre (vide, seule la ligne se montre) et la ligne dessous,
+     * plus longtemps qu'un refus. Ne joue aucun son, le jeu joue celui du résultat. Le dernier refus n'est plus à l'écran :
+     * le même, juste après, se montre de nouveau.
+     */
+    public void resultat(Player joueur, Component titre, Component sousTitre) {
+        FilPrincipal.verifier("résultat montré à un joueur");
+        joueur.showTitle(Title.title(titre, sousTitre, RESULTAT));
+        this.montres.remove(joueur.getUniqueId());
     }
 
     /** Le joueur s'en va : on oublie ce qu'on lui a montré. */

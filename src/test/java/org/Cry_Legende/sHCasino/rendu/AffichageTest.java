@@ -2,10 +2,12 @@ package org.Cry_Legende.sHCasino.rendu;
 
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.CleChunk;
+import org.Cry_Legende.sHCasino.machines.Machine;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.function.IntConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -68,6 +70,43 @@ class AffichageTest {
         assertEquals(List.of("cerise repos repos", "cerise cloche repos", "cerise cloche sept"), apparitions);
         assertEquals(List.of(0, 1, 2), suites, "la suite du jeu (son d'arrêt) après chaque apparition refaite");
         assertEquals(List.of(fin), List.of(montres), "la partie suivante part du tirage");
+    }
+
+    private static Machine machine(long id, UUID ile) {
+        return new Machine(id, new CleBloc("superiorworld", (int) id * 5, 64, 0), "casino_machine_classique", ile, true, 500_000,
+                "classique", null, Machine.RecordGain.AUCUN, 0L);
+    }
+
+    /** Une île est au repos quand aucune de ses machines ne tourne. */
+    @Test void uneIleEstAuReposQuandAucuneMachineNeTourne() {
+        UUID ile = UUID.randomUUID();
+        Machine a = machine(1, ile), b = machine(2, ile);
+        assertTrue(Affichage.ileAuRepos(List.of(a, b)));
+        assertTrue(Affichage.ileAuRepos(List.of()));
+        b.occupee(true);
+        assertFalse(Affichage.ileAuRepos(List.of(a, b)), "une partie tourne sur l'île");
+        b.occupee(false);
+        assertTrue(Affichage.ileAuRepos(List.of(a, b)));
+    }
+
+    private static Etiquette.Etat etat(long record, boolean couverte) {
+        return new Etiquette.Etat(true, "Machine à sous Classique", 500_000, 500, 0.925, record, null, couverte);
+    }
+
+    /**
+     * La caisse est réglée au clic : tant qu'une partie tourne sur l'île, la couverture d'une machine (« Caisse vide » ou
+     * « Clic droit pour jouer ») reste celle d'avant, sinon elle dirait le résultat de cette partie avant son dernier rouleau.
+     * Le reste se relit (le record de la machine dont la partie vient de finir). Sans état d'avant (vue construite pendant
+     * la partie), elle se dit couverte jusqu'au repos de l'île ; au repos, tout se relit.
+     */
+    @Test void pendantUnTourDeLIleLaCouvertureNeChangePas() {
+        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, false), etat(0, true), true), "île au repos : la caisse se relit");
+        assertEquals(etat(0, true), Affichage.etatMontre(etat(0, false), etat(0, true), false), "pas de « Caisse vide » en cours de tour");
+        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, true), etat(0, false), false), "ni de « Clic droit pour jouer »");
+        assertEquals(etat(750_000, true), Affichage.etatMontre(etat(750_000, false), etat(0, true), false),
+                "le record de la machine qui vient de finir se montre, sa couverture attend");
+        assertEquals(etat(0, true), Affichage.etatMontre(etat(0, false), null, false), "première lecture en cours de tour");
+        assertEquals(etat(0, false), Affichage.etatMontre(etat(0, false), null, true));
     }
 
     /** Une apparition qui ne se refait pas n'empêche ni la fenêtre de se poser ni la suite du jeu. */
