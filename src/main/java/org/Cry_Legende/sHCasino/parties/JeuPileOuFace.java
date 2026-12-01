@@ -132,6 +132,22 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         }
     }
 
+    /** Un réglage vient d'être fait sur cette table : ses menus ouverts se redessinent aux réglages d'à présent. */
+    public void redessiner(Machine table) {
+        for (MenuPileOuFace menu : ouverts(table)) {
+            menu.dessiner();
+        }
+    }
+
+    /** Un rechargement vient de relire les fichiers : tous les menus ouverts se redessinent aux réglages relus. */
+    public void redessinerTout() {
+        List<Machine> tables = this.menus.values().stream().flatMap(parJoueur -> parJoueur.values().stream())
+                .map(MenuPileOuFace::table).distinct().toList();
+        for (Machine table : tables) {
+            redessiner(table);
+        }
+    }
+
     // --- règles pures ----------------------------------------------------------------------------------------------------
 
     /** Les mises qu'un visiteur peut prendre sur cette table : le choix de son propriétaire, ou toutes celles du serveur. */
@@ -301,12 +317,6 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
     }
 
     // --- outils --------------------------------------------------------------------------------------------------------
-
-    private void redessiner(Machine table) {
-        for (MenuPileOuFace menu : ouverts(table)) {
-            menu.dessiner();
-        }
-    }
 
     /** Les menus de cette table que leur joueur a encore devant lui ; les autres partent au passage. */
     private List<MenuPileOuFace> ouverts(Machine table) {

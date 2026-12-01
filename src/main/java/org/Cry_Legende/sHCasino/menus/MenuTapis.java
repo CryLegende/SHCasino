@@ -42,9 +42,15 @@ public final class MenuTapis extends Menu {
 
     private final SHCasino plugin;
     private final Machine table;
-    private final Modele modele;
-    private final ProfilRoulette profil;
+    /** Le modèle et le profil que le tapis montre : relus de la table à chaque dessin, jamais figés à l'ouverture. */
+    private Modele modele;
+    private ProfilRoulette profil;
     private final UUID joueur;
+    /**
+     * Ce que le joueur a pu lire : la valeur d'un jeton et le profil à l'ouverture, puis ceux du dernier refus pour réglages
+     * changés. Un dessin n'y touche pas : un réglage changé redessine le tapis, mais le premier jeton qui suit est refusé une fois.
+     */
+    private ReglagesLus.Tapis lu;
     /** Le type de mise dont le dernier jeton a été refusé, et la raison qu'il montre jusqu'au clic suivant ; null sinon. */
     private String typeRefuse;
     private Component raison;
@@ -63,6 +69,7 @@ public final class MenuTapis extends Menu {
         this.modele = modele;
         this.profil = profil;
         this.joueur = joueur;
+        this.lu = new ReglagesLus.Tapis(jeton(tour()), profil.id());
         dessiner();
     }
 
@@ -81,6 +88,11 @@ public final class MenuTapis extends Menu {
         ConfigMenu c = config.menu();
         Messages t = this.plugin.messages();
         Tour tour = tour();
+        Etat maintenant = maintenant(tour);
+        if (maintenant.profil() != null) {
+            this.modele = maintenant.modele();
+            this.profil = maintenant.profil();
+        }
         vider();
         ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
         for (int i = 0; i < c.lignes() * 9; i++) {
@@ -214,9 +226,18 @@ public final class MenuTapis extends Menu {
             }
             return;
         }
+        Etat maintenant = maintenant(tour());
+        if (maintenant.profil() == null) {
+            refuser(cliqueur, typeId, Refus.INDISPONIBLE);
+            return;
+        }
+        if (!this.lu.accepte(maintenant.lu())) {
+            reglagesChanges(cliqueur, typeId, maintenant);
+            return;
+        }
         Refus refus;
         try {
-            refus = tours.poser(this.joueur, this.table, typeId, ouverture());
+            refus = tours.poser(this.joueur, this.table, typeId, ouverture(maintenant));
         } catch (RuntimeException e) {
             // le jeton est déjà rendu au joueur, et la réserve à la caisse, avant que l'erreur ne remonte
             this.plugin.getLogger().log(Level.WARNING, "jeton de " + cliqueur.getName() + " sur la table " + this.table.id()
@@ -250,11 +271,49 @@ public final class MenuTapis extends Menu {
         this.plugin.sons().jouer(cliqueur, "refus");
     }
 
+    /**
+     * Un jeton demandé aux réglages que le joueur n'a pas lus : rien ne bouge, les réglages d'à présent sont lus d'un coup
+     * (le prochain jeton est pris à ceux-là), la raison s'écrit en tête du bouton cliqué, avec le son « refus ».
+     */
+    private void reglagesChanges(Player cliqueur, String typeId, Etat maintenant) {
+        this.lu = maintenant.lu();
+        this.modele = maintenant.modele();
+        this.profil = maintenant.profil();
+        this.typeRefuse = typeId;
+        this.raison = this.plugin.messages().texte("menus.tapis.refus-reglages", Map.of());
+        dessiner();
+        this.plugin.sons().jouer(cliqueur, "refus");
+    }
+
+    /** Les réglages d'une table à cet instant : ce que le tapis montre, et ce que le premier jeton prendrait. */
+    private record Etat(Modele modele, ProfilRoulette profil, long jeton) {
+
+        /** Ce que le joueur lirait s'il regardait maintenant ; le profil manque quand la table n'en a plus. */
+        ReglagesLus.Tapis lu() {
+            return new ReglagesLus.Tapis(this.jeton, this.profil == null ? null : this.profil.id());
+        }
+    }
+
+    /**
+     * Les réglages d'à présent : ceux de la manche en cours de mises (elle garde les siens), sinon ceux de la table, relus
+     * de la configuration et de ses modèles. Le profil est null quand le modèle n'a plus de roue ni de bille.
+     */
+    private Etat maintenant(Tour tour) {
+        Modele courant = this.plugin.modeles().get(this.table.modele());
+        if (tour != null && tour.phase() == Tour.Phase.MISES) {
+            return new Etat(courant != null ? courant : this.modele, tour.profil(), tour.jeton());
+        }
+        ProfilRoulette profil = courant == null || courant.bille() == null ? null
+                : JeuRoulette.profil(this.plugin.profilsRoulette(), courant, this.table.profil(),
+                this.plugin.settings().profilRouletteParDefaut());
+        return new Etat(courant, profil, this.table.mise());
+    }
+
     /** Ce qu'une manche prend à son premier jeton ; une manche déjà en cours de mises garde la sienne. */
-    private ToursRoulette.Ouverture ouverture() {
+    private ToursRoulette.Ouverture ouverture(Etat maintenant) {
         Settings s = this.plugin.settings();
-        return new ToursRoulette.Ouverture(this.profil, this.table.mise(), ToursRoulette.Regles.de(s),
-                JeuRoulette.dureeTirage(this.modele, s.roulette().bille()));
+        return new ToursRoulette.Ouverture(maintenant.profil(), maintenant.jeton(), ToursRoulette.Regles.de(s),
+                JeuRoulette.dureeTirage(maintenant.modele(), s.roulette().bille()));
     }
 
     /** La manche de la table ; null quand elle n'en a pas encore ou que le casino n'est pas prêt (dessinée au repos). */

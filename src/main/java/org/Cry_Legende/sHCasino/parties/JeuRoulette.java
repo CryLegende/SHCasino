@@ -125,6 +125,22 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
         }
     }
 
+    /** Un réglage vient d'être fait sur cette table : ses tapis ouverts se redessinent aux réglages d'à présent. */
+    public void redessinerTapis(Machine table) {
+        for (MenuTapis menu : ouverts(table)) {
+            menu.dessiner();
+        }
+    }
+
+    /** Un rechargement vient de relire les fichiers : tous les tapis ouverts se redessinent aux réglages relus. */
+    public void redessinerTousLesTapis() {
+        List<Machine> tables = this.tapis.values().stream().flatMap(parJoueur -> parJoueur.values().stream())
+                .map(MenuTapis::table).distinct().toList();
+        for (Machine table : tables) {
+            redessinerTapis(table);
+        }
+    }
+
     /**
      * Le profil de la table s'il existe et tient sur la roue de son modèle ({@link Modeles#profilsPossibles}), sinon celui
      * par défaut s'il y tient ; null quand aucun ne tient (un modèle sans roue n'en a aucun).

@@ -450,12 +450,16 @@ menus:
         - "&8Clic droit pour le reprendre"
     # Écrit sur le bouton cliqué quand la caisse ne couvre pas ce jeton
     refus-caisse: "&cLa caisse ne couvre pas un jeton de plus ici"
+    # Écrit sur le bouton cliqué quand les réglages de la table ont changé depuis que le joueur les a lus (rien n'est pris)
+    refus-reglages: "&cLes réglages de la table viennent de changer, regarde avant de miser"
     fermer:
       nom: "&cFermer le menu"
   # Menu d'un visiteur. {nom} = nom de la table, {commission}, {attente} = secondes d'attente d'un adversaire, {joueur} = qui a
   # ouvert le duel, {cote} = son côté, {autre} = le côté libre, {mise}, {gain} = ce que reçoit le gagnant, {secondes} = le temps qui reste
   pile-ou-face:
     titre: "&8{nom}"
+    # Écrit sur le côté cliqué quand les réglages de la table ont changé depuis que le joueur les a lus (rien n'est pris)
+    refus-reglages: "&cLes réglages de la table viennent de changer, regarde avant de miser"
     entete:
       nom-choix: "&6&lPile ou Face"
       description-choix:

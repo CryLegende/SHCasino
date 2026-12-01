@@ -47,8 +47,14 @@ public final class MenuPileOuFace extends Menu {
     private final Machine table;
     private final UUID joueur;
     private Mode mode;
-    /** La mise choisie (au repos) ; la plus petite permise tant que le joueur n'en a pas choisi. */
+    /** La mise choisie (au repos) ; la plus petite permise tant que le joueur n'en a pas choisi. Un dessin ne la change jamais. */
     private long choisie;
+    /**
+     * Ce que le joueur a pu lire : la mise et la commission à l'ouverture, puis celles du dernier refus pour réglages changés
+     * (la mise qu'il choisit lui-même s'y ajoute). Un dessin n'y touche pas : un réglage changé redessine le menu, mais la
+     * première mise qui suit est refusée une fois.
+     */
+    private ReglagesLus.PileOuFace lu;
     /** Le numéro du duel tel que le menu l'a dessiné : celui que le clic « relever » porte. */
     private long numeroVu;
     /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au clic suivant ; null sinon. */
@@ -63,7 +69,10 @@ public final class MenuPileOuFace extends Menu {
         this.plugin = plugin;
         this.table = table;
         this.joueur = joueur;
-        this.choisie = JeuPileOuFace.misesPermises(table, plugin.settings().pileOuFace()).get(0);
+        Settings.PileOuFace reglages = plugin.settings().pileOuFace();
+        List<Long> permises = JeuPileOuFace.misesPermises(table, reglages);
+        this.choisie = permises.get(0);
+        this.lu = ReglagesLus.PileOuFace.maintenant(this.choisie, permises, JeuPileOuFace.commission(table, reglages));
         this.mode = lireMode();
         dessiner();
     }
@@ -189,9 +198,8 @@ public final class MenuPileOuFace extends Menu {
     private void dessinerChoix(ConfigPileOuFace config, ConfigMenu c, Messages t, Settings s) {
         Settings.PileOuFace reglages = s.pileOuFace();
         List<Long> permises = JeuPileOuFace.misesPermises(this.table, reglages);
-        if (!permises.contains(this.choisie)) {
-            this.choisie = permises.get(0);
-        }
+        // une mise éteinte depuis se montre remplacée par la plus petite, sans que le choix du joueur ne change : sa mise reste refusée
+        long affichee = permises.contains(this.choisie) ? this.choisie : permises.get(0);
         int commission = JeuPileOuFace.commission(this.table, reglages);
         List<Long> toutes = reglages.mises();
         int rang = 0;
@@ -202,7 +210,7 @@ public final class MenuPileOuFace extends Menu {
             if (rang >= config.casesMises().size()) {
                 break;
             }
-            boolean choisie = mise == this.choisie;
+            boolean choisie = mise == affichee;
             Map<String, String> v = Map.of("mise", Prix.ecrire(mise));
             ItemStack objet = objetSimple(config.objetMise(), t.texte(choisie ? "menus.pile-ou-face.mise.nom-choisie"
                             : "menus.pile-ou-face.mise.nom", v),
@@ -215,7 +223,7 @@ public final class MenuPileOuFace extends Menu {
             poser(config.casesMises().get(rang++), objet, e -> choisir((Player) e.getWhoClicked(), mise));
         }
         for (Duel.Cote cote : Duel.Cote.values()) {
-            Map<String, String> v = variablesCote(JeuPileOuFace.cote(t, cote), this.choisie, commission, s.taxePourcent());
+            Map<String, String> v = variablesCote(JeuPileOuFace.cote(t, cote), affichee, commission, s.taxePourcent());
             poser(c.caseDe(cote.id()), objetSimple(c.objet(cote.id(), "objet"), t.texte("menus.pile-ou-face.cote.nom", v),
                     avecRaison(cote.id(), t.lignes("menus.pile-ou-face.cote.description", v))),
                     e -> ouvrirDuel((Player) e.getWhoClicked(), cote));
@@ -320,20 +328,30 @@ public final class MenuPileOuFace extends Menu {
 
     private void choisir(Player cliqueur, long mise) {
         this.choisie = mise;
+        this.lu = this.lu.avecMise(mise);
         this.plugin.sons().jouer(cliqueur, "clic");
         dessiner();
     }
 
-    /** Un côté au repos : le duel s'ouvre avec la mise choisie, la commission et les règles de maintenant. */
+    /**
+     * Un côté au repos : le duel s'ouvre avec la mise choisie, la commission et les règles de maintenant, mais seulement aux
+     * réglages que le joueur a lus. Une mise plus permise, ou une commission changée, refuse sans bouger d'argent : la mise
+     * n'est jamais remplacée par une autre.
+     */
     private void ouvrirDuel(Player cliqueur, Duel.Cote cote) {
         Duels duels = this.plugin.duels();
         Settings s = this.plugin.settings();
         List<Long> permises = JeuPileOuFace.misesPermises(this.table, s.pileOuFace());
-        long mise = permises.contains(this.choisie) ? this.choisie : permises.get(0);
+        int commission = JeuPileOuFace.commission(this.table, s.pileOuFace());
+        if (!this.lu.accepte(ReglagesLus.PileOuFace.maintenant(this.choisie, permises, commission))) {
+            reglagesChanges(cliqueur, cote.id(), permises, commission);
+            return;
+        }
+        long mise = this.choisie;
         Refus refus;
         try {
             refus = duels.ouvrir(this.joueur, cliqueur.getName(), this.table, new Duels.Ouverture(mise, cote, permises,
-                    JeuPileOuFace.commission(this.table, s.pileOuFace()), Duels.Regles.de(s)));
+                    commission, Duels.Regles.de(s)));
         } catch (RuntimeException e) {
             // la mise est déjà rendue au joueur avant que l'erreur ne remonte
             this.plugin.getLogger().log(Level.WARNING, "duel de " + cliqueur.getName() + " sur la table " + this.table.id()
@@ -346,6 +364,22 @@ public final class MenuPileOuFace extends Menu {
             return;
         }
         refuser(cliqueur, cote.id(), refus, mise);
+    }
+
+    /**
+     * Une mise demandée aux réglages que le joueur n'a pas lus : rien ne bouge. Le menu garde sa mise si elle est encore
+     * permise, sinon prend la plus petite, qu'il montre déjà ; les réglages d'à présent sont lus d'un coup (la prochaine mise
+     * est prise à ceux-là), la raison s'écrit en tête du bouton cliqué, avec le son « refus ».
+     */
+    private void reglagesChanges(Player cliqueur, String bouton, List<Long> permises, int commission) {
+        if (!permises.contains(this.choisie)) {
+            this.choisie = permises.get(0);
+        }
+        this.lu = ReglagesLus.PileOuFace.maintenant(this.choisie, permises, commission);
+        this.boutonRefuse = bouton;
+        this.raison = this.plugin.messages().texte("menus.pile-ou-face.refus-reglages", Map.of());
+        dessiner();
+        this.plugin.sons().jouer(cliqueur, "refus");
     }
 
     /** « Relever » : le duel que le menu a dessiné, sa durée de lancer prise sur le modèle de la table. */

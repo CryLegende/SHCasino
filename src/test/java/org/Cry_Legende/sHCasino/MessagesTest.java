@@ -327,7 +327,7 @@ class MessagesTest {
                 "info.jetons-rendus", "alerte.manche-gain-garde", "alerte.jetons-gardes", "menus.proprietaire.mise.nom-roulette",
                 "menus.proprietaire.caisse.couverture-roulette", "menus.proprietaire.caisse.couverture-roulette-manque",
                 "menus.tapis.titre", "menus.tapis.entete.nom-attente", "menus.tapis.entete.nom-mises", "menus.tapis.mise.nom",
-                "menus.tapis.refus-caisse", "menus.tapis.fermer.nom")) {
+                "menus.tapis.refus-caisse", "menus.tapis.refus-reglages", "menus.tapis.fermer.nom")) {
             String texte = m.brut(cle, v);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
@@ -538,7 +538,7 @@ class MessagesTest {
                 "menus.pile-ou-face.entete.nom-accepter", "menus.pile-ou-face.entete.nom-mien", "menus.pile-ou-face.mise.nom",
                 "menus.pile-ou-face.mise.nom-choisie", "menus.pile-ou-face.cote.nom", "menus.pile-ou-face.cote.nom-pris",
                 "menus.pile-ou-face.cote.nom-mien", "menus.pile-ou-face.cote.nom-libre", "menus.pile-ou-face.annuler.nom",
-                "menus.pile-ou-face.fermer.nom", "menus.reglages-pile-ou-face.titre", "menus.reglages-pile-ou-face.entete.nom",
+                "menus.pile-ou-face.fermer.nom", "menus.pile-ou-face.refus-reglages", "menus.reglages-pile-ou-face.titre", "menus.reglages-pile-ou-face.entete.nom",
                 "menus.reglages-pile-ou-face.mise.nom-activee", "menus.reglages-pile-ou-face.mise.nom-eteinte",
                 "menus.reglages-pile-ou-face.commission.nom", "menus.reglages-pile-ou-face.retour.nom",
                 "menus.reglages-pile-ou-face.fermer.nom");

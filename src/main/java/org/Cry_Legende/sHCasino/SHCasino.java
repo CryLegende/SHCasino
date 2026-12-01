@@ -729,6 +729,7 @@ public final class SHCasino extends JavaPlugin {
         }
         // tout est lu et valide : l'ensemble neuf prend la place de l'ancien d'un seul coup
         this.contenu = bilan.contenu();
+        redessinerMenusOuverts();
         DialogBlindness aveugle = this.aveuglement;
         if (aveugle != null) {
             aveugle.setEnabled(settings().aveuglerPendantDialogues());
@@ -738,6 +739,28 @@ public final class SHCasino extends JavaPlugin {
             messages().envoyer(demandeur, "alerte.recharge-redemarrage", Map.of("cles", String.join(", ", bilan.redemarrage())));
         }
         return true;
+    }
+
+    /**
+     * Après un rechargement réussi, sur le fil du serveur : les tapis et les menus de Pile ou Face ouverts se redessinent aux
+     * réglages relus (profils, mises, commissions), et la première mise qui suit est refusée une fois. Une erreur n'arrête pas
+     * le rechargement, qui est fait.
+     */
+    private void redessinerMenusOuverts() {
+        surLeFilDuServeur(() -> {
+            try {
+                JeuRoulette roulette = this.jeuRoulette;
+                if (roulette != null) {
+                    roulette.redessinerTousLesTapis();
+                }
+                JeuPileOuFace pileOuFace = this.jeuPileOuFace;
+                if (pileOuFace != null) {
+                    pileOuFace.redessinerTout();
+                }
+            } catch (RuntimeException e) {
+                getLogger().log(Level.WARNING, "tapis et menus ouverts pas redessinés après le rechargement", e);
+            }
+        });
     }
 
     /**
@@ -1072,7 +1095,8 @@ public final class SHCasino extends JavaPlugin {
 
     /**
      * Fil du serveur, après chaque réglage fait (rappel de {@link Reglages}) : une table qui vient de fermer annule sa manche
-     * en cours de mises (chaque jeton rendu) et ferme ses tapis ; puis l'étiquette de la machine (ou de la table) se relit.
+     * en cours de mises (chaque jeton rendu) et ferme ses tapis ; une table qui reste ouverte redessine ses tapis et ses menus
+     * ouverts ; puis l'étiquette de la machine (ou de la table) se relit.
      * Pendant la bille et le numéro sorti, Reglages refuse déjà de la fermer.
      */
     private void apresReglage(Machine machine) {
@@ -1087,6 +1111,10 @@ public final class SHCasino extends JavaPlugin {
                 paires.fermer(machine, Duels.FERMEE);
                 this.jeuPileOuFace.fermerMenus(machine);
             }
+            // une table qui reste ouverte garde ses tapis et menus ouverts : ils montrent les réglages d'à présent, et la
+            // première mise qui suit est refusée une fois (MenuTapis, MenuPileOuFace)
+            this.jeuRoulette.redessinerTapis(machine);
+            this.jeuPileOuFace.redessiner(machine);
         } finally {
             try {
                 this.affichage.machineChangee(machine);
