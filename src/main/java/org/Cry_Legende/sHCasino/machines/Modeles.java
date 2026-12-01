@@ -27,9 +27,10 @@ public final class Modeles {
 
     public static final String MACHINE_A_SOUS = "machine-a-sous";
     public static final String ROULETTE = "roulette";
+    public static final String PILE_OU_FACE = "pile-ou-face";
 
     /** Les jeux qu'un modèle peut porter. */
-    public static final List<String> JEUX = List.of(MACHINE_A_SOUS, ROULETTE);
+    public static final List<String> JEUX = List.of(MACHINE_A_SOUS, ROULETTE, PILE_OU_FACE);
 
     private static final List<String> POSITIONS = List.of("gauche", "milieu", "droite");
     private static final String SENS_INVERSE = "sens-inverse";
@@ -61,7 +62,8 @@ public final class Modeles {
             List<Modele.FenetreRouleau> rouleaux = jeu.equals(MACHINE_A_SOUS) ? rouleaux(s, id) : List.of();
             Modele.RoueDessinee roue = jeu.equals(ROULETTE) ? roue(s, id) : null;
             Modele.BilleDessinee bille = jeu.equals(ROULETTE) ? bille(s, id) : null;
-            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille);
+            Modele.PieceDessinee piece = jeu.equals(PILE_OU_FACE) ? piece(s, id, duree) : null;
+            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece);
             if (roue != null && profilsPossibles(modele, profilsRoulette).isEmpty()) {
                 throw refus(id, "a une roue sur laquelle aucun profil de " + ChargeurRoulette.FICHIER + " ne tient");
             }
@@ -122,6 +124,9 @@ public final class Modeles {
         if (ROULETTE.equals(jeu)) {
             return settings.profilRouletteParDefaut();
         }
+        if (PILE_OU_FACE.equals(jeu)) {
+            return String.valueOf(settings.pileOuFace().commissionParDefaut());
+        }
         throw new IllegalArgumentException("le jeu « " + jeu + " » n'existe pas (" + String.join(", ", JEUX) + ")");
     }
 
@@ -179,6 +184,46 @@ public final class Modeles {
         }
         return new Modele.BilleDessinee(positif(s, id, "bille.taille"), positif(s, id, "bille.hauteur"),
                 positif(s, id, "bille.hauteur-piste"), positif(s, id, "bille.rayon-piste"), positif(s, id, "bille.rayon-case"));
+    }
+
+    private static Modele.PieceDessinee piece(ConfigurationSection s, String id, int dureeAnimation) throws ProfilInvalide {
+        if (s.getConfigurationSection("piece") == null) {
+            throw refus(id, "doit décrire sa pièce");
+        }
+        String texture = texte(s, id, "piece.texture");
+        Vecteur centre = vecteur(s, id, "piece.centre");
+        Vecteur echelle = vecteur(s, id, "piece.echelle");
+        for (double composante : new double[] {echelle.x(), echelle.y(), echelle.z()}) {
+            if (composante <= 0) {
+                throw refus(id, "a pour piece.echelle une composante de " + ProfilInvalide.nombre(BigDecimal.valueOf(composante))
+                        + ", il faut des nombres supérieurs à 0");
+            }
+        }
+        Vecteur axe = direction(s, id, "piece.axe").unitaire();
+        Double x = nombreOuNull(s, "piece.rotation-repos.x");
+        Double y = nombreOuNull(s, "piece.rotation-repos.y");
+        Double z = nombreOuNull(s, "piece.rotation-repos.z");
+        Double w = nombreOuNull(s, "piece.rotation-repos.w");
+        if (x == null || y == null || z == null || w == null) {
+            throw refus(id, "a une piece.rotation-repos illisible (x, y, z et w attendus)");
+        }
+        double longueur = Math.sqrt(x * x + y * y + z * z + w * w);
+        if (Math.abs(longueur - 1) > 0.001) {
+            throw refus(id, "a une piece.rotation-repos qui n'est pas unitaire (longueur " + ProfilInvalide.nombre(BigDecimal.valueOf(longueur))
+                    + ", il en faut une de 1)");
+        }
+        Modele.Rotation repos = new Modele.Rotation(x / longueur, y / longueur, z / longueur, w / longueur);
+        String dessus = texte(s, id, "piece.dessus");
+        if (!dessus.equals("pile") && !dessus.equals("face")) {
+            throw refus(id, "a le piece.dessus « " + dessus + " », qui n'existe pas (pile, face)");
+        }
+        double hauteurVol = positif(s, id, "piece.hauteur-vol");
+        Double lancement = nombreOuNull(s, "piece.lancement-ticks");
+        if (lancement == null || lancement != Math.rint(lancement) || lancement < 0 || lancement > dureeAnimation) {
+            throw refus(id, "a pour piece.lancement-ticks une valeur qui n'est pas un nombre entier de 0 à " + dureeAnimation
+                    + " (la pièce part pendant l'animation de clic)");
+        }
+        return new Modele.PieceDessinee(texture, centre, echelle, repos, dessus, axe, hauteurVol, lancement.intValue());
     }
 
     private static int duree(ConfigurationSection s, String id) throws ProfilInvalide {

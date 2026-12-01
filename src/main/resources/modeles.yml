@@ -4,7 +4,7 @@
 # Les décorations BlockDisplayCreator qui sont des jeux. Chaque entrée porte le nom du modèle BDC (le nom de son
 # fichier dans custom-blocks) ; un modèle absent d'ici reste une simple décoration. Un nouveau look de machine,
 # c'est un fichier BDC et une entrée ici avec ses repères.
-# Les jeux possibles sont machine-a-sous et roulette.
+# Les jeux possibles sont machine-a-sous, roulette et pile-ou-face.
 # Les repères sont en pixels du modèle (16 = 1 bloc), l'origine est au centre du bloc au sol, la façade est vers -z.
 # Seule etiquette-hauteur est en blocs.
 # ======================================================================== #
@@ -147,3 +147,40 @@ casino_roulette_seule:
     hauteur-piste: 0.48
     rayon-piste: 10.9
     rayon-case: 5.9
+
+casino_pile_ou_face:
+  jeu: pile-ou-face
+  animation: clic
+  duree-animation-ticks: 24
+  etiquette-hauteur: 2.25
+  # La pièce que SHCasino fait voler au-dessus de la table (elle n'est pas dans le fichier BDC)
+  piece:
+    # Valeur de texture de la tête peinte de la pièce
+    texture: "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5taW5lY3JhZnQubmV0L3RleHR1cmUvYjI5YjUwM2RlYjdjZTU4MmI3OTcyYTNkYmQ1YjFkZWUxNDk0Y2YyYTJhNmFhNzkwODkyMDI1NzYxOWQ4NWIifX19"
+    # Centre de la pièce posée à plat sur le plateau à ressort
+    centre:
+      x: 0
+      y: 14.88
+      z: 0
+    # Échelle de la tête (1 = une tête d'un demi-bloc)
+    echelle:
+      x: 0.9
+      y: 0.12
+      z: 0.9
+    # Rotation de la pièce posée, dans le repère du fichier BDC avant le lacet de pose (x, y, z, w)
+    rotation-repos:
+      x: 0
+      y: 1
+      z: 0
+      w: 0
+    # Côté que montre le dessus de la pièce posée avec cette rotation, pile ou face
+    dessus: face
+    # Axe autour duquel la pièce se retourne en l'air
+    axe:
+      x: 1
+      y: 0
+      z: 0
+    # Hauteur du haut du vol au-dessus du centre de la pièce posée
+    hauteur-vol: 16
+    # Instant de l'animation de clic où le plateau saute et où la pièce part, en ticks
+    lancement-ticks: 6

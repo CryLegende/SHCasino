@@ -13,12 +13,19 @@ import java.util.List;
  * @param rouleaux            les trois fenêtres d'une machine à sous, de gauche à droite ; vide pour une roulette
  * @param roue                la roue peinte d'une roulette ; null pour une machine à sous
  * @param bille               la bille d'une roulette ; null pour une machine à sous
+ * @param piece               la pièce d'un Pile ou Face ; null pour les autres jeux
  */
 public record Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
-                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille) {
+                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece) {
 
     public Modele {
         rouleaux = List.copyOf(rouleaux);
+    }
+
+    /** Un modèle sans pièce (machine à sous, roulette). */
+    public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
+                  List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille) {
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null);
     }
 
     /** La fenêtre d'un rouleau : son centre et sa taille. */
@@ -48,5 +55,27 @@ public record Modele(String id, String jeu, String animation, int dureeAnimation
 
     /** La bille que SHCasino dessine : sa taille, ses hauteurs au-dessus du dessus de la roue et ses deux rayons. */
     public record BilleDessinee(double taille, double hauteur, double hauteurPiste, double rayonPiste, double rayonCase) {
+    }
+
+    /** Une rotation, un quaternion unitaire (x, y, z, w). */
+    public record Rotation(double x, double y, double z, double w) {
+    }
+
+    /**
+     * La pièce que SHCasino dessine au-dessus d'une table de Pile ou Face (elle n'est pas dans le fichier BDC). Centre, échelle
+     * et axe en pixels du modèle comme les autres repères ; le repos dans le repère du fichier BDC (blocs, avant le lacet de
+     * pose), tel que casino_pile_ou_face.casino.json le donne.
+     *
+     * @param texture        valeur de texture de la tête peinte (compte SHSkins)
+     * @param centre         centre de la pièce posée à plat sur le plateau à ressort (pixels)
+     * @param echelle        échelle de la tête (1 = une tête d'un demi-bloc) ; la tête pend sous sa translation de echelle.y / 4
+     * @param repos          rotation gauche de la pièce posée, quaternion unitaire
+     * @param dessus         « face » ou « pile » : le côté que montre le dessus avec {@code repos}
+     * @param axe            axe autour duquel la pièce se retourne (pixels, longueur 1)
+     * @param hauteurVol     hauteur du haut du vol au-dessus de {@code centre}, en pixels
+     * @param lancementTicks instant de l'animation de clic où le plateau saute et où la pièce part, en ticks
+     */
+    public record PieceDessinee(String texture, Vecteur centre, Vecteur echelle, Rotation repos, String dessus, Vecteur axe,
+                                double hauteurVol, int lancementTicks) {
     }
 }

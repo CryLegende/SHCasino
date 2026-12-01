@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,9 +39,10 @@ class ModelesTest {
     }
 
     @Test
-    void leFichierLivreDecritLesQuatreModeles() throws Exception {
+    void leFichierLivreDecritLesCinqModeles() throws Exception {
         Map<String, Modele> m = Modeles.charger(livre(Modeles.FICHIER), roulettes());
-        assertEquals(List.of("casino_machine_classique", "casino_machine_compacte", "casino_table_roulette", "casino_roulette_seule"),
+        assertEquals(List.of("casino_machine_classique", "casino_machine_compacte", "casino_table_roulette", "casino_roulette_seule",
+                        "casino_pile_ou_face"),
                 List.copyOf(m.keySet()));
         Modele classique = m.get("casino_machine_classique");
         assertEquals(Modeles.MACHINE_A_SOUS, classique.jeu());
@@ -189,5 +191,71 @@ class ModelesTest {
         assertEquals(s.profilSousParDefaut(), Modeles.profilParDefaut(Modeles.MACHINE_A_SOUS, s));
         assertEquals(s.profilRouletteParDefaut(), Modeles.profilParDefaut(Modeles.ROULETTE, s));
         assertThrows(IllegalArgumentException.class, () -> Modeles.profilParDefaut("poker", s));
+    }
+
+    @Test
+    void lePileOuFaceLivreSeLit() throws Exception {
+        Modele m = Modeles.charger(livre(Modeles.FICHIER), roulettes()).get("casino_pile_ou_face");
+        assertEquals(Modeles.PILE_OU_FACE, m.jeu());
+        assertEquals("clic", m.animation());
+        assertEquals(24, m.dureeAnimationTicks());
+        assertEquals(2.25, m.etiquetteHauteur());
+        assertNull(m.roue());
+        assertNull(m.bille());
+        assertTrue(m.rouleaux().isEmpty());
+        Modele.PieceDessinee p = m.piece();
+        assertEquals(new Vecteur(0, 14.88, 0), p.centre());
+        assertEquals(new Vecteur(0.9, 0.12, 0.9), p.echelle());
+        assertEquals(new Modele.Rotation(0, 1, 0, 0), p.repos());
+        assertEquals("face", p.dessus());
+        assertEquals(new Vecteur(1, 0, 0), p.axe());
+        assertEquals(16, p.hauteurVol());
+        assertEquals(6, p.lancementTicks());
+        assertTrue(p.texture().startsWith("eyJ0"));
+        assertNull(Modeles.charger(livre(Modeles.FICHIER), roulettes()).get("casino_table_roulette").piece());
+    }
+
+    private static void refusPiece(java.util.function.Consumer<YamlConfiguration> casse, String... mots) throws Exception {
+        YamlConfiguration y = livre(Modeles.FICHIER);
+        casse.accept(y);
+        String message = refus(y).getMessage();
+        assertTrue(message.contains("casino_pile_ou_face"), message);
+        for (String mot : mots) {
+            assertTrue(message.contains(mot), message);
+        }
+        assertFalse(message.contains(":"), message);
+    }
+
+    @Test
+    void unPileOuFaceSansPieceEstRefuse() throws Exception {
+        refusPiece(y -> y.set("casino_pile_ou_face.piece", null), "pièce");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.texture", " "), "piece.texture");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.echelle.y", 0), "piece.echelle");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.hauteur-vol", 0), "piece.hauteur-vol");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.axe.x", 0), "piece.axe");
+    }
+
+    @Test
+    void uneRotationQuiNEstPasUnitaireEstRefusee() throws Exception {
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.rotation-repos.y", 2), "piece.rotation-repos");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.rotation-repos.w", "x"), "piece.rotation-repos");
+    }
+
+    @Test
+    void unDessusInconnuEstRefuse() throws Exception {
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.dessus", "tranche"), "piece.dessus", "tranche");
+    }
+
+    @Test
+    void unLancementApresLAnimationEstRefuse() throws Exception {
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.lancement-ticks", 25), "piece.lancement-ticks", "24");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.lancement-ticks", -1), "piece.lancement-ticks");
+        refusPiece(y -> y.set("casino_pile_ou_face.piece.lancement-ticks", 2.5), "piece.lancement-ticks");
+    }
+
+    @Test
+    void leProfilParDefautDuPileOuFaceEstSaCommission() throws Exception {
+        Settings s = Settings.lire(livre("config.yml"));
+        assertEquals("5", Modeles.profilParDefaut("pile-ou-face", s));
     }
 }

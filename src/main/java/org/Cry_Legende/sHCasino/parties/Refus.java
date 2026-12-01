@@ -31,6 +31,12 @@ public enum Refus {
     JETONS_MAX,
     /** Roulette : « Rien ne va plus », la bille tourne ou le numéro sorti se montre ; les mises reprennent à la manche suivante. */
     MISES_FERMEES,
+    /** Pile ou Face : le joueur a déjà un duel ouvert ou une pièce en l'air, ici ou sur une autre table, ou veut relever le sien. */
+    DUEL_EN_COURS,
+    /** Pile ou Face : le duel qu'il a vu n'est plus ouvert (pris, expiré, annulé) ou un autre s'est ouvert entre-temps. */
+    DUEL_PRIS,
+    /** Pile ou Face : le propriétaire vient d'éteindre cette mise. */
+    MISE_RETIREE,
     /**
      * Le clic vient d'un clic droit maintenu (le jeu répète le clic tout seul tant que le bouton est enfoncé) : il ne
      * compte pas, et rien n'est montré, ni texte ni son.

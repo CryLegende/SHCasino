@@ -41,6 +41,7 @@ import java.util.Set;
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
  * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
+ * @param pileOuFace      les duels de Pile ou Face : mises, commissions, temps d'attente et vol de la pièce
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -50,7 +51,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
-                       Roulette roulette) {
+                       Roulette roulette, PileOuFace pileOuFace) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -115,12 +116,48 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
     public record NumeroSorti(double hauteur, double taille, int fondRouge, int fondNoir, int fondVert) {
     }
 
+    /**
+     * Les duels de Pile ou Face (section pile-ou-face).
+     *
+     * @param mises               les mises qu'un propriétaire peut activer, en centimes, de la plus petite à la plus grande (7 au plus)
+     * @param commissions         les commissions qu'il peut choisir, en pourcent des deux mises, chacune au moins la taxe du serveur
+     * @param commissionParDefaut la commission d'une table neuve, une de {@code commissions}
+     * @param attenteSecondes     temps qu'un duel ouvert attend un adversaire avant d'être annulé
+     * @param resultatSecondes    temps du résultat avant qu'un nouveau duel puisse s'ouvrir
+     * @param vol                 le vol de la pièce
+     */
+    public record PileOuFace(List<Long> mises, List<Integer> commissions, int commissionParDefaut, int attenteSecondes,
+                             int resultatSecondes, Vol vol) {
+
+        /** Le plus de mises qu'un propriétaire peut avoir à activer (les cases de son menu). */
+        public static final int MISES_MAX = 7;
+    }
+
+    /**
+     * Le vol de la pièce (section pile-ou-face.vol), en ticks à partir du lancer ; le rebond en pixels du modèle.
+     *
+     * @param monteeTicks  montée jusqu'en haut du vol
+     * @param suspensTicks temps que la pièce tourne en haut
+     * @param chuteTicks   chute sur le plateau
+     * @param rebondTicks  petit rebond de la pièce posée (0 = aucun)
+     * @param rebond       hauteur de ce rebond
+     * @param tours        tours entiers en l'air
+     * @param pasTicks     la pièce change de position tous les ce nombre de ticks
+     */
+    public record Vol(int monteeTicks, int suspensTicks, int chuteTicks, int rebondTicks, double rebond, int tours, int pasTicks) {
+
+        /** Ticks en l'air : montée, suspens et chute. */
+        public int enLAir() {
+            return this.monteeTicks + this.suspensTicks + this.chuteTicks;
+        }
+    }
+
     private static final BigDecimal CENT = BigDecimal.valueOf(100);
 
     public static Settings lire(ConfigurationSection c) {
         String serveur = nonVide(c, "serveur");
         BaseConfig base = base(c);
-        List<Long> mises = mises(c);
+        List<Long> mises = mises(c, "machines.mises");
         long miseParDefaut = montant(c, "machines.mise-par-defaut");
         if (!mises.contains(miseParDefaut)) {
             throw new IllegalArgumentException("machines.mise-par-defaut doit être une des mises de machines.mises ("
@@ -169,7 +206,68 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c), roulette(c));
+                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe));
+    }
+
+    private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe) {
+        List<Long> mises = mises(c, "pile-ou-face.mises");
+        if (mises.size() > PileOuFace.MISES_MAX) {
+            throw new IllegalArgumentException("pile-ou-face.mises propose " + mises.size() + " mises, " + PileOuFace.MISES_MAX
+                    + " au plus");
+        }
+        List<Integer> commissions = commissions(c, taxe);
+        int parDefaut = entier(c, "pile-ou-face.commission-par-defaut", 0);
+        if (!commissions.contains(parDefaut)) {
+            throw new IllegalArgumentException("pile-ou-face.commission-par-defaut doit être une des commissions de "
+                    + "pile-ou-face.commissions (" + parDefaut + " lu)");
+        }
+        int attente = entier(c, "pile-ou-face.attente-secondes", 10);
+        int resultat = entier(c, "pile-ou-face.resultat-secondes", 1);
+        Vol vol = new Vol(entier(c, "pile-ou-face.vol.montee-ticks", 1), entier(c, "pile-ou-face.vol.suspens-ticks", 0),
+                entier(c, "pile-ou-face.vol.chute-ticks", 1), entier(c, "pile-ou-face.vol.rebond-ticks", 0),
+                decimal(c, "pile-ou-face.vol.rebond", 0, 4), entier(c, "pile-ou-face.vol.tours", 1),
+                entier(c, "pile-ou-face.vol.pas-ticks", 1));
+        if (vol.tours() > 10) {
+            throw new IllegalArgumentException("pile-ou-face.vol.tours doit aller de 1 à 10 (" + vol.tours() + " lu)");
+        }
+        double parImage = (vol.tours() * 360.0 + 180) * vol.pasTicks() / vol.enLAir();
+        if (parImage >= 150) {
+            throw new IllegalArgumentException("pile-ou-face.vol.tours (" + vol.tours() + ") et pile-ou-face.vol.pas-ticks ("
+                    + vol.pasTicks() + ") font tourner la pièce de " + ecrit(Math.round(parImage)) + " degrés à chaque image, il en faut"
+                    + " moins de 150 pour que le client la voie tourner dans le bon sens");
+        }
+        return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol);
+    }
+
+    /** Les commissions : 1 à 6 entiers distincts de 1 à 50, rangés du plus petit au plus grand, chacun au moins la taxe du serveur. */
+    private static List<Integer> commissions(ConfigurationSection c, BigDecimal taxe) {
+        List<?> ecrites = c.getList("pile-ou-face.commissions");
+        if (ecrites == null || ecrites.isEmpty() || ecrites.size() > 6) {
+            throw new IllegalArgumentException("pile-ou-face.commissions doit proposer de 1 à 6 commissions");
+        }
+        List<Integer> commissions = new ArrayList<>(ecrites.size());
+        for (Object ecrite : ecrites) {
+            int commission;
+            try {
+                commission = Integer.parseInt(String.valueOf(ecrite).trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("pile-ou-face.commissions doit être une liste de nombres entiers (« " + ecrite
+                        + " » lu)");
+            }
+            if (commission < 1 || commission > 50) {
+                throw new IllegalArgumentException("pile-ou-face.commissions doit aller de 1 à 50 (" + commission + " lu)");
+            }
+            if (BigDecimal.valueOf(commission).compareTo(taxe) < 0) {
+                throw new IllegalArgumentException("pile-ou-face.commissions écrit " + commission + ", moins que taxe.pourcent ("
+                        + taxe.toPlainString() + "), or la taxe est prise sur la commission");
+            }
+            if (commissions.contains(commission)) {
+                throw new IllegalArgumentException("pile-ou-face.commissions écrit deux fois la commission " + commission);
+            }
+            commissions.add(commission);
+        }
+        Collections.sort(commissions);
+        return List.copyOf(commissions);
     }
 
     private static Roulette roulette(ConfigurationSection c) {
@@ -245,17 +343,17 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         return base;
     }
 
-    /** Mises lues avec Prix.lire, rangées de la plus petite à la plus grande ; une mise nulle ou écrite deux fois est refusée. */
-    private static List<Long> mises(ConfigurationSection c) {
-        List<String> saisies = c.getStringList("machines.mises");
+    /** Mises lues avec Prix.lire sous {@code cle}, rangées de la plus petite à la plus grande ; une mise nulle ou écrite deux fois est refusée. */
+    private static List<Long> mises(ConfigurationSection c, String cle) {
+        List<String> saisies = c.getStringList(cle);
         if (saisies.isEmpty()) {
-            throw new IllegalArgumentException("machines.mises doit proposer au moins une mise");
+            throw new IllegalArgumentException(cle + " doit proposer au moins une mise");
         }
         List<Long> mises = new ArrayList<>(saisies.size());
         for (String saisie : saisies) {
-            long mise = montant("machines.mises", saisie);
+            long mise = montant(cle, saisie);
             if (mises.contains(mise)) {
-                throw new IllegalArgumentException("machines.mises écrit deux fois la mise « " + saisie + " »");
+                throw new IllegalArgumentException(cle + " écrit deux fois la mise « " + saisie + " »");
             }
             mises.add(mise);
         }

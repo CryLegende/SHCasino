@@ -288,6 +288,21 @@ class MessagesTest {
         assertTrue(messages.brut(Refus.SOLDE.cle(), Map.of("mise", "5 000")).contains("5 000"));
     }
 
+    /** Les trois refus du Pile ou Face sont livrés, sans « label : texte », en tutoyant. */
+    @Test
+    void lesRefusDuPileOuFaceSontLivres(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        assertEquals("refus.duel-en-cours", Refus.DUEL_EN_COURS.cle());
+        assertEquals("refus.duel-pris", Refus.DUEL_PRIS.cle());
+        assertEquals("refus.mise-retiree", Refus.MISE_RETIREE.cle());
+        for (Refus r : List.of(Refus.DUEL_EN_COURS, Refus.DUEL_PRIS, Refus.MISE_RETIREE)) {
+            String texte = messages.brut(r.cle(), Map.of());
+            assertFalse(texte.isEmpty(), r.cle());
+            assertFalse(texte.contains(":"), r.cle() + " : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), r.cle() + " : " + texte);
+        }
+    }
+
     /** Les deux refus de la roulette sont livrés, sans « label : texte », en tutoyant. */
     @Test
     void lesRefusDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {

@@ -64,6 +64,9 @@ class SettingsTest {
         assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
         assertEquals(new Settings.Roulette(8, new Settings.Bille("minecraft:snowball", 1.6, 4, 30, 20, 3, 0.8, 1),
                 new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16)), s.roulette());
+        assertEquals(new Settings.PileOuFace(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), List.of(2, 5, 10), 5,
+                60, 3, new Settings.Vol(10, 36, 10, 4, 0.8, 5, 2)), s.pileOuFace());
+        assertEquals(56, s.pileOuFace().vol().enLAir());
     }
 
     /** Chaque réglage du rendu de la roulette hors de ses bornes est refusé, en nommant sa clé. */
@@ -198,6 +201,8 @@ class SettingsTest {
     @Test
     void taxeDecimaleLueSansArrondiEtTaxeHorsBornesRefusee() throws Exception {
         YamlConfiguration c = jar();
+        // une commission de duel n'est jamais plus petite que la taxe, qui est prise dessus
+        c.set("pile-ou-face.commissions", List.of(5, 10));
         c.set("taxe.pourcent", 2.5);
         egaux("2.5", Settings.lire(c).taxePourcent());
         for (Object invalide : List.of("beaucoup", 100, -1)) {
@@ -277,6 +282,7 @@ class SettingsTest {
     void uneCleAbsenteReprendLaValeurDuJar() throws Exception {
         YamlConfiguration serveur = new YamlConfiguration();
         serveur.set("taxe.pourcent", 5);
+        serveur.set("pile-ou-face.commissions", List.of(5, 10));
         serveur.set("sons.refus", "ENTITY_VILLAGER_NO;1;1");
         serveur.setDefaults(jar());
         Settings s = Settings.lire(serveur);
@@ -292,5 +298,40 @@ class SettingsTest {
     @Test
     void uneCleSansValeurNiDefautRefusee() {
         assertTrue(refus(new YamlConfiguration()).contains("serveur"));
+    }
+
+    private static void refusDuPileOuFace(java.util.function.Consumer<YamlConfiguration> casse, String... cles) throws Exception {
+        YamlConfiguration c = jar();
+        casse.accept(c);
+        String message = refus(c);
+        for (String cle : cles) {
+            assertTrue(message.contains(cle), message);
+        }
+        assertFalse(message.contains(" : "), message);
+    }
+
+    @Test
+    void lePileOuFaceSeVerifie() throws Exception {
+        refusDuPileOuFace(c -> c.set("pile-ou-face.commissions", List.of(1, 5)), "pile-ou-face.commissions", "taxe.pourcent");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.commission-par-defaut", 7), "pile-ou-face.commission-par-defaut");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.mises", List.of("1 000", "2 000", "3 000", "4 000", "5 000", "6 000", "7 000", "8 000")),
+                "pile-ou-face.mises");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.mises", List.of("1 000", "1 000")), "pile-ou-face.mises");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.commissions", List.of(2, 2)), "pile-ou-face.commissions");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.commissions", List.of(2, 51)), "pile-ou-face.commissions");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.attente-secondes", 5), "pile-ou-face.attente-secondes");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.resultat-secondes", 0), "pile-ou-face.resultat-secondes");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.vol.montee-ticks", 0), "pile-ou-face.vol.montee-ticks");
+        refusDuPileOuFace(c -> {
+            c.set("pile-ou-face.vol.tours", 10);
+            c.set("pile-ou-face.vol.pas-ticks", 4);
+        }, "pile-ou-face.vol.tours", "pile-ou-face.vol.pas-ticks");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.vol.rebond", 5), "pile-ou-face.vol.rebond");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.vol.chute-ticks", 0), "pile-ou-face.vol.chute-ticks");
+        refusDuPileOuFace(c -> c.set("pile-ou-face.vol.tours", 11), "pile-ou-face.vol.tours");
+        YamlConfiguration cinq = jar();
+        cinq.set("taxe.pourcent", 5);
+        cinq.set("pile-ou-face.commissions", List.of(5, 10));
+        assertEquals(List.of(5, 10), Settings.lire(cinq).pileOuFace().commissions());
     }
 }

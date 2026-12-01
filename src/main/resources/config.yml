@@ -137,6 +137,43 @@ roulette:
     fond-noir: "#C81D1D21"
     fond-vert: "#C85E7C16"
 
+pile-ou-face:
+  # Mises qu'un propriétaire peut activer sur ses tables de Pile ou Face, de la plus petite à la plus grande, en Monnaie
+  # (7 au plus) ; une table neuve les active toutes
+  mises:
+    - "1 000"
+    - "5 000"
+    - "25 000"
+    - "125 000"
+    - "500 000"
+  # Commissions que le propriétaire peut choisir, en pourcent des deux mises ; la taxe du serveur (taxe.pourcent de chaque
+  # mise) est prise dessus, donc aucune n'est plus petite que taxe.pourcent
+  commissions:
+    - 2
+    - 5
+    - 10
+  # Commission d'une table neuve (une de celles ci-dessus)
+  commission-par-defaut: 5
+  # Temps qu'un duel ouvert attend un adversaire avant d'être annulé (la mise revient), en secondes
+  attente-secondes: 60
+  # Temps du résultat affiché avant qu'un nouveau duel puisse s'ouvrir sur la table, en secondes
+  resultat-secondes: 3
+  vol:
+    # Montée de la pièce jusqu'en haut de son vol, en ticks
+    montee-ticks: 10
+    # Temps que la pièce tourne en haut avant de retomber, en ticks
+    suspens-ticks: 36
+    # Chute de la pièce sur le plateau, en ticks
+    chute-ticks: 10
+    # Petit rebond de la pièce posée, en ticks (0 = aucun)
+    rebond-ticks: 4
+    # Hauteur de ce rebond, en pixels du modèle
+    rebond: 0.8
+    # Tours entiers que fait la pièce en l'air (un demi-tour de plus quand elle retombe sur l'autre côté)
+    tours: 5
+    # La pièce change de position tous les ce nombre de ticks (1 = 20 fois par seconde)
+    pas-ticks: 2
+
 rendu:
   # Distance en blocs à laquelle un joueur voit tourner une machine ou une roulette et entend ses rouleaux
   distance: 24

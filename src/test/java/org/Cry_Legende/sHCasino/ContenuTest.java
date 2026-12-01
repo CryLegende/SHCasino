@@ -54,7 +54,7 @@ class ContenuTest {
         assertTrue(contenu.profilsSous().containsKey(contenu.settings().profilSousParDefaut()));
         assertTrue(contenu.profilsRoulette().containsKey(contenu.settings().profilRouletteParDefaut()));
         assertEquals(3, contenu.repos().size());
-        assertEquals(4, contenu.modeles().size());
+        assertEquals(5, contenu.modeles().size());
         assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
         assertEquals(40, contenu.tapis().menu().caseDe("fermer"));
         assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
@@ -156,7 +156,7 @@ class ContenuTest {
         remplacer(dossier, "config.yml", "profil-roulette: europeenne", "profil-roulette: petite");
         Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
         assertEquals("petite", contenu.settings().profilRouletteParDefaut());
-        assertEquals(4, contenu.modeles().size());
+        assertEquals(5, contenu.modeles().size());
     }
 
     @Test

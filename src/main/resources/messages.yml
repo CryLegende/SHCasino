@@ -100,6 +100,12 @@ refus:
   jetons-max: "&7Tu as déjà posé tous tes jetons sur cette manche"
   # Roulette : « Rien ne va plus », la bille tourne ou le numéro sorti se montre
   mises-fermees: "&cRien ne va plus&7, attends la manche suivante"
+  # Pile ou Face : le joueur a déjà un duel ouvert ou une pièce en l'air, ici ou sur une autre table
+  duel-en-cours: "&7Tu as déjà un duel en cours"
+  # Pile ou Face : un autre joueur a pris ce duel, ou il vient de finir
+  duel-pris: "&7Ce duel n'est plus libre"
+  # Pile ou Face : le propriétaire vient d'éteindre cette mise
+  mise-retiree: "&7Cette mise n'est plus permise sur cette table"
 
 # Sous le viseur, quand une machine ne se pose pas, ne se casse pas ou ne se règle plus
 sous-titres:
