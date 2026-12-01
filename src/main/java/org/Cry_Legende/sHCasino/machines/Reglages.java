@@ -10,10 +10,11 @@ import java.util.Objects;
  * Les réglages qu'un propriétaire change sur sa machine : l'ouvrir ou la fermer, et choisir sa mise. Chaque changement
  * est fait en mémoire puis écrit en base (la machine entière, d'un seul coup).
  *
- * <p>Ne sert que sur le fil du serveur. Celui qui appelle (le menu du propriétaire) a déjà vérifié que la machine est
- * encore posée, que le casino est prêt et que le joueur a le droit de la régler : rien de tout cela n'est refait ici.
- * L'écriture d'une machine ne se refuse jamais quand la base est lente (R24) : si l'écrivain est arrêté, il journalise la
- * ligne perdue et le réglage ne vaut que jusqu'au prochain redémarrage.
+ * <p>Ne sert que sur le fil du serveur. Celui qui appelle (le menu du propriétaire) a déjà vérifié que le casino est
+ * prêt et que le joueur a le droit de régler la machine ; une machine déjà retirée du registre est refusée ici aussi, pour
+ * qu'un réglage tardif ne réécrive pas en base une machine supprimée. L'écriture d'une machine ne se refuse jamais quand la
+ * base est lente : si l'écrivain est arrêté, il journalise la ligne perdue et le réglage ne vaut que jusqu'au prochain
+ * redémarrage.
  */
 public final class Reglages {
 
@@ -24,7 +25,9 @@ public final class Reglages {
         /** Une partie tourne sur la machine : on n'y touche pas avant sa fin. */
         PARTIE_EN_COURS,
         /** Le jeu de la machine n'a pas de moteur : elle reste fermée. */
-        JEU_INDISPONIBLE
+        JEU_INDISPONIBLE,
+        /** La machine n'est plus posée (cassée, île supprimée) : rien n'est changé ni écrit. */
+        RETIREE
     }
 
     /**
@@ -53,12 +56,16 @@ public final class Reglages {
 
     /**
      * Ouvre la machine si elle est fermée, la ferme si elle est ouverte. Fermer reste toujours possible hors partie ; ouvrir
-     * demande un jeu qui a un moteur et une île qui n'a pas déjà {@code maxOuvertes} machines ouvertes.
+     * demande un jeu qui a un moteur et une île qui n'a pas déjà {@code maxOuvertes} machines ouvertes. Une machine retirée
+     * est refusée.
      *
      * @param jeuDisponible vrai quand le jeu du modèle de la machine a un moteur ({@link Jeux})
      */
     public Issue basculer(Machine m, int maxOuvertes, boolean jeuDisponible) {
         FilPrincipal.verifier("ouverture d'une machine");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
         if (m.occupee()) {
             return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
         }
@@ -78,12 +85,15 @@ public final class Reglages {
 
     /**
      * Passe à la mise d'à côté dans {@code mises} (triée, de la plus petite à la plus grande), en boucle : après la plus
-     * grande vient la plus petite. Refusé pendant une partie.
+     * grande vient la plus petite. Refusé pendant une partie, et pour une machine retirée.
      *
      * @param precedente vrai pour la mise plus petite, faux pour la plus grande
      */
     public Issue changerMise(Machine m, List<Long> mises, boolean precedente) {
         FilPrincipal.verifier("mise d'une machine");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
         if (m.occupee()) {
             return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
         }

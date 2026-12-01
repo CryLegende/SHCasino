@@ -23,6 +23,9 @@ import java.util.function.LongSupplier;
  * suppression de l'île : la base a tout ou rien, et un arrêt du serveur entre l'écriture et le versement laisse un gain dû,
  * payé à la connexion suivante du chef (voir {@link GainsDus}).
  *
+ * <p>Une île sans chef n'a personne à qui rendre sa caisse : la sortie de la caisse s'écrit quand même, sans joueur, dans le
+ * même groupe que la suppression de l'île, pour que l'historique des mouvements reste complet.
+ *
  * <p>Rejouer la fermeture d'une île déjà fermée ne rend rien de plus : ses machines et sa caisse n'existent plus. Ne sert
  * que sur le fil du serveur.
  */
@@ -63,7 +66,9 @@ public final class FermetureIle {
     /**
      * Retire les machines de l'île, rend sa caisse à son chef et écrit la suppression de l'île en base (ses machines et sa
      * caisse y disparaissent, l'historique des parties reste). Sans chef, la caisse n'a personne à qui revenir : elle part
-     * avec l'île, la console le dit. Le versement attend la connexion du chef s'il est hors ligne.
+     * avec l'île, la console le dit. Le versement attend la connexion du chef s'il est hors ligne. Une caisse qui tient encore
+     * une réserve (une partie de roulette en cours) est rendue en entier avec le reste, et la console le dit : un jeu qui
+     * garde des mises doit les rendre à ses joueurs dans {@code avantRetrait}, avant cet appel.
      */
     public Bilan fermer(UUID ile, UUID chef) {
         FilPrincipal.verifier("île supprimée");
@@ -78,6 +83,12 @@ public final class FermetureIle {
         }
         Caisse caisse = this.caisses.retirerIle(ile);
         long solde = caisse == null ? 0 : caisse.solde();
+        long reserve = caisse == null ? 0 : caisse.reserve();
+        if (reserve > 0) {
+            this.journal.accept("île " + ile + " supprimée alors que sa caisse tenait encore " + Prix.ecrire(reserve) + " de réserve pour des"
+                    + " parties en cours : elle est comptée avec le reste de la caisse (" + Prix.ecrire(solde) + "), " + (chef != null
+                    ? "rendue au chef " + chef : "sans chef à qui la rendre"));
+        }
         Operation suppression = new Operation.IleSupprimee(ile);
         if (solde > 0 && chef != null) {
             GainsDus.GainDu du = this.gains.creer(chef, solde, RAISON, null, List.of(
@@ -88,8 +99,12 @@ public final class FermetureIle {
         }
         if (solde > 0) {
             this.journal.accept("île " + ile + " supprimée sans chef, sa caisse de " + Prix.ecrire(solde) + " n'a personne à qui revenir");
+            this.ecrivain.ajouter(List.of(
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, null, -solde, 0, RAISON, this.horloge.getAsLong()),
+                    suppression), null);
+        } else {
+            this.ecrivain.ajouter(suppression);
         }
-        this.ecrivain.ajouter(suppression);
         return new Bilan(machines.size(), 0);
     }
 }

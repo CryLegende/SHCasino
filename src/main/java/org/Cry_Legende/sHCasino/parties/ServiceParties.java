@@ -169,20 +169,20 @@ public final class ServiceParties {
         }
         // l'argent va bouger : la machine et le joueur sont pris d'abord, et rendus sur tout chemin qui s'arrête en route
         this.verrous.prendre(joueur, machine);
-        Etape etape = Etape.VERROUILLEE;
+        Avancement avancement = new Avancement();
         try {
             if (!caisse.reserver(gainMax)) {
                 this.verrous.rendre(joueur, machine);
                 return Resultat.refuse(Refus.CAISSE);
             }
-            etape = Etape.RESERVEE;
+            avancement.etape = Etape.RESERVEE;
             if (!prendreLaMise(joueur, mise, machine)) {
                 caisse.liberer(gainMax);
-                etape = Etape.VERROUILLEE;
+                avancement.etape = Etape.VERROUILLEE;
                 this.verrous.rendre(joueur, machine);
                 return Resultat.refuse(Refus.SOLDE);
             }
-            etape = Etape.MISE_PRISE;
+            avancement.etape = Etape.MISE_PRISE;
             ResultatSous tire = profil.tirer(this.tirage);
             long gain = ProfilSous.gain(mise, tire.multiplicateurCentiemes());
             if (gain > gainMax) {
@@ -192,7 +192,8 @@ public final class ServiceParties {
             Operation.PartieJouee partie = new Operation.PartieJouee(id, machine.id(), machine.ile(), joueur,
                     Modeles.MACHINE_A_SOUS, mise, taxe, gain, resultat(profil, tire), this.horloge.getAsLong());
             caisse.payerSurReserve(gainMax, gain);
-            etape = Etape.REGLEE;   // la réserve est rendue et le gain sorti de la caisse : rien de la caisse ne se défait plus
+            avancement.gain = gain;
+            avancement.etape = Etape.REGLEE;   // la réserve est rendue et le gain sorti de la caisse : rien de la caisse ne se défait plus
             caisse.encaisser(mise - taxe);
             List<Operation> lignes = new ArrayList<>(3);
             lignes.add(partie);
@@ -201,6 +202,7 @@ public final class ServiceParties {
                 machine.record(new Machine.RecordGain(gain, joueur, partie.date()));
                 lignes.add(machine.instantane(this.serveur));
             }
+            avancement.dusAvant = this.gains.enAttente();
             Long gainDu = ecrire(joueur, gain, partie.id(), lignes);
             Fin fin = new Fin(joueur, machine, profil, tire, mise, gain, partie.id());
             try {
@@ -215,7 +217,7 @@ public final class ServiceParties {
             return new Resultat(null, tire, mise, gain, partie.id());
         } catch (Throwable interruption) {
             // exception ou erreur : rien ne doit rester coincé (verrous, réserve, mise), puis elle repart telle quelle
-            rattraper(interruption, etape, joueur, machine, caisse, gainMax, mise);
+            rattraper(interruption, avancement, joueur, machine, caisse, gainMax, mise);
             throw interruption;
         }
     }
@@ -230,6 +232,22 @@ public final class ServiceParties {
         MISE_PRISE,
         /** La caisse a payé le gain sur la réserve : seuls les verrous sont encore à rendre. */
         REGLEE
+    }
+
+    /**
+     * Ce qu'une partie a déjà fait et ce que son rattrapage a rendu, pour que la ligne de console d'une partie interrompue
+     * dise exactement ce qui est rendu et ce qui ne l'est pas.
+     */
+    private static final class Avancement {
+        Etape etape = Etape.VERROUILLEE;
+        /** Gain sorti de la caisse (valable dès {@code REGLEE}). */
+        long gain;
+        /** Nombre de gains dus avant l'écriture de la partie (valable dès {@code REGLEE}). */
+        int dusAvant;
+        boolean reserveRendue;
+        boolean verrousRendus;
+        /** Où en est la mise : vide tant qu'aucun remboursement n'a été tenté. */
+        String mise = "";
     }
 
     /** « trois:charbon charbon charbon charbon » : la combinaison puis les symboles des trois rouleaux. */
@@ -281,8 +299,9 @@ public final class ServiceParties {
             if (gain > 0) {
                 // le gain dû se met en mémoire avant son écriture : si seule l'écriture a levé, il existe et sera payé
                 gainDit = this.gains.enAttente() > dusAvant
-                        ? ", son gain de " + Prix.ecrire(gain) + " reste dû (inscrit en mémoire, pas en base) et sera versé à la"
-                        + " prochaine connexion du joueur, rien à rendre à la main"
+                        ? ", son gain de " + Prix.ecrire(gain) + " reste dû en mémoire seulement (pas en base) : versé à la"
+                        + " prochaine connexion du joueur s'il revient avant l'arrêt du serveur, perdu à l'arrêt, à rendre au"
+                        + " joueur à la main"
                         : ", son gain de " + Prix.ecrire(gain) + " n'a PAS pu s'inscrire dans les gains dus : à rendre à la main";
             }
             dire("partie " + partie + " de " + joueur + " réglée mais son écriture a levé (" + e + ")" + gainDit);
@@ -293,32 +312,66 @@ public final class ServiceParties {
     /**
      * Une exception ou une erreur interrompt la partie : ce qui est encore à rendre l'est, la réserve, la mise (par un gain dû
      * « remboursement ») puis les verrous, chaque étape sans empêcher les suivantes. L'appelant relance ensuite l'erreur ;
-     * même une {@link VirtualMachineError} qui frapperait pendant ce rattrapage laisse les verrous se rendre.
+     * même une {@link VirtualMachineError} qui frapperait pendant ce rattrapage laisse les verrous se rendre, et part avec
+     * l'erreur d'origine en suppressed. Une seule ligne de console dit ce qui a vraiment été rendu.
      */
-    private void rattraper(Throwable cause, Etape etape, UUID joueur, Machine machine, Caisse caisse, long gainMax, long mise) {
+    private void rattraper(Throwable cause, Avancement avancement, UUID joueur, Machine machine, Caisse caisse, long gainMax,
+                           long mise) {
+        Etape etape = avancement.etape;
+        boolean reserveTenue = etape == Etape.RESERVEE || etape == Etape.MISE_PRISE;
         try {
-            if (etape == Etape.RESERVEE || etape == Etape.MISE_PRISE) {
-                essayer(cause, () -> caisse.liberer(gainMax));
+            if (reserveTenue) {
+                essayer(cause, () -> {
+                    caisse.liberer(gainMax);
+                    avancement.reserveRendue = true;
+                });
             }
             if (etape == Etape.MISE_PRISE) {
-                essayer(cause, () -> rembourser(joueur, mise, machine, cause));
+                avancement.mise = "mise de " + Prix.ecrire(mise) + " PAS rendue, son remboursement a été interrompu avant d'avoir"
+                        + " pu s'inscrire : à rendre à la main";
+                essayer(cause, () -> rembourser(joueur, mise, machine, cause, avancement));
             }
         } finally {
-            essayer(cause, () -> this.verrous.rendre(joueur, machine));
-            dire("partie de " + joueur + " sur la machine " + machine.id() + " interrompue par " + cause + " : verrous rendus"
-                    + (etape == Etape.RESERVEE || etape == Etape.MISE_PRISE ? ", réserve rendue" : "")
-                    + (etape == Etape.REGLEE ? ", la caisse est déjà réglée et rien n'en est défait : un gain de la partie"
-                    + " inscrit dans les gains dus est versé à la prochaine connexion du joueur, à vérifier avant de rendre"
-                    + " quoi que ce soit à la main" : ""));
+            try {
+                essayer(cause, () -> {
+                    this.verrous.rendre(joueur, machine);
+                    avancement.verrousRendus = true;
+                });
+            } finally {
+                dire("partie de " + joueur + " sur la machine " + machine.id() + " interrompue par " + cause + " : "
+                        + (reserveTenue ? (avancement.reserveRendue ? "réserve rendue (" + Prix.ecrire(gainMax) + "), "
+                        : "réserve de " + Prix.ecrire(gainMax) + " PAS rendue à la caisse, ") : "")
+                        + (etape == Etape.MISE_PRISE ? avancement.mise + ", " : "")
+                        + (avancement.verrousRendus ? "verrous rendus" : "verrous PAS rendus")
+                        + (etape == Etape.REGLEE ? " ; " + etatDuReglement(avancement) : ""));
+            }
         }
     }
 
-    /** Une étape du rattrapage : sa panne est gardée avec l'erreur d'origine et n'arrête pas les suivantes (sauf mémoire épuisée). */
+    /** Ce que la ligne de console dit d'une partie interrompue après le règlement de la caisse : le gain est inscrit ou non. */
+    private String etatDuReglement(Avancement avancement) {
+        String caisse = "la caisse est déjà réglée et rien n'en est défait";
+        if (avancement.gain <= 0) {
+            return caisse + ", la partie n'avait aucun gain à verser";
+        }
+        return this.gains.enAttente() > avancement.dusAvant
+                ? caisse + ", le gain de " + Prix.ecrire(avancement.gain) + " est inscrit dans les gains dus (en mémoire, et en base"
+                + " si son groupe est parti) : versé à la prochaine connexion du joueur"
+                : caisse + ", le gain de " + Prix.ecrire(avancement.gain) + " n'est PAS inscrit dans les gains dus : à rendre au"
+                + " joueur à la main";
+    }
+
+    /**
+     * Une étape du rattrapage : sa panne est gardée avec l'erreur d'origine et n'arrête pas les suivantes. Sauf mémoire
+     * épuisée : l'erreur repart, avec l'erreur d'origine en suppressed pour ne pas la perdre.
+     */
     private static void essayer(Throwable cause, Runnable travail) {
         try {
             travail.run();
         } catch (VirtualMachineError e) {
-            garder(cause, e);
+            if (e != cause) {
+                e.addSuppressed(cause);
+            }
             throw e;
         } catch (Throwable e) {
             garder(cause, e);
@@ -334,32 +387,44 @@ public final class ServiceParties {
     /**
      * La mise revient par un gain dû, payé tout de suite si le joueur est là (sans l'attendre), sinon à sa connexion. Si
      * l'inscription lève, la ligne dit si le gain dû existe quand même en mémoire (c'est le cas quand seule l'écriture en base
-     * a levé : il reste dû et sera versé à la prochaine connexion) ou si le joueur n'a rien (à rendre à la main).
+     * a levé : il est versé à la prochaine connexion du joueur s'il revient avant l'arrêt du serveur, perdu à l'arrêt) ou si
+     * le joueur n'a rien (à rendre à la main). Ce qu'il en est se retient dans {@code avancement}.
      */
-    private void rembourser(UUID joueur, long mise, Machine machine, Throwable cause) {
+    private void rembourser(UUID joueur, long mise, Machine machine, Throwable cause, Avancement avancement) {
         String partie = "partie annulée sur la machine " + machine.id() + " pour " + joueur + " (" + cause + "), mise de "
                 + Prix.ecrire(mise);
         int dusAvant = this.gains.enAttente();
         GainsDus.GainDu du;
         try {
             du = this.gains.creer(joueur, mise, RAISON_REMBOURSEMENT, null);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             garder(cause, e);
             if (this.gains.enAttente() > dusAvant) {
-                dire(partie + " reste due, son remboursement est inscrit en mémoire mais son écriture en base a levé (" + e
-                        + ") : versée à la prochaine connexion du joueur, rien à rendre à la main");
+                avancement.mise = "mise de " + Prix.ecrire(mise) + " due en mémoire seulement (pas en base), perdue à l'arrêt du"
+                        + " serveur si le joueur ne se reconnecte pas avant";
+                dire(partie + " reste due en mémoire seulement, son remboursement est inscrit mais son écriture en base a levé ("
+                        + e + ") : versée à la prochaine connexion du joueur s'il revient avant l'arrêt du serveur, perdue à"
+                        + " l'arrêt, à rendre au joueur à la main");
             } else {
+                avancement.mise = "mise de " + Prix.ecrire(mise) + " PAS rendue, son remboursement n'a pas pu s'inscrire : à rendre"
+                        + " à la main";
                 dire(partie + " PAS rendue, son remboursement n'a pas pu s'inscrire (" + e + ") : à rendre à la main");
+            }
+            if (e instanceof VirtualMachineError erreur) {
+                throw erreur;
             }
             return;
         }
+        avancement.mise = "mise de " + Prix.ecrire(mise) + " inscrite en gain dû " + du.id() + ", versée à la prochaine connexion";
         try {
             this.gains.solder(du.id(), verse -> { });
         } catch (RuntimeException e) {
             garder(cause, e);
+            avancement.mise = "mise de " + Prix.ecrire(mise) + " gardée en gain dû " + du.id() + ", versée à la prochaine connexion";
             dire(partie + " gardée en gain dû " + du.id() + " (" + e + "), versée à la prochaine connexion");
             return;
         }
+        avancement.mise = "mise de " + Prix.ecrire(mise) + " rendue par le gain dû " + du.id();
         dire(partie + " rendue par le gain dû " + du.id());
     }
 

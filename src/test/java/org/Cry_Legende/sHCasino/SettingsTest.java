@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -56,6 +57,21 @@ class SettingsTest {
         assertEquals(100, s.delaiGainsDusTicks());
         assertEquals(10, s.refusBaseSecondes());
         assertEquals(60, s.verificationVerrouSecondes());
+        assertTrue(s.aveuglerPendantDialogues());
+    }
+
+    @Test
+    void aveuglerPendantLesDialoguesSeCoupeEtRefuseLeReste() throws Exception {
+        YamlConfiguration coupe = jar();
+        coupe.set("aveugler-pendant-dialogues", false);
+        assertFalse(Settings.lire(coupe).aveuglerPendantDialogues());
+        YamlConfiguration flou = jar();
+        flou.set("aveugler-pendant-dialogues", "peut-être");
+        assertTrue(refus(flou).contains("aveugler-pendant-dialogues"));
+        YamlConfiguration absente = new YamlConfiguration();
+        absente.set("serveur", "autre");
+        absente.setDefaults(jar());
+        assertTrue(Settings.lire(absente).aveuglerPendantDialogues(), "une clé absente reprend la valeur du jar");
     }
 
     @Test

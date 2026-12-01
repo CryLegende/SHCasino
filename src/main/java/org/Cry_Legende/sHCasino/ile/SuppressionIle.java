@@ -33,19 +33,29 @@ public final class SuppressionIle implements Listener {
         try {
             this.plugin.surLeFilDuServeur(() -> fermer(id, chef));
         } catch (IllegalPluginAccessException arret) {
-            this.plugin.getLogger().warning(this.plugin.messages().brut("console.ile-supprimee-sans-base", Map.of("ile", id.toString())));
+            sansBase(id, chef);
         }
+    }
+
+    private void sansBase(UUID id, UUID chef) {
+        this.plugin.getLogger().warning(this.plugin.messages().brut("console.ile-supprimee-sans-base",
+                Map.of("ile", id.toString(), "chef", nomDuChef(chef))));
+    }
+
+    /** Le chef tel que la console le dit : son identifiant, ou « aucun chef » pour une île qui n'en a pas. */
+    static String nomDuChef(UUID chef) {
+        return chef == null ? "aucun chef" : chef.toString();
     }
 
     private void fermer(UUID id, UUID chef) {
         if (!this.plugin.pret()) {
-            this.plugin.getLogger().warning(this.plugin.messages().brut("console.ile-supprimee-sans-base", Map.of("ile", id.toString())));
+            sansBase(id, chef);
             return;
         }
         FermetureIle.Bilan b = this.plugin.fermeture().fermer(id, chef);
         if (b.machines() > 0 || b.rendu() > 0) {
             this.plugin.getLogger().info(this.plugin.messages().brut("console.ile-supprimee", Map.of("ile", id.toString(),
-                    "machines", String.valueOf(b.machines()), "montant", Prix.ecrire(b.rendu()), "chef", String.valueOf(chef))));
+                    "machines", String.valueOf(b.machines()), "montant", Prix.ecrire(b.rendu()), "chef", nomDuChef(chef))));
         }
     }
 }

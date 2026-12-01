@@ -105,6 +105,9 @@ rendu:
   # Distance en blocs à laquelle l'étiquette d'une machine s'affiche
   distance-etiquette: 16
 
+# Aveugler le joueur pendant qu'une fenêtre de dialogue est affichée (le texte se lit sur fond noir)
+aveugler-pendant-dialogues: true
+
 gains-dus:
   # Attente après la connexion d'un joueur avant de lui verser ses gains dus, en ticks
   delai-connexion-ticks: 100

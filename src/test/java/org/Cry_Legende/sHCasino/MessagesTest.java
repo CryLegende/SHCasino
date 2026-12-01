@@ -102,8 +102,49 @@ class MessagesTest {
             assertFalse(texte.contains("{"), cle + " : " + texte);
             assertTrue(texte.contains("11111111-1111-1111-1111-111111111111"), texte);
         }
+        assertTrue(messages.brut("console.ile-supprimee-sans-base", valeurs).contains("22222222-2222-2222-2222-222222222222"),
+                "le chef est nommé : personne ne lui rend sa caisse");
         String rendue = messages.brut("console.ile-supprimee", valeurs);
         assertTrue(rendue.contains("2 machine") && rendue.contains("1 000") && rendue.contains("22222222-2222"), rendue);
+    }
+
+    /** Le texte livré d'une machine sans nom, d'un menu, d'une fenêtre et des retours de la caisse est là, sans « label : texte ». */
+    @Test
+    void lesTextesDuMenuEtDuDialogueSontLivres(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("nom", "Machine à sous", "jeu", "Machine à sous", "mise", "5 000", "solde", "12 500",
+                "disponible", "10 000", "ouvertes", "3", "max", "12", "montant", "1 000", "son", "ENTITY_VILLAGER_NO");
+        for (String cle : List.of("noms.machine-a-sous", "noms.roulette", "noms.machine", "menus.proprietaire.titre",
+                "menus.proprietaire.infos.nom", "menus.proprietaire.ouverture.nom-ouverte", "menus.proprietaire.ouverture.nom-fermee",
+                "menus.proprietaire.mise.nom", "menus.proprietaire.caisse.nom", "menus.proprietaire.fermer.nom",
+                "dialogue.caisse.champ", "dialogue.caisse.deposer", "dialogue.caisse.retirer", "dialogue.caisse.annuler",
+                "succes.depot", "succes.retrait", "alerte.retrait-plafonne", "alerte.retrait-garde", "erreur.max-ouvertes",
+                "erreur.partie-en-cours", "erreur.jeu-indisponible", "erreur.solde-joueur", "erreur.caisse-vide",
+                "erreur.montant-nul", "erreur.base", "console.son-inconnu")) {
+            String texte = m.brut(cle, v);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            if (!cle.startsWith("console.")) {
+                assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
+            }
+        }
+        for (String liste : List.of("menus.proprietaire.infos.description", "menus.proprietaire.ouverture.description-ouverte",
+                "menus.proprietaire.ouverture.description-fermee", "menus.proprietaire.mise.description",
+                "menus.proprietaire.caisse.description", "dialogue.caisse.titre")) {
+            assertFalse(m.liste(liste).isEmpty(), liste);
+            assertFalse(m.lignes(liste, v).isEmpty(), liste);
+            for (String ligne : m.liste(liste)) {
+                assertFalse(ligne.contains(" : "), "pas de « label : texte » dans " + liste + " : " + ligne);
+            }
+        }
+    }
+
+    /** Un interrupteur dit son état en toutes lettres et en couleur : ACTIVÉ en vert, ÉTEINT en rouge. */
+    @Test
+    void lInterrupteurDOuvertureDitSonEtatEnCouleur(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        assertEquals("&a&lACTIVÉ", m.liste("menus.proprietaire.ouverture.description-ouverte").get(0));
+        assertEquals("&c&lÉTEINT", m.liste("menus.proprietaire.ouverture.description-fermee").get(0));
     }
 
     @Test

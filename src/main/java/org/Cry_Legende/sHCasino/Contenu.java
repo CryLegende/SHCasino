@@ -6,6 +6,8 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -20,20 +22,21 @@ import java.util.function.Function;
 
 /**
  * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml, les deux
- * fichiers de jeu et modeles.yml. Rien n'est gardé à moitié : une erreur dans un seul fichier lève une exception et le
+ * fichiers de jeu, modeles.yml et le menu du propriétaire. Rien n'est gardé à moitié : une erreur dans un seul fichier lève une exception et le
  * plugin continue avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui n'échange la configuration qu'une fois tout
  * lu).
  *
  * @param repos   symboles montrés par une machine à sous au repos, de gauche à droite
  * @param modeles les modèles BDC qui sont des jeux, par identifiant, dans l'ordre de modeles.yml ; le profil de roulette par
  *                défaut de config.yml tient sur la roue de chacun de ceux qui sont des roulettes
+ * @param menuProprietaire disposition du menu d'une machine pour qui la gère (menus/proprietaire.yml)
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
-               Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles) {
+               Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles, ConfigMenu menuProprietaire) {
 
     /**
-     * Lit les cinq fichiers de {@code dossier}, la copie du jar de config.yml et de messages.yml servant de valeurs par
-     * défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
+     * Lit les six fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et du menu servant de valeurs
+     * par défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
      * le profil, comme un profil de roulette par défaut qui ne tient pas sur la roue d'un modèle (le message nomme alors
      * modeles.yml et le modèle) ; les autres erreurs lèvent une exception qui nomme le fichier.
@@ -73,7 +76,19 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
         Map<String, Modele> modeles = Modeles.charger(fichierModeles, profilsRoulette);
         Modeles.exigerProfilParDefaut(modeles, profilsRoulette, settings.profilRouletteParDefaut());
 
-        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles);
+        ConfigMenu menuProprietaire;
+        try (InputStream copie = ressource.apply(MenuProprietaire.FICHIER)) {
+            YamlConfiguration menu = new YamlConfiguration();
+            menu.load(new File(dossier, MenuProprietaire.FICHIER));
+            if (copie != null) {
+                menu.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(copie, StandardCharsets.UTF_8)));
+            }
+            menuProprietaire = ConfigMenu.lire(menu, MenuProprietaire.BOUTONS);
+        } catch (Exception e) {
+            throw new Exception("lecture de " + MenuProprietaire.FICHIER + " impossible, " + e.getMessage(), e);
+        }
+
+        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire);
     }
 
     private static YamlConfiguration fichierDeJeu(File dossier, String nom) throws ProfilInvalide {

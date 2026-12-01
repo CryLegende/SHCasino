@@ -56,6 +56,17 @@ class ReglagesTest {
         assertTrue(m.ouverte());
     }
 
+    /** Une machine retirée (cassée, île supprimée) ne se règle plus et ne réécrit pas sa ligne en base. */
+    @Test void uneMachineRetireeNeSeRegleNiNeSEcrit() {
+        Machine m = poser(1, ILE, false, 500_000);
+        registre.retirer(m);
+        assertEquals(Reglages.Echec.RETIREE, reglages.basculer(m, 12, true).echec());
+        assertEquals(Reglages.Echec.RETIREE, reglages.changerMise(m, MISES, false).echec());
+        assertFalse(m.ouverte());
+        assertEquals(500_000, m.mise());
+        assertTrue(lots.isEmpty(), "rien n'est réécrit pour une machine supprimée");
+    }
+
     @Test void unJeuSansMoteurNeSOuvrePasMaisSeFerme() {
         Machine fermee = poser(1, ILE, false, 500_000);
         assertEquals(Reglages.Echec.JEU_INDISPONIBLE, reglages.basculer(fermee, 12, false).echec());

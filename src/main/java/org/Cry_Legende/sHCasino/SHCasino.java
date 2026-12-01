@@ -11,6 +11,8 @@ import org.Cry_Legende.sHCasino.donnees.Lectures;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
+import org.Cry_Legende.sHCasino.dialogues.DialogBlindness;
+import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
 import org.Cry_Legende.sHCasino.ile.AccesIle;
@@ -29,9 +31,14 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.menus.Menus;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
+import org.Cry_Legende.sHCasino.rendu.Retours;
+import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -51,7 +58,8 @@ import java.util.logging.Level;
 public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
-    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER);
+    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
+            MenuProprietaire.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt. Au pire, 10 s plus les 35 s d'attente du lot en route
@@ -92,6 +100,11 @@ public final class SHCasino extends JavaPlugin {
     private volatile FermetureIle fermeture;
     /** Les jeux qui ont un moteur, enregistrés au démarrage ; un modèle dont le jeu n'y est pas reste une décoration. */
     private final Jeux jeux = new Jeux();
+    /** Sons, textes sous le viseur et fenêtres de dialogue, créés au démarrage une fois la configuration lue, avant la base. */
+    private volatile Sons sons;
+    private volatile Retours retours;
+    private DialogBlindness aveuglement;
+    private volatile DialogueMontant dialogueMontant;
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
     private volatile boolean pret;
 
@@ -127,8 +140,28 @@ public final class SHCasino extends JavaPlugin {
         return this.contenu.modeles();
     }
 
+    /** Disposition du menu d'une machine pour qui la gère (menus/proprietaire.yml) ; sans danger sur n'importe quel fil. */
+    public ConfigMenu menuProprietaire() {
+        return this.contenu.menuProprietaire();
+    }
+
     public Economie economie() {
         return this.economie;
+    }
+
+    /** Les sons de config.yml, joués à un joueur seul ; toujours disponible, ne lève jamais. */
+    public Sons sons() {
+        return this.sons;
+    }
+
+    /** Ce que le joueur voit sous son viseur et entend après un clic sur une machine ; toujours disponible. Fil du serveur. */
+    public Retours retours() {
+        return this.retours;
+    }
+
+    /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
+    public DialogueMontant dialogueMontant() {
+        return this.dialogueMontant;
     }
 
     /**
@@ -281,6 +314,14 @@ public final class SHCasino extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        this.sons = new Sons(this::settings, (nom, cle) -> getLogger().warning(messages().brut("console.son-inconnu",
+                Map.of("nom", nom, "son", cle))));
+        this.retours = new Retours(this::messages, this.sons);
+        // l'aveuglement enregistre lui-même ses écouteurs
+        this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
+        this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
+        getServer().getPluginManager().registerEvents(this.dialogueMontant, this);
+        getServer().getPluginManager().registerEvents(new Menus(), this);
         this.economie = Economie.depuis(getServer());
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
         this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
@@ -298,17 +339,24 @@ public final class SHCasino extends JavaPlugin {
     public void onDisable() {
         this.pret = false;
         try {
-            if (this.ecrivain != null) {
-                this.ecrivain.vider(ATTENTE_ARRET);
+            // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
+            if (this.aveuglement != null) {
+                this.aveuglement.shutdown();
             }
         } finally {
             try {
-                if (this.verrou != null) {
-                    this.verrou.close();
+                if (this.ecrivain != null) {
+                    this.ecrivain.vider(ATTENTE_ARRET);
                 }
             } finally {
-                if (this.base != null) {
-                    this.base.close();
+                try {
+                    if (this.verrou != null) {
+                        this.verrou.close();
+                    }
+                } finally {
+                    if (this.base != null) {
+                        this.base.close();
+                    }
                 }
             }
         }
@@ -455,7 +503,7 @@ public final class SHCasino extends JavaPlugin {
         this.parties = service;
         this.reglages = new Reglages(posees, this.ecrivain, settings().serveur());
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
-                getLogger()::warning);
+                ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning);
         this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,
                 getLogger()::warning);
         for (Player joueur : getServer().getOnlinePlayers()) {
@@ -502,6 +550,20 @@ public final class SHCasino extends JavaPlugin {
     /** Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre (le jeu qui l'anime s'y arrêtera aussi). */
     void avantRetrait(Machine machine) {
         this.confirmations.oublierMachine(machine.id());
+    }
+
+    /**
+     * Ouvre à ce joueur le menu de la machine (ouverture, mise, caisse) avec le son de navigation. Fil du serveur. Celui qui
+     * appelle a déjà vérifié que le joueur gère la machine ; le menu le revérifie à chaque clic. Rien ne s'ouvre quand le
+     * casino n'est pas prêt ou que la machine n'est plus posée.
+     */
+    public void ouvrirMenuProprietaire(Player joueur, Machine machine) {
+        FilPrincipal.verifier("ouverture du menu d'une machine");
+        if (!this.pret || machine.retiree()) {
+            return;
+        }
+        new MenuProprietaire(this, machine).ouvrir(joueur);
+        this.sons.jouer(joueur, "navigation");
     }
 
     /** Lance l'action sur le fil du serveur : tout de suite si l'on y est déjà, au prochain tick sinon (fil d'une région). */

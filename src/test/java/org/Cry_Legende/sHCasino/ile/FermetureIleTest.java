@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHCasino.ile;
 
 import org.Cry_Legende.sHCasino.argent.ComptesFactices;
+import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Operation;
@@ -8,6 +9,7 @@ import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Registre;
+import org.Cry_Legende.sHCasino.prix.Prix;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -121,15 +123,61 @@ class FermetureIleTest {
         assertEquals(300_000L, gains.totalDu(CHEF));
     }
 
+    /**
+     * Sans chef, personne ne reçoit la caisse : sa sortie s'écrit quand même, sans joueur, dans le même groupe que la
+     * suppression de l'île (tout ou rien), et la console le dit.
+     */
     @Test
-    void uneIleSansChefGardeSaCaisseEnBaseEtLeDit() {
+    void uneIleSansChefEcritLaSortieDeSaCaisseSansJoueurAvecLaSuppression() {
         poser(1, ILE);
         caisses.de(ILE).deposer(75_000);
         assertEquals(new FermetureIle.Bilan(1, 0), fermeture.fermer(ILE, null));
-        assertEquals(List.of(List.of(new Operation.IleSupprimee(ILE))), lots);
+        assertEquals(1, lots.size(), "un seul groupe");
+        List<Operation> groupe = lots.get(0);
+        assertEquals(2, groupe.size());
+        Operation.MouvementCaisse mvt = (Operation.MouvementCaisse) groupe.get(0);
+        assertEquals(new Operation.MouvementCaisse(mvt.id(), ILE, null, -75_000, 0, "ile-supprimee", 9L), mvt);
+        assertEquals(new Operation.IleSupprimee(ILE), groupe.get(1));
         assertEquals(1, journal.size());
         assertTrue(journal.get(0).contains("75"), journal.get(0));
         assertEquals(0, gains.enAttente());
+        assertTrue(caisses.existante(ILE).isEmpty());
+    }
+
+    /** Une île sans chef et sans argent n'écrit que sa suppression. */
+    @Test
+    void uneIleSansChefNiArgentNEcritQueSaSuppression() {
+        poser(1, ILE);
+        caisses.de(ILE);
+        fermeture.fermer(ILE, null);
+        assertEquals(List.of(List.of(new Operation.IleSupprimee(ILE))), lots);
+        assertTrue(journal.isEmpty());
+    }
+
+    /**
+     * Une caisse qui tient une réserve (une manche en cours) est rendue en entier avec le reste, et la console le dit : le jeu
+     * qui garde des mises doit les avoir rendues avant.
+     */
+    @Test
+    void uneReserveEncoreTenueALaFermetureEstDiteALaConsole() {
+        poser(1, ILE);
+        Caisse caisse = caisses.de(ILE);
+        caisse.deposer(1_000_000);
+        assertTrue(caisse.reserver(400_000));
+        assertEquals(new FermetureIle.Bilan(1, 1_000_000), fermeture.fermer(ILE, CHEF));
+        assertEquals(1_000_000L, comptes.solde(CHEF), "la réserve fait partie de la caisse rendue");
+        assertEquals(1, journal.size(), journal.toString());
+        assertTrue(journal.get(0).contains(ILE.toString()) && journal.get(0).contains("réserve") && journal.get(0).contains(Prix.ecrire(400_000))
+                && journal.get(0).contains(CHEF.toString()), journal.get(0));
+    }
+
+    /** Sans réserve (une partie de machine à sous n'en garde pas), la fermeture ne dit rien de plus. */
+    @Test
+    void sansReserveLaConsoleNeDitRien() {
+        poser(1, ILE);
+        caisses.de(ILE).deposer(1_000_000);
+        fermeture.fermer(ILE, CHEF);
+        assertTrue(journal.isEmpty(), journal.toString());
     }
 
     /** Un jeu qui n'arrive pas à s'arrêter ne retient ni la machine, ni les suivantes, ni la caisse. */

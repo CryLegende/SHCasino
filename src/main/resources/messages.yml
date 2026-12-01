@@ -13,8 +13,24 @@ couleurs:
   alerte: '6'
   erreur: c
 
+# Nom d'une machine sans nom donné, selon son jeu
+noms:
+  machine-a-sous: "Machine à sous"
+  roulette: "Roulette"
+  machine: "Machine"
+
 succes:
   recharge: "&7Configuration &arechargée&7."
+  # {montant} = ce que le propriétaire a mis, {solde} = ce que la caisse contient ensuite
+  depot: "&7Caisse remplie de &a{montant}&7, elle contient &e{solde}&7."
+  # {montant} = ce qui lui est versé
+  retrait: "&7Retiré de la caisse &8• &a+{montant} Monnaie &7(/money)"
+
+alerte:
+  # {montant} = ce que la caisse a donné, moins que demandé
+  retrait-plafonne: "&7La caisse ne pouvait donner que &e{montant}&7, le reste couvre les parties en cours."
+  # {montant} = ce qui est gardé pour le propriétaire
+  retrait-garde: "&7Retrait de &e{montant} &7gardé pour toi, versé à ta prochaine connexion."
 
 erreur:
   prix-vide: "&7Indiquez un &cmontant&7."
@@ -23,6 +39,14 @@ erreur:
   prix-decimales: "&7Deux chiffres au plus après la virgule."
   # {detail} nomme le fichier et le profil refusés
   rechargement-refuse: "&7Rechargement &crefusé&7, la configuration en place reste active. &c{detail}"
+  # {ouvertes} = machines déjà ouvertes sur l'île, {max} = le plus qu'elle puisse en ouvrir
+  max-ouvertes: "&7Ton île a déjà &c{ouvertes} &7machines ouvertes sur &c{max}&7, ferme-en une d'abord."
+  partie-en-cours: "&7Attends la fin de la partie en cours."
+  jeu-indisponible: "&7Ce jeu n'est pas encore disponible."
+  solde-joueur: "&7Tu n'as pas &c{montant} &7Monnaie."
+  caisse-vide: "&7La caisse n'a rien de disponible."
+  montant-nul: "&7Indique un montant plus grand que &c0&7."
+  base: "&7La base de données ne répond pas, réessaie dans un instant."
 
 # Raisons d'un refus, sous le viseur ; {mise} la mise de la machine
 refus:
@@ -36,6 +60,56 @@ refus:
   a-confirmer: "&eClique encore pour miser &6{mise}"
   solde: "&7Il te faut &c{mise} &7Monnaie pour jouer"
   caisse: "&cCaisse vide&7, la machine ne peut plus payer"
+
+# Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
+# l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus
+# qu'elle puisse en ouvrir
+menus:
+  proprietaire:
+    titre: "&8{nom}"
+    infos:
+      nom: "&6&l{nom}"
+      description:
+        - "&7{jeu} &8· &7mise &e{mise}"
+        - "&7Caisse de l'île &e{solde}"
+        - "&7Machines ouvertes sur l'île &e{ouvertes}&7/&e{max}"
+    ouverture:
+      nom-ouverte: "&aOuverte aux visiteurs"
+      nom-fermee: "&cFermée"
+      description-ouverte:
+        - "&a&lACTIVÉ"
+        - "&7Les visiteurs jouent d'un clic droit."
+        - "&8Clic pour la fermer"
+      description-fermee:
+        - "&c&lÉTEINT"
+        - "&7Fermée, c'est une simple décoration."
+        - "&8Clic pour l'ouvrir"
+    mise:
+      nom: "&eMise &6{mise}"
+      description:
+        - "&7Ce que paie un visiteur pour une partie."
+        - "&8Clic gauche pour la mise suivante"
+        - "&8Clic droit pour la précédente"
+    caisse:
+      nom: "&6Caisse &e{solde}"
+      description:
+        - "&7Disponible &a{disponible}"
+        - "&7Elle paie les gains de toutes les machines de l'île."
+        - "&8Clic pour déposer ou retirer"
+    fermer:
+      nom: "&cFermer le menu"
+
+# Fenêtre de la caisse : deux lignes de titre, puis l'état de la caisse ({solde} et {disponible})
+dialogue:
+  caisse:
+    titre:
+      - "&6&lCaisse de l'île"
+      - "&7Elle paie les gains de toutes tes machines"
+      - "&7Solde &e{solde} &8· &7disponible &a{disponible}"
+    champ: "Montant"
+    deposer: "&aDéposer"
+    retirer: "&eRetirer"
+    annuler: "&7Annuler"
 
 # Journal de la console
 console:
@@ -54,4 +128,7 @@ console:
   verrou-repris: "Verrou {verrou} des tables repris, les parties reprennent."
   # {ile} = numéro de l'île, {machines} = machines retirées, {montant} = caisse rendue, {chef} = le chef de l'île
   ile-supprimee: "Île {ile} supprimée, {machines} machine(s) retirée(s), caisse de {montant} rendue à {chef}."
-  ile-supprimee-sans-base: "Île {ile} supprimée pendant que la base ne répond pas, ses machines et sa caisse restent en base."
+  # {ile} = numéro de l'île, {chef} = son chef, à qui rien n'est rendu
+  ile-supprimee-sans-base: "Île {ile} supprimée pendant que la base ne répond pas, ses machines et sa caisse restent en base, rien n'est rendu à son chef {chef}."
+  # {son} = le nom écrit dans config.yml, {nom} = la catégorie de son (sons.{nom})
+  son-inconnu: "Le son « {son} » (sons.{nom} de config.yml) n'existe pas, il reste muet."

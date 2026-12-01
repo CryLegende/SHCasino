@@ -1,0 +1,32 @@
+# ======================================================================== #
+# Menu d'une machine pour qui la gère : le chef de l'île et les membres qui ont le droit d'île « Gérer le casino »
+# (clic droit sur la machine). Les textes sont dans messages.yml (menus.proprietaire). Cases de 0 (en haut à gauche)
+# à 26 (en bas à droite). Un interrupteur prend la couleur de son état : objet-active quand l'option marche,
+# objet-eteint sinon.
+# ======================================================================== #
+
+lignes: 3
+fond: BLACK_STAINED_GLASS_PANE
+
+boutons:
+  # Fiche de la machine avec son nom, son jeu, sa mise et la caisse de l'île
+  infos:
+    case: 4
+    objet: GOLD_INGOT
+  # Ouverte aux visiteurs ou fermée (fermée, c'est une simple décoration)
+  ouverture:
+    case: 11
+    objet-active: LIME_DYE
+    objet-eteint: RED_DYE
+  # Mise d'une partie, parmi machines.mises de config.yml
+  mise:
+    case: 13
+    objet: GOLD_NUGGET
+  # Caisse de l'île, pour déposer ou retirer de la Monnaie
+  caisse:
+    case: 15
+    objet: CHEST
+  # Fermer le menu
+  fermer:
+    case: 26
+    objet: BARRIER

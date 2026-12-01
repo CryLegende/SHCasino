@@ -4,6 +4,7 @@ import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Les fichiers livrés dans le jar, copiés dans un dossier comme au premier démarrage, se lisent d'un seul coup. */
 class ContenuTest {
 
-    static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER);
+    static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
+            MenuProprietaire.FICHIER);
 
     private static InputStream jar(String nom) {
         return ContenuTest.class.getResourceAsStream("/" + nom);
@@ -52,6 +54,7 @@ class ContenuTest {
         assertTrue(contenu.profilsRoulette().containsKey(contenu.settings().profilRouletteParDefaut()));
         assertEquals(3, contenu.repos().size());
         assertEquals(4, contenu.modeles().size());
+        assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
         assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
                 .contains("base : oui, machines : 0, caisses : 0, gains dus : 0"));
     }
@@ -152,6 +155,34 @@ class ContenuTest {
         Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
         assertEquals("petite", contenu.settings().profilRouletteParDefaut());
         assertEquals(4, contenu.modeles().size());
+    }
+
+    @Test
+    void unMenuIllisibleNommeSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, MenuProprietaire.FICHIER, "case: 13", "case: 11");
+        Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertTrue(e.getMessage().contains(MenuProprietaire.FICHIER), e.getMessage());
+        assertTrue(e.getMessage().contains("boutons.mise.case"), e.getMessage());
+    }
+
+    /** Le menu du serveur auquel il manque un bouton (écrit avant que le jar ne l'ajoute) le reprend de la copie livrée. */
+    @Test
+    void unBoutonAbsentDuMenuDuServeurVientDuJar(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        File menu = new File(dossier, MenuProprietaire.FICHIER);
+        YamlConfiguration ecrit = YamlConfiguration.loadConfiguration(menu);
+        ecrit.set("boutons.caisse", null);
+        ecrit.save(menu);
+        assertEquals(15, Contenu.lire(dossier, ContenuTest::jar).menuProprietaire().caseDe("caisse"));
+    }
+
+    @Test
+    void unMenuAbsentDuDossierNommeSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        assertTrue(new File(dossier, MenuProprietaire.FICHIER).delete());
+        Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertTrue(e.getMessage().contains(MenuProprietaire.FICHIER), e.getMessage());
     }
 
     @Test

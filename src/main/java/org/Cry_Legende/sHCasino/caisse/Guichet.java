@@ -14,6 +14,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /**
  * Le guichet de la caisse d'une île : le propriétaire y met de l'argent ou en retire. Chaque opération est une seule
@@ -28,9 +29,10 @@ import java.util.function.LongSupplier;
  *       part ou si l'économie refuse (il est alors payé à sa prochaine connexion).</li>
  * </ul>
  *
- * <p>Refusés tant que l'écriture en base n'est pas saine (R24) : un mouvement d'argent qui ne peut pas s'écrire ne part
- * pas. Ne sert que sur le fil du serveur. Le droit du joueur sur la caisse (chef de l'île ou privilège CASINO) est vérifié
- * par celui qui appelle.
+ * <p>Refusés tant que l'écriture en base n'est pas saine : un mouvement d'argent qui ne peut pas s'écrire ne part pas.
+ * Un dépôt ne crée pas la caisse d'une île qui n'a plus de machine ni de caisse (île supprimée, île inconnue). Ne sert que
+ * sur le fil du serveur. Le droit du joueur sur la caisse (chef de l'île ou privilège CASINO) est vérifié par celui qui
+ * appelle.
  */
 public final class Guichet {
 
@@ -46,7 +48,9 @@ public final class Guichet {
         /** Rien n'est disponible dans la caisse (elle n'existe pas, est vide, ou tout est réservé par des parties). */
         CAISSE_VIDE,
         /** L'écriture en base n'est pas saine : rien n'a bougé. */
-        ECRITURE
+        ECRITURE,
+        /** L'île n'a ni caisse ni machine (supprimée, ou inconnue) : un dépôt n'en crée pas la caisse, rien n'a bougé. */
+        ILE_FERMEE
     }
 
     /**
@@ -66,31 +70,38 @@ public final class Guichet {
     private final Ecrivain ecrivain;
     private final LongSupplier horloge;
     private final BooleanSupplier ecritureSaine;
+    private final Predicate<UUID> ileAvecMachines;
     private final Consumer<String> journal;
 
-    /** Sans journal : voir {@link #Guichet(Caisses, PorteMonnaie, GainsDus, Ecrivain, LongSupplier, BooleanSupplier, Consumer)}. */
+    /** Sans journal : voir {@link #Guichet(Caisses, PorteMonnaie, GainsDus, Ecrivain, LongSupplier, BooleanSupplier, Predicate, Consumer)}. */
     public Guichet(Caisses caisses, PorteMonnaie argent, GainsDus gains, Ecrivain ecrivain, LongSupplier horloge,
-                   BooleanSupplier ecritureSaine) {
-        this(caisses, argent, gains, ecrivain, horloge, ecritureSaine, ligne -> { });
+                   BooleanSupplier ecritureSaine, Predicate<UUID> ileAvecMachines) {
+        this(caisses, argent, gains, ecrivain, horloge, ecritureSaine, ileAvecMachines, ligne -> { });
     }
 
     /**
-     * @param horloge       millisecondes : date des lignes
-     * @param ecritureSaine faux quand un mouvement ne pourrait pas s'écrire (il est alors refusé avant tout)
-     * @param journal       lignes pour la console (le joueur n'en voit rien)
+     * @param horloge         millisecondes : date des lignes
+     * @param ecritureSaine   faux quand un mouvement ne pourrait pas s'écrire (il est alors refusé avant tout)
+     * @param ileAvecMachines vrai quand l'île a encore une machine posée : une île qui n'en a plus et n'a pas de caisse est
+     *                        fermée ou inconnue, et un dépôt n'y recrée pas de caisse
+     * @param journal         lignes pour la console (le joueur n'en voit rien)
      */
     public Guichet(Caisses caisses, PorteMonnaie argent, GainsDus gains, Ecrivain ecrivain, LongSupplier horloge,
-                   BooleanSupplier ecritureSaine, Consumer<String> journal) {
+                   BooleanSupplier ecritureSaine, Predicate<UUID> ileAvecMachines, Consumer<String> journal) {
         this.caisses = Objects.requireNonNull(caisses, "caisses");
         this.argent = Objects.requireNonNull(argent, "argent");
         this.gains = Objects.requireNonNull(gains, "gains");
         this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
         this.horloge = Objects.requireNonNull(horloge, "horloge");
         this.ecritureSaine = Objects.requireNonNull(ecritureSaine, "ecritureSaine");
+        this.ileAvecMachines = Objects.requireNonNull(ileAvecMachines, "ileAvecMachines");
         this.journal = Objects.requireNonNull(journal, "journal");
     }
 
-    /** Met {@code montant} de l'argent du joueur dans la caisse de l'île, en une seule transaction. */
+    /**
+     * Met {@code montant} de l'argent du joueur dans la caisse de l'île, en une seule transaction. Refusé, sans rien
+     * prendre, quand l'île n'a ni caisse ni machine : une île supprimée ne retrouve pas de caisse.
+     */
     public Issue deposer(UUID joueur, UUID ile, long montant) {
         FilPrincipal.verifier("dépôt dans une caisse");
         if (montant <= 0) {
@@ -98,6 +109,9 @@ public final class Guichet {
         }
         if (!this.ecritureSaine.getAsBoolean()) {
             return new Issue(Echec.ECRITURE, 0, 0);
+        }
+        if (this.caisses.existante(ile).isEmpty() && !this.ileAvecMachines.test(ile)) {
+            return new Issue(Echec.ILE_FERMEE, 0, 0);
         }
         boolean pris;
         try {
@@ -114,17 +128,19 @@ public final class Guichet {
         Caisse caisse = this.caisses.de(ile);
         caisse.deposer(montant);
         long date = this.horloge.getAsLong();
+        String depot = "dépôt de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile;
         try {
             if (!this.ecrivain.ajouter(List.of(
                     new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, montant, caisse.solde(), RAISON_DEPOT, date),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)), null)) {
-                dire("dépôt de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile
-                        + " pas écrit, l'écriture est arrêtée : la caisse ne l'a qu'en mémoire jusqu'à l'arrêt");
+                dire(depot + " pas écrit, l'écriture est arrêtée : la caisse ne l'a qu'en mémoire, perdu à l'arrêt du serveur si"
+                        + " aucun autre mouvement de cette caisse ne s'écrit avant, à rendre au joueur à la main");
             }
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             // l'argent est dans la caisse : le dépôt est fait, seule sa ligne manque (le solde se réécrit au prochain mouvement)
-            dire("dépôt de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile
-                    + " fait, mais son écriture a levé (" + e + ") : la caisse l'a en mémoire");
+            dire(depot + " fait, mais son écriture a levé (" + e + ") : la caisse l'a en mémoire seulement, perdu à l'arrêt du"
+                    + " serveur si aucun autre mouvement de cette caisse ne s'écrit avant, à rendre au joueur à la main");
+            relancerSiErreur(e);
         }
         return new Issue(null, montant, caisse.solde());
     }
@@ -132,9 +148,12 @@ public final class Guichet {
     /**
      * Retire au plus {@code demande} de la caisse de l'île, et au plus ce qui est disponible : l'argent réservé par les
      * parties en cours reste. Il revient au joueur par un gain dû, versé tout de suite s'il est là, sinon à sa connexion.
+     * Une {@link Error} qui frappe en route rend d'abord à la caisse ce qui n'est dû à personne, journalise, puis repart
+     * telle quelle.
      *
      * @param apresVersement reçoit vrai quand le joueur a été payé, faux quand l'argent lui reste dû (versé à sa prochaine
-     *                       connexion) ; appelé au plus une fois, peut l'être avant le retour de cette méthode
+     *                       connexion) ; appelé au plus une fois, peut l'être avant le retour de cette méthode, et une
+     *                       exception qu'il lève est journalisée sans défaire le retrait
      */
     public Issue retirer(UUID joueur, UUID ile, long demande, Consumer<Boolean> apresVersement) {
         FilPrincipal.verifier("retrait d'une caisse");
@@ -159,42 +178,54 @@ public final class Guichet {
                     new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, -montant, caisse.solde(), RAISON_RETRAIT,
                             date),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)));
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             return gainNonInscrit(e, joueur, ile, caisse, montant, dusAvant, rappel);
         }
         try {
             this.gains.solder(du.id(), rappel);
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
             // le versement n'est pas parti (écriture en base qui lève) : le gain reste dû et le joueur est payé à sa connexion
             dire("retrait de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile + " non versé tout de"
                     + " suite (" + e + ") : gain dû " + du.id() + " gardé, versé à la prochaine connexion du joueur, rien à"
                     + " rendre à la main");
             rappel.accept(false);
+            relancerSiErreur(e);
         }
         return new Issue(null, montant, caisse.solde());
     }
 
     /**
      * {@link GainsDus#creer} a levé après que la caisse a payé. Si le gain dû est quand même inscrit en mémoire (seule son
-     * écriture en base a levé), l'argent est dû au joueur, versé à sa prochaine connexion. Sinon rien n'est dû à personne :
-     * la caisse reprend son argent et le retrait est refusé.
+     * écriture en base a levé), l'argent est dû au joueur, mais seulement en mémoire : versé à sa prochaine connexion s'il
+     * revient avant l'arrêt du serveur, perdu à l'arrêt, donc à rendre à la main. Sinon rien n'est dû à personne : la caisse
+     * reprend son argent et le retrait est refusé. Une {@link Error} repart après cela, telle quelle.
      */
-    private Issue gainNonInscrit(RuntimeException e, UUID joueur, UUID ile, Caisse caisse, long montant, int dusAvant,
+    private Issue gainNonInscrit(Throwable e, UUID joueur, UUID ile, Caisse caisse, long montant, int dusAvant,
                                  Rappel rappel) {
         String retrait = "retrait de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile;
         if (this.gains.enAttente() > dusAvant) {
-            dire(retrait + " : le gain dû est inscrit en mémoire mais son écriture en base a levé (" + e + "), l'argent reste dû"
-                    + " et sera versé à la prochaine connexion du joueur, rien à rendre à la main");
+            dire(retrait + " : le gain dû est inscrit en mémoire mais pas en base, son écriture a levé (" + e + ") : versé à la"
+                    + " prochaine connexion du joueur s'il revient avant l'arrêt du serveur, perdu à l'arrêt, à rendre au joueur"
+                    + " à la main");
             rappel.accept(false);
+            relancerSiErreur(e);
             return new Issue(null, montant, caisse.solde());
         }
         caisse.deposer(montant);
         dire(retrait + " annulé, le gain dû n'a pas pu s'inscrire (" + e + ") : l'argent est revenu dans la caisse");
+        relancerSiErreur(e);
         return new Issue(Echec.ECRITURE, 0, caisse.solde());
     }
 
+    /** Une exception ordinaire a été traitée ; une erreur (mémoire, classe introuvable…) repart telle quelle. */
+    private static void relancerSiErreur(Throwable e) {
+        if (e instanceof Error erreur) {
+            throw erreur;
+        }
+    }
+
     /** Le rappel du joueur, une seule fois, quoi qu'il arrive entre le paiement et le retour de la méthode. */
-    private static final class Rappel implements Consumer<Boolean> {
+    private final class Rappel implements Consumer<Boolean> {
         private final Consumer<Boolean> suite;
         private boolean fait;
 
@@ -206,7 +237,13 @@ public final class Guichet {
         public void accept(Boolean verse) {
             if (!this.fait) {
                 this.fait = true;
-                this.suite.accept(verse);
+                try {
+                    this.suite.accept(verse);
+                } catch (RuntimeException e) {
+                    // le retrait est fait, payé ou dû : une réponse au joueur qui lève ne le défait pas
+                    dire("retrait " + (verse ? "versé" : "gardé pour la prochaine connexion") + ", mais la réponse au joueur a levé ("
+                            + e + ")");
+                }
             }
         }
     }

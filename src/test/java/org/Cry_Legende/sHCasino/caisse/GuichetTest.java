@@ -7,14 +7,19 @@ import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class GuichetTest {
@@ -24,13 +29,15 @@ class GuichetTest {
     final ComptesFactices comptes = new ComptesFactices();
     final Caisses caisses = new Caisses();
     boolean ecritureSaine = true;
+    /** Les îles qui ont encore une machine posée ; un dépôt dans une autre île sans caisse est refusé. */
+    final Set<UUID> ilesAvecMachines = new HashSet<>(List.of(ILE));
     GainsDus gains;
     Guichet guichet;
 
     @BeforeEach void preparer() {
         Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
         gains = new GainsDus(ecrivain, comptes, () -> 7L, m -> { });
-        guichet = new Guichet(caisses, comptes, gains, ecrivain, () -> 7L, () -> ecritureSaine);
+        guichet = new Guichet(caisses, comptes, gains, ecrivain, () -> 7L, () -> ecritureSaine, ilesAvecMachines::contains);
     }
 
     @Test void depotDuJoueurVersLaCaisseEnUnSeulGroupe() {
@@ -136,7 +143,7 @@ class GuichetTest {
             this.gains = new GainsDus(ecrivain, comptes, horlogeDesGainsEnPanne ? () -> {
                 throw new IllegalStateException("horloge en panne");
             } : () -> 7L, journalGains::add);
-            this.guichet = new Guichet(caisses, comptes, gains, ecrivain, () -> 7L, () -> true, journal::add);
+            this.guichet = new Guichet(caisses, comptes, gains, ecrivain, () -> 7L, () -> true, ile -> true, journal::add);
         }
     }
 
@@ -148,7 +155,86 @@ class GuichetTest {
         assertTrue(i.ok(), "l'argent est dans la caisse, seule sa ligne manque");
         assertEquals(600_000L, comptes.solde(CHEF));
         assertEquals(400_000, caisses.existante(ILE).orElseThrow().solde());
-        assertTrue(journal.stream().anyMatch(l -> l.contains("son écriture a levé") && l.contains(CHEF.toString())), journal.toString());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("son écriture a levé") && l.contains(CHEF.toString())
+                && l.contains("à rendre au joueur à la main")), journal.toString());
+    }
+
+    /** Une écriture arrêtée : le dépôt n'est qu'en mémoire, et la ligne dit qu'il faut le rendre à la main. */
+    @Test void unDepotPasEcritDitQuIlFautLeRendreALaMain() {
+        comptes.soldes.put(CHEF, 1_000_000L);
+        Ecrivain arrete = new Ecrivain(lot -> { }, Runnable::run, message -> { });
+        arrete.vider(Duration.ZERO);
+        GainsDus dus = new GainsDus(arrete, comptes, () -> 7L, m -> { });
+        Guichet g = new Guichet(caisses, comptes, dus, arrete, () -> 7L, () -> true, ile -> true, journal::add);
+        assertTrue(g.deposer(CHEF, ILE, 400_000).ok());
+        assertEquals(400_000, caisses.existante(ILE).orElseThrow().solde());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("pas écrit") && l.contains("perdu à l'arrêt du serveur")
+                && l.contains("à rendre au joueur à la main")), journal.toString());
+    }
+
+    /** Une île sans caisse ni machine (supprimée, inconnue) ne retrouve pas de caisse, et le joueur garde son argent. */
+    @Test void unDepotDansUneIleFermeeNeRecreePasDeCaisse() {
+        UUID fermee = new UUID(1, 9);
+        comptes.soldes.put(CHEF, 1_000_000L);
+        Guichet.Issue i = guichet.deposer(CHEF, fermee, 400_000);
+        assertEquals(Guichet.Echec.ILE_FERMEE, i.echec());
+        assertEquals(0, i.montant());
+        assertEquals(1_000_000L, comptes.solde(CHEF), "rien n'est pris");
+        assertTrue(caisses.existante(fermee).isEmpty(), "aucune caisse recréée");
+        assertTrue(lots.isEmpty());
+        // une île qui a une machine peut recevoir sa première caisse ; une île qui a déjà une caisse garde le droit d'y déposer
+        assertTrue(guichet.deposer(CHEF, ILE, 100_000).ok());
+        ilesAvecMachines.clear();
+        assertTrue(guichet.deposer(CHEF, ILE, 100_000).ok(), "sa caisse existe encore");
+        assertEquals(200_000, caisses.existante(ILE).orElseThrow().solde());
+    }
+
+    /** Une erreur au dépôt ou au retrait repart telle quelle, après avoir rendu ce qui n'est dû à personne. */
+    @Test void uneErreurAuRetraitRendALaCaisseJournaliseEtRepart() {
+        caisses.de(ILE).deposer(100_000);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        NoClassDefFoundError erreur = new NoClassDefFoundError("org/Cry_Legende/sHCasino/Absente");
+        GainsDus casse = new GainsDus(ecrivain, comptes, () -> {
+            throw erreur;
+        }, m -> { });
+        Guichet g = new Guichet(caisses, comptes, casse, ecrivain, () -> 7L, () -> true, ile -> true, journal::add);
+        List<Boolean> verses = new ArrayList<>();
+        assertSame(erreur, assertThrows(NoClassDefFoundError.class, () -> g.retirer(CHEF, ILE, 30_000, verses::add)));
+        assertEquals(100_000, caisses.existante(ILE).orElseThrow().solde(), "personne n'est payé : la caisse reprend son argent");
+        assertEquals(0, casse.enAttente());
+        assertTrue(verses.isEmpty());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("revenu dans la caisse") && l.contains("NoClassDefFoundError")),
+                journal.toString());
+    }
+
+    /** Le gain dû est inscrit puis une erreur frappe l'écriture : il reste dû, le rappel dit « gardé », l'erreur repart. */
+    @Test void uneErreurDeLEcritureDuRetraitGardeLeGainDuEtRepart() {
+        caisses.de(ILE).deposer(100_000);
+        NoClassDefFoundError erreur = new NoClassDefFoundError("com/mysql/cj/jdbc/Driver");
+        Ecrivain casse = Ecrivain.synchronePourTests(lot -> {
+            throw erreur;
+        });
+        GainsDus dus = new GainsDus(casse, comptes, () -> 7L, m -> { });
+        Guichet g = new Guichet(caisses, comptes, dus, casse, () -> 7L, () -> true, ile -> true, journal::add);
+        List<Boolean> verses = new ArrayList<>();
+        assertSame(erreur, assertThrows(NoClassDefFoundError.class, () -> g.retirer(CHEF, ILE, 30_000, verses::add)));
+        assertEquals(70_000, caisses.existante(ILE).orElseThrow().solde());
+        assertEquals(30_000, dus.totalDu(CHEF), "dû au joueur, en mémoire");
+        assertEquals(List.of(false), verses);
+        assertTrue(journal.stream().anyMatch(l -> l.contains("inscrit en mémoire mais pas en base") && l.contains("à rendre au joueur à la main")),
+                journal.toString());
+    }
+
+    /** La réponse au joueur lève : le retrait n'est pas défait, le journal le dit, l'appelant reçoit son résultat. */
+    @Test void unRappelQuiLeveNeDefaitPasLeRetrait() {
+        caisses.de(ILE).deposer(100_000);
+        Guichet.Issue i = new Casse(false).guichet.retirer(CHEF, ILE, 30_000, verse -> {
+            throw new IllegalStateException("message cassé");
+        });
+        assertTrue(i.ok());
+        assertEquals(30_000L, comptes.solde(CHEF));
+        assertEquals(70_000, caisses.existante(ILE).orElseThrow().solde());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("réponse au joueur a levé") && l.contains("message cassé")), journal.toString());
     }
 
     @Test void uneEconomieQuiLeveAuDepotEstJournalisee() {
@@ -235,8 +321,9 @@ class GuichetTest {
         assertEquals(List.of(false), verses);
         assertEquals(70_000, caisses.existante(ILE).orElseThrow().solde());
         assertEquals(30_000, casse.gains.totalDu(CHEF));
-        assertTrue(journal.stream().anyMatch(l -> l.contains("rien à rendre à la main") && l.contains("inscrit en mémoire")),
-                journal.toString());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("inscrit en mémoire mais pas en base") && l.contains("prochaine connexion")
+                && l.contains("perdu à l'arrêt") && l.contains("à rendre au joueur à la main")), journal.toString());
+        assertTrue(journal.stream().noneMatch(l -> l.contains("rien à rendre à la main")), journal.toString());
         casse.leveTout = false;
         casse.gains.connexion(CHEF);
         casse.gains.connexion(CHEF);
@@ -276,7 +363,7 @@ class GuichetTest {
             lots.add(lot);
         });
         GainsDus dus = new GainsDus(ecrivain, comptes, () -> 7L, m -> { });
-        Guichet g = new Guichet(caisses, comptes, dus, ecrivain, () -> 7L, () -> saine[0], journal::add);
+        Guichet g = new Guichet(caisses, comptes, dus, ecrivain, () -> 7L, () -> saine[0], ile -> true, journal::add);
         UUID[] joueurs = {CHEF, new UUID(3, 2), new UUID(3, 3)};
         UUID[] iles = {ILE, new UUID(1, 2)};
         for (UUID j : joueurs) {
