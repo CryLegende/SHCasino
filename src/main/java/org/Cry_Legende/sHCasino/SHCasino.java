@@ -466,7 +466,12 @@ public final class SHCasino extends JavaPlugin {
                         try {
                             rendreLeVerrou();
                         } finally {
-                            fermerLaBase();
+                            try {
+                                fermerLaBase();
+                            } finally {
+                                // la même instance rallumée réenregistre ses jeux comme au premier démarrage
+                                this.jeux.vider();
+                            }
                         }
                     }
                 }

@@ -200,11 +200,11 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * Server thread: plays the spin of an accepted draw; apresArret.accept(i) at reel i's stop (Task 4: sound). No-op when
-     * inactive or no Vue. Une machine encore sans vue (BDC ne connaissait pas sa direction quand son chunk est arrivé) la
-     * construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce que montrent les fenêtres ; une
-     * fois le dernier posé, la vue montre le tirage, à ceux qui reçoivent le chunk ensuite aussi. Une panne ne remonte
-     * jamais jusqu'au jeu : la partie est déjà réglée.
+     * Fil du serveur : fait tourner les rouleaux d'un tirage accepté ; {@code apresArret.accept(i)} à l'arrêt du rouleau i
+     * (le son, tâche 4). Rien quand rien ne se dessine. Une machine encore sans vue (BDC ne connaissait pas sa direction
+     * quand son chunk est arrivé) la construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce
+     * que montrent les fenêtres ; à chaque arrêt, la vue montre le rouleau posé, à ceux qui reçoivent le chunk ensuite aussi
+     * ({@link #apresChaqueArret}). Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
      */
     public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, IntConsumer apresArret) {
         FilPrincipal.verifier("rouleaux d'une partie");
@@ -233,8 +233,10 @@ public final class Affichage implements Listener {
             }
             List<SequenceRouleaux.Image> images = SequenceRouleaux.pour(depart, tirage.rouleaux(), symboles.size(),
                     this.plugin.settings().rouleaux());
+            // à chaque arrêt l'apparition se refait : qui reçoit le chunk en cours de partie voit les rouleaux déjà posés
             this.rouleaux.ajouter(new Rouleaux.Defilement(machine.id(), vue.bloc, vue.rouleaux, Arrays.copyOf(vue.ids, ROULEAUX),
-                    vue.hauteurs, images, objets, apresArret, () -> poser(vue, fin)));
+                    vue.hauteurs, images, objets, apresChaqueArret(vue.montres, fin, () -> vue.apparition = apparition(vue),
+                    apresArret), () -> { }));
         } catch (RuntimeException e) {
             if (!this.lancementSignale) {
                 this.lancementSignale = true;
@@ -255,13 +257,22 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * Fil du serveur, après le dernier arrêt : les fenêtres montrent le tirage, et l'apparition envoyée à qui reçoit le chunk
-     * ensuite aussi (reconstruite depuis les affichages de travail, qui le portent déjà). Une machine retirée en route n'y
-     * arrive jamais : son retrait abandonne sa partie.
+     * Ce qui suit l'arrêt du rouleau {@code i} (fil du serveur, son image d'arrêt déjà posée sur son affichage de travail) :
+     * sa fenêtre montre son symbole d'arrivée, puis l'apparition se refait depuis les affichages de travail, et enfin vient
+     * la suite du jeu (son d'arrêt), même si l'apparition est en panne. Qui reçoit le chunk entre le premier et le dernier
+     * arrêt voit ainsi les rouleaux déjà posés sur le tirage, et les autres tels qu'ils tournent (jamais trois pareils) ;
+     * après le dernier, l'apparition montre le tirage. Une machine retirée en route n'y arrive plus : son retrait abandonne
+     * sa partie.
      */
-    private void poser(Vue vue, Symbole[] fin) {
-        System.arraycopy(fin, 0, vue.montres, 0, ROULEAUX);
-        vue.apparition = apparition(vue);
+    static <S> IntConsumer apresChaqueArret(S[] montres, S[] fin, Runnable refaireApparition, IntConsumer apresArret) {
+        return i -> {
+            try {
+                montres[i] = fin[i];
+                refaireApparition.run();
+            } finally {
+                apresArret.accept(i);
+            }
+        };
     }
 
     /**

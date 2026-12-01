@@ -4,7 +4,9 @@ import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.CleChunk;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.IntConsumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -45,5 +47,42 @@ class AffichageTest {
         assertEquals(List.of("Arrive"), Affichage.destinataires(false, "Arrive", chunk));
         assertEquals(List.of(), Affichage.destinataires(false, "Parti", chunk), "il n'a plus le chunk : rien");
         assertEquals(List.of(), Affichage.destinataires(false, null, chunk));
+    }
+
+    /**
+     * À chaque arrêt, la fenêtre du rouleau montre son symbole d'arrivée et l'apparition est refaite : un joueur qui reçoit le
+     * chunk entre le premier et le dernier arrêt voit les rouleaux déjà posés sur le tirage (aucun autre paquet ne viendrait
+     * les corriger), et les autres tels qu'ils tournent. Ici l'apparition est l'image des fenêtres au moment où elle se refait.
+     */
+    @Test void chaqueArretRefaitLApparitionAvecLesRouleauxPoses() {
+        String[] montres = {"repos", "repos", "repos"};
+        String[] fin = {"cerise", "cloche", "sept"};
+        List<String> apparitions = new ArrayList<>();
+        List<Integer> suites = new ArrayList<>();
+        IntConsumer arret = Affichage.apresChaqueArret(montres, fin, () -> apparitions.add(String.join(" ", montres)), suites::add);
+        arret.accept(0);
+        assertEquals(List.of("cerise repos repos"), apparitions, "après le premier arrêt");
+        arret.accept(1);
+        assertEquals("cerise cloche repos", apparitions.get(1), "après le deuxième");
+        arret.accept(2);
+        assertEquals(List.of("cerise repos repos", "cerise cloche repos", "cerise cloche sept"), apparitions);
+        assertEquals(List.of(0, 1, 2), suites, "la suite du jeu (son d'arrêt) après chaque apparition refaite");
+        assertEquals(List.of(fin), List.of(montres), "la partie suivante part du tirage");
+    }
+
+    /** Une apparition qui ne se refait pas n'empêche ni la fenêtre de se poser ni la suite du jeu. */
+    @Test void uneApparitionEnPanneNEmpechePasLaSuite() {
+        String[] montres = {"repos", "repos", "repos"};
+        List<Integer> suites = new ArrayList<>();
+        IntConsumer arret = Affichage.apresChaqueArret(montres, new String[]{"a", "b", "c"}, () -> {
+            throw new IllegalStateException("paquets en panne");
+        }, suites::add);
+        try {
+            arret.accept(0);
+        } catch (IllegalStateException attendue) {
+            // remonte jusqu'à Rouleaux, qui la dit une fois à la console
+        }
+        assertEquals("a", montres[0]);
+        assertEquals(List.of(0), suites);
     }
 }
