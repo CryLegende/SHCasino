@@ -56,7 +56,7 @@ class ReloadTest {
         ContenuTest.remplacer(dossier, "config.yml", "hote: localhost", "hote: autre");
         Rechargeur.Bilan b = Rechargeur.construire(dossier, ContenuTest::jar, enPlace.settings().serveur(), enPlace.settings().base());
         assertEquals(java.util.List.of("base-de-donnees"), b.redemarrage());
-        ContenuTest.remplacer(dossier, "config.yml", "serveur: opale", "serveur: autre");
+        ContenuTest.remplacer(dossier, "config.yml", "serveur: survie", "serveur: autre");
         b = Rechargeur.construire(dossier, ContenuTest::jar, enPlace.settings().serveur(), enPlace.settings().base());
         assertEquals(java.util.List.of("serveur", "base-de-donnees"), b.redemarrage());
     }

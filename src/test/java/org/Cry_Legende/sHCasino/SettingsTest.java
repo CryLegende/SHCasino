@@ -33,7 +33,7 @@ class SettingsTest {
     @Test
     void valeursLivrees() throws Exception {
         Settings s = Settings.lire(jar());
-        assertEquals("opale", s.serveur());
+        assertEquals("survie", s.serveur());
         assertEquals(new Settings.BaseConfig("localhost", 3306, "minecraft", "minecraft", "CHANGE_ME", "casino_"), s.base());
         assertEquals("", s.permissionJouer());
         assertTrue(s.confirmationPremierClic());
