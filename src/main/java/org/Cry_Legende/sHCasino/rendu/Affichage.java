@@ -117,6 +117,8 @@ public final class Affichage implements Listener {
     private final Map<Long, Vue> vues = new ConcurrentHashMap<>();
     /** L'objet montré pour chaque objet de symbole ; fil du serveur. */
     private final Map<String, ItemStack> objets = new HashMap<>();
+    /** Les nouveaux essais des machines dont BDC ne connaissait pas la direction à l'envoi de leur chunk ; fil du serveur. */
+    private final EssaisDirection essais = new EssaisDirection();
     /** Vrai dès l'arrêt : plus rien ne se construit ni ne s'envoie. */
     private volatile boolean arrete;
     private final AtomicBoolean envoiSignale = new AtomicBoolean();
@@ -190,6 +192,7 @@ public final class Affichage implements Listener {
         if (this.rouleaux != null) {
             this.rouleaux.arreter(machine.id());
         }
+        this.essais.oublier(machine.id());
         Vue vue = this.vues.remove(machine.id());
         if (vue != null) {
             envoyerAuChunk(vue, vue.retrait);
@@ -405,19 +408,52 @@ public final class Affichage implements Listener {
     /**
      * Fil du serveur : la vue d'une machine que ce joueur a reçue sans elle, construite et envoyée s'il a toujours son chunk.
      * Une vue construite à l'instant part à tous ceux qui ont le chunk : ceux qui l'ont reçu quand BDC ne connaissait pas
-     * encore la direction de la machine (fenêtres vides) la reçoivent aussi.
+     * encore la direction de la machine (fenêtres vides) la reçoivent aussi. Si BDC ne la connaît toujours pas, la machine
+     * est réessayée un peu plus tard ({@link EssaisDirection}).
      */
     private void rattraper(UUID id, Machine machine) {
         if (this.arrete || !this.plugin.pret() || machine.retiree()) {
             return;
         }
         boolean construite = !this.vues.containsKey(machine.id());
-        Vue vue = vue(machine);
+        Vue vue = vue(machine, true);
         if (vue == null) {
             return;
         }
         for (Player joueur : destinataires(construite, this.plugin.getServer().getPlayer(id), this.spectateurs.duChunk(vue.bloc))) {
             envoyer(joueur, vue.apparition);
+        }
+    }
+
+    /**
+     * Fil du serveur : BDC ne connaissait pas la direction de cette machine quand son chunk est parti ; un nouvel essai est
+     * planifié une fois, plus tard, s'il n'en attend pas déjà un et qu'elle n'a pas eu ses trois.
+     */
+    private void essayerPlusTard(Machine machine) {
+        int delai = this.essais.prochain(machine.id());
+        if (delai < 0) {
+            return;
+        }
+        try {
+            this.plugin.planificateur().apres(delai, () -> essayer(machine));
+        } catch (RuntimeException arret) {
+            // le plugin s'arrête : plus rien à dessiner
+            this.essais.arrive(machine.id());
+        }
+    }
+
+    /**
+     * Fil du serveur, un nouvel essai : la vue construite part à tous ceux qui ont le chunk, le joueur seul qui l'a reçu trop
+     * tôt compris. Rien quand une autre réception du chunk ou une partie l'a déjà construite et envoyée entre-temps.
+     */
+    private void essayer(Machine machine) {
+        this.essais.arrive(machine.id());
+        if (this.arrete || !actif() || !this.plugin.pret() || machine.retiree() || this.vues.containsKey(machine.id())) {
+            return;
+        }
+        Vue vue = vue(machine, true);
+        if (vue != null) {
+            envoyerAuChunk(vue, vue.apparition);
         }
     }
 
@@ -453,13 +489,22 @@ public final class Affichage implements Listener {
 
     /** Fil du serveur : la vue de cette machine, construite si elle n'en a pas ; null quand elle ne se dessine pas encore. */
     private Vue vue(Machine machine) {
+        return vue(machine, false);
+    }
+
+    /**
+     * Fil du serveur : comme {@link #vue(Machine)} ; avec {@code reessayer} (son chunk vient de partir), une machine dont BDC
+     * ne connaît pas encore la direction est réessayée plus tard.
+     */
+    private Vue vue(Machine machine, boolean reessayer) {
         Vue vue = this.vues.get(machine.id());
         if (vue != null || machine.retiree()) {
             return vue;
         }
-        vue = construire(machine);
+        vue = construire(machine, reessayer);
         if (vue != null) {
             this.vues.put(machine.id(), vue);
+            this.essais.oublier(machine.id());
         }
         return vue;
     }
@@ -473,10 +518,11 @@ public final class Affichage implements Listener {
 
     /**
      * Fil du serveur : la vue d'une machine à sous dont le monde existe, le chunk est chargé et le lacet est connu de BDC ;
-     * null sinon (elle se réessaie à la prochaine réception de son chunk). Ses fenêtres montrent les symboles de repos ; son
-     * étiquette est lue et montrée si elle est ouverte, sauf pendant sa partie (elle le sera à la fin).
+     * null sinon (elle se réessaie à la prochaine réception de son chunk, et plus tard avec {@code reessayer} quand seul le
+     * lacet manque). Ses fenêtres montrent les symboles de repos ; son étiquette est lue et montrée si elle est ouverte, sauf
+     * pendant sa partie (elle le sera à la fin).
      */
-    private Vue construire(Machine machine) {
+    private Vue construire(Machine machine, boolean reessayer) {
         Modele modele = modeleDessine(machine);
         PontBdc pont = this.plugin.pont();
         CleBloc bloc = machine.bloc();
@@ -487,6 +533,9 @@ public final class Affichage implements Listener {
         try {
             OptionalDouble lacet = pont.lacet(bloc);
             if (lacet.isEmpty()) {
+                if (reessayer) {
+                    essayerPlusTard(machine);
+                }
                 return null;
             }
             Settings settings = this.plugin.settings();
