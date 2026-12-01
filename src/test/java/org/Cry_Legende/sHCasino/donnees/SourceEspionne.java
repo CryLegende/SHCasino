@@ -39,6 +39,11 @@ final class SourceEspionne implements DataSource {
      */
     volatile CountDownLatch blocage;
     volatile String blocageSur;
+    /**
+     * Non nul : {@code abort} attend ici avant de couper, comme le pilote MariaDB devant un mysqld figé (il ouvre une
+     * connexion neuve pour tuer l'ancienne, jusqu'à son délai de connexion) ; {@link #debloquerLaCoupure()} le laisse finir.
+     */
+    volatile CountDownLatch coupureLente;
     final List<String> appels = new CopyOnWriteArrayList<>();
 
     SourceEspionne(DataSource vraie) {
@@ -83,8 +88,13 @@ final class SourceEspionne implements DataSource {
                             coupee.set(true);
                         }
                         case "abort" -> {
-                            // coupe tout de suite, sans toucher à la vraie connexion
+                            // coupe (tout de suite, ou après la coupure lente), sans toucher à la vraie connexion
                             this.appels.add("abort");
+                            CountDownLatch lente = this.coupureLente;
+                            if (lente != null) {
+                                // sécurité du test : jamais plus de 20 s
+                                lente.await(20, TimeUnit.SECONDS);
+                            }
                             coupee.set(true);
                             return null;
                         }
@@ -115,6 +125,27 @@ final class SourceEspionne implements DataSource {
     /** La base répond enfin : les appels qui attendent continuent normalement (sauf ceux dont la connexion est coupée). */
     void debloquer() {
         this.blocage.countDown();
+    }
+
+    /** La prochaine coupure ({@code abort}) traîne jusqu'à {@link #debloquerLaCoupure()}. */
+    void ralentirLaCoupure() {
+        this.coupureLente = new CountDownLatch(1);
+    }
+
+    void debloquerLaCoupure() {
+        this.coupureLente.countDown();
+    }
+
+    /** Attend, au plus 10 s, que cet appel soit noté : vrai s'il l'est. */
+    boolean attendreLAppel(String appel) throws InterruptedException {
+        long fin = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < fin) {
+            if (this.appels.contains(appel)) {
+                return true;
+            }
+            Thread.sleep(5);
+        }
+        return false;
     }
 
     /** Attend, au plus 10 s, qu'un appel bloqué soit noté : vrai s'il l'est. */

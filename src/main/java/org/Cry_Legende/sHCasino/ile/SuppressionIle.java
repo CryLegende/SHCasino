@@ -33,15 +33,16 @@ public final class SuppressionIle implements Listener {
         try {
             this.plugin.surLeFilDuServeur(() -> fermer(id, chef));
         } catch (IllegalPluginAccessException arret) {
-            sansBase(id, chef);
+            pasPret(id, chef);
         }
     }
 
     /**
-     * Le casino ne peut pas dire si cette île avait des machines ou une caisse (pas de base, ou plugin qui s'arrête) : une
-     * seule ligne d'information, pas un avertissement pour chaque île supprimée.
+     * Le casino ne peut pas dire si cette île avait des machines ou une caisse (il démarre, sa base ne répond pas, ses
+     * tables servent à un autre serveur, ou il s'arrête) : une seule ligne d'information, pas un avertissement pour chaque
+     * île supprimée.
      */
-    private void sansBase(UUID id, UUID chef) {
+    private void pasPret(UUID id, UUID chef) {
         this.plugin.getLogger().info(this.plugin.messages().brut("console.ile-supprimee-sans-base",
                 Map.of("ile", id.toString(), "chef", nomDuChef(chef))));
     }
@@ -53,7 +54,7 @@ public final class SuppressionIle implements Listener {
 
     private void fermer(UUID id, UUID chef) {
         if (!this.plugin.pret()) {
-            sansBase(id, chef);
+            pasPret(id, chef);
             return;
         }
         FermetureIle.Bilan b = this.plugin.fermeture().fermer(id, chef);

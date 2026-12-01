@@ -77,8 +77,8 @@ public final class SHCasino extends JavaPlugin {
 
     /**
      * Le plus long arrêt, base bloquée comprise : l'écrivain (5 s plus les 35 s d'attente du lot en route), le verrou des
-     * tables rendu ou sa connexion coupée (2 s) et la fermeture du pool (3 s) font 45 s, sous les 60 s du chien de garde du
-     * serveur. Le reste de l'arrêt ne fait aucune requête.
+     * tables rendu (2 s, puis sa connexion est coupée sur un fil à part que l'arrêt n'attend pas) et la fermeture du pool
+     * (3 s) font 45 s, sous les 60 s du chien de garde du serveur. Le reste de l'arrêt ne fait aucune requête.
      */
     static final Duration PIRE_ARRET = ATTENTE_ARRET.plus(Ecrivain.GRACE_ARRET).plus(VerrouTables.DELAI_RENDU)
             .plus(BaseDeDonnees.DELAI_FERMETURE);
@@ -104,8 +104,8 @@ public final class SHCasino extends JavaPlugin {
     private volatile Settings.BaseConfig configBase;
     /** Vrai dès que l'arrêt commence : un essai de démarrage qui finit après cela ne laisse rien d'ouvert. */
     private final AtomicBoolean arrete = new AtomicBoolean();
-    /** Vrai quand le démarrage a échoué faute de base et que le casino reste fermé ; faux pendant un démarrage ordinaire. */
-    private volatile boolean sansBase;
+    /** Pourquoi le casino n'est pas prêt : démarrage ordinaire, base qui ne répond pas, ou fermé jusqu'au prochain démarrage. */
+    private volatile Attente attente = Attente.DEMARRAGE;
     /** Les essais de démarrage ratés de suite, pour attendre plus longtemps à chaque fois ; un seul essai tourne à la fois. */
     private volatile int echecsDemarrage;
     /** Le contrôle du verrou des tables pendant que l'on joue ; créé avec le verrou. */
@@ -159,13 +159,23 @@ public final class SHCasino extends JavaPlugin {
         return this.serveur;
     }
 
+    /** Pourquoi le casino n'est pas prêt, pour dire la vérité à qui se voit refuser quelque chose. */
+    public enum Attente {
+        /** Le démarrage ordinaire, qui ne dure que quelques secondes. */
+        DEMARRAGE,
+        /** La base ne répond pas : le démarrage est réessayé en arrière-plan. */
+        BASE_INJOIGNABLE,
+        /** La base a répondu, mais ses tables servent à un autre serveur ou n'ont pas pu se lire : fermé jusqu'au prochain démarrage. */
+        FERME
+    }
+
     /**
-     * Vrai quand le démarrage a échoué (base injoignable, tables prises par un autre serveur, lecture impossible) et que le
-     * casino reste fermé ; faux pendant un démarrage ordinaire, qui ne dure que quelques secondes. Sert à dire la vérité à
-     * qui se voit refuser quelque chose parce que {@link #pret()} est faux. Sur n'importe quel fil.
+     * Pourquoi le casino n'est pas prêt quand {@link #pret()} est faux : {@link Attente#DEMARRAGE} pendant un démarrage
+     * ordinaire, {@link Attente#BASE_INJOIGNABLE} quand la base ne répond pas (réessayé), {@link Attente#FERME} quand ses
+     * tables servent à un autre serveur ou n'ont pas pu se lire (rien avant le prochain démarrage). Sur n'importe quel fil.
      */
-    public boolean sansBase() {
-        return this.sansBase;
+    public Attente attente() {
+        return this.attente;
     }
 
     public Messages messages() {
@@ -366,6 +376,10 @@ public final class SHCasino extends JavaPlugin {
 
     @Override
     public void onEnable() {
+        // la même instance peut être arrêtée puis rallumée (gestionnaire de plugins) : elle repart comme au premier démarrage
+        this.arrete.set(false);
+        this.echecsDemarrage = 0;
+        this.attente = Attente.DEMARRAGE;
         instance = this;
         FilPrincipal.retenir();
         Permissions.enregistrerManquantes(this);
@@ -548,10 +562,11 @@ public final class SHCasino extends JavaPlugin {
             ouverte.creerTables();
         } catch (VerrouTables.Occupe occupe) {
             ouverte.close();
-            this.sansBase = true;
+            this.attente = Attente.FERME;
             getLogger().severe(messages().brut("console.base-occupee", Map.of("tables", config.prefixe(), "base", config.nom(),
                     "verrou", occupe.verrou(), "connexion", occupe.detenteur() == null ? "inconnue" : occupe.detenteur().toString())));
-            getLogger().info(messages().brut("console.pret-sans-base", Map.of()));
+            // la base a répondu : « base : non » serait faux
+            getLogger().info(messages().brut("console.pret-ferme", Map.of()));
             return;
         } catch (Exception | LinkageError e) {
             if (pris != null) {
@@ -594,7 +609,7 @@ public final class SHCasino extends JavaPlugin {
             getLogger().info(messages().brut("console.base-revenue", Map.of("essais", String.valueOf(this.echecsDemarrage + 1))));
         }
         this.echecsDemarrage = 0;
-        this.sansBase = false;
+        this.attente = Attente.DEMARRAGE;
         Lectures lectures = new Lectures(ouverte);
         try {
             getServer().getScheduler().runTaskAsynchronously(this, () -> lire(lectures));
@@ -610,7 +625,7 @@ public final class SHCasino extends JavaPlugin {
      * précédent : aucune tâche qui se répète, aucune attente active, et plus rien une fois démarré.
      */
     private void echecDeBase(Throwable e) {
-        this.sansBase = true;
+        this.attente = Attente.BASE_INJOIGNABLE;
         int echecs = this.echecsDemarrage + 1;
         this.echecsDemarrage = echecs;
         Duration delai = Recul.delai(echecs, Duration.ofSeconds(settings().reessaiBaseSecondes()),
@@ -655,7 +670,7 @@ public final class SHCasino extends JavaPlugin {
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
         } catch (SQLException | RuntimeException e) {
-            this.sansBase = true;
+            this.attente = Attente.FERME;
             if (isEnabled()) {
                 getLogger().severe(messages().brut("console.lecture-impossible", Map.of("detail", cause(e))));
             }
@@ -683,7 +698,7 @@ public final class SHCasino extends JavaPlugin {
             lues.charger(soldes);
             aPayer.charger(dus);
         } catch (RuntimeException e) {
-            this.sansBase = true;
+            this.attente = Attente.FERME;
             getLogger().severe(messages().brut("console.lecture-impossible", Map.of("detail", cause(e))));
             return;
         }

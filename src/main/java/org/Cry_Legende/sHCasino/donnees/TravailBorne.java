@@ -17,14 +17,23 @@ final class TravailBorne {
      * peut. Un fil interrompu n'attend pas plus, et garde son indicateur d'interruption.
      */
     static boolean executer(String nomDuFil, Duration delai, Runnable travail) {
-        Thread fil = new Thread(travail, nomDuFil);
-        fil.setDaemon(true);
-        fil.start();
+        Thread fil = lancer(nomDuFil, travail);
         try {
             fil.join(Math.max(1, delai.toMillis()));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
         return !fil.isAlive();
+    }
+
+    /**
+     * Lance {@code travail} sur un fil à part (daemon) sans l'attendre du tout : pour ce qui peut traîner et dont personne
+     * n'attend le résultat.
+     */
+    static Thread lancer(String nomDuFil, Runnable travail) {
+        Thread fil = new Thread(travail, nomDuFil);
+        fil.setDaemon(true);
+        fil.start();
+        return fil;
     }
 }

@@ -100,8 +100,17 @@ public final class PontBdc implements Listener {
             return;
         }
         e.setCancelled(true);
-        // un démarrage ordinaire dure quelques secondes ; sans base, l'attente peut durer, le joueur le lit
-        avertir(e.getPlayer(), this.plugin.sansBase() ? "sous-titres.pose-impossible-sans-base" : "sous-titres.pose-impossible");
+        // un démarrage ordinaire dure quelques secondes ; sans base ou fermé, l'attente peut durer, le joueur le lit
+        avertir(e.getPlayer(), clePoseImpossible(this.plugin.attente()));
+    }
+
+    /** Le texte d'une pose refusée parce que le casino n'est pas prêt, selon ce qu'il attend. */
+    static String clePoseImpossible(SHCasino.Attente attente) {
+        return switch (attente) {
+            case DEMARRAGE -> "sous-titres.pose-impossible";
+            case BASE_INJOIGNABLE -> "sous-titres.pose-impossible-sans-base";
+            case FERME -> "sous-titres.pose-impossible-ferme";
+        };
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

@@ -219,9 +219,31 @@ public class VerrouTablesTest {
         long ms = Duration.ofNanos(System.nanoTime() - debut).toMillis();
         assertFalse(rendu, "le verrou n'a pas pu être rendu dans le délai");
         assertTrue(ms < 3_000, "l'arrêt n'attend pas la base : " + ms + " ms");
-        assertTrue(this.source.appels.contains("abort"), "la connexion est coupée : " + this.source.appels);
+        assertTrue(this.source.attendreLAppel("abort"), "la connexion est coupée : " + this.source.appels);
         assertFalse(verrou.toujoursTenu());
         assertFalse(verrou.reprendre());
+    }
+
+    /**
+     * mysqld figé : il accepte les connexions mais ne répond plus. Le pilote coupe alors en ouvrant une connexion neuve pour
+     * tuer l'ancienne, ce qui peut durer son délai de connexion (30 s). La coupure se fait sur un fil à part : l'arrêt
+     * n'attend que le délai du rendu, et reste dans son budget.
+     */
+    @Test void uneCoupureQuiTraineNeRetientPasLArret() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        this.source.bloquer("RELEASE_LOCK");
+        this.source.ralentirLaCoupure();
+        try {
+            long debut = System.nanoTime();
+            boolean rendu = verrou.fermer(Duration.ofMillis(300));
+            long ms = Duration.ofNanos(System.nanoTime() - debut).toMillis();
+            assertFalse(rendu);
+            assertTrue(ms < 2_000, "l'arrêt n'attend pas la coupure : " + ms + " ms");
+            assertTrue(this.source.attendreLAppel("abort"), "la coupure est quand même lancée : " + this.source.appels);
+        } finally {
+            this.source.debloquerLaCoupure();
+            this.source.debloquer();
+        }
     }
 
     /** Une base qui répond rend le verrou tout de suite, sans coupure : le chemin ordinaire ne change pas. */

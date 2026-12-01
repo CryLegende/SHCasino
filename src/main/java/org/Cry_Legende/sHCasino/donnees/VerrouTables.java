@@ -26,7 +26,7 @@ import java.util.function.Consumer;
  * ailleurs).
  *
  * <p>À l'arrêt, rendre le verrou ne retient pas le serveur : si MariaDB ne répond plus, au bout de {@link #DELAI_RENDU} la
- * connexion est coupée et MariaDB rend le verrou à la fin de la session.
+ * connexion est coupée, sur un fil à part que l'arrêt n'attend pas, et MariaDB rend le verrou à la fin de la session.
  */
 public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
 
@@ -225,7 +225,7 @@ public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
     /**
      * Rend le verrou et ferme sa connexion, sans attendre plus de {@code delai} la réponse de MariaDB, et sans faire la
      * queue derrière un contrôle ou une reprise en cours (ils s'arrêtent avec la connexion). Quand MariaDB ne répond pas à
-     * temps, la connexion est coupée : MariaDB rend le verrou à la fin de la session. Rend vrai si le verrou a été rendu à
+     * temps, la connexion est coupée sur un fil à part, sans l'attendre : MariaDB rend le verrou à la fin de la session. Rend vrai si le verrou a été rendu à
      * temps, faux s'il a fallu couper ; un deuxième appel ne fait rien et rend vrai.
      */
     public boolean fermer(Duration delai) {
@@ -248,13 +248,19 @@ public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
         return rendu;
     }
 
-    /** Coupe la connexion sans attendre ce qu'elle fait : un fil bloqué en lecture sur elle repart en erreur. */
+    /**
+     * Coupe la connexion sans attendre ce qu'elle fait : un fil bloqué en lecture sur elle repart en erreur. La coupure se
+     * fait sur un fil à part, que personne n'attend : devant un mysqld figé, le pilote MariaDB ouvre une connexion neuve pour
+     * tuer l'ancienne et peut y passer son délai de connexion (30 s), qui ferait dépasser à l'arrêt son budget.
+     */
     private void couper(Connection tenante) {
-        try {
-            tenante.abort(Runnable::run);
-        } catch (SQLException | RuntimeException e) {
-            jeterEtFermer(tenante, this.jeter);
-        }
+        TravailBorne.lancer("SHCasino-verrou-coupure", () -> {
+            try {
+                tenante.abort(Runnable::run);
+            } catch (SQLException | RuntimeException e) {
+                jeterEtFermer(tenante, this.jeter);
+            }
+        });
     }
 
     /** Le nombre que rend la requête ({@code nom} en paramètre s'il est donné), null si elle ne rend rien ; délai 0 = aucun. */

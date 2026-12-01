@@ -80,7 +80,7 @@ class MessagesTest {
         Map<String, String> valeurs = new java.util.HashMap<>(Map.of("machines", "3", "caisses", "2", "gains", "1", "detail", "refus",
                 "tables", "casino_", "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42", "id", "7"));
         valeurs.putAll(Map.of("secondes", "30", "essai", "2", "essais", "3"));
-        for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-toujours-impossible",
+        for (String cle : List.of("console.pret", "console.pret-sans-base", "console.pret-ferme", "console.base-impossible", "console.base-toujours-impossible",
                 "console.base-revenue", "console.base-occupee", "console.lecture-impossible", "console.economie",
                 "console.economie-absente", "console.machine-illisible", "console.verrou-perdu", "console.verrou-repris")) {
             String texte = messages.brut(cle, valeurs);
@@ -122,6 +122,8 @@ class MessagesTest {
         }
         assertTrue(messages.brut("console.ile-supprimee-sans-base", valeurs).contains("22222222-2222-2222-2222-222222222222"),
                 "le chef est nommé : personne ne lui rend sa caisse");
+        assertFalse(messages.brut("console.ile-supprimee-sans-base", valeurs).contains("injoignable"),
+                "le casino peut ne pas être prêt sans que la base soit injoignable (démarrage, tables d'un autre serveur, arrêt)");
         String rendue = messages.brut("console.ile-supprimee", valeurs);
         assertTrue(rendue.contains("2 machine") && rendue.contains("1 000") && rendue.contains("22222222-2222"), rendue);
     }
@@ -186,6 +188,12 @@ class MessagesTest {
         assertTrue(sansBase.contains("indisponible") && sansBase.contains("injoignable"), sansBase);
         assertFalse(sansBase.contains("instant"), sansBase);
         assertTrue(m.brut("sous-titres.pose-impossible", Map.of()).contains("instant"), "le démarrage ordinaire reste « dans un instant »");
+        // tables d'un autre serveur ou lecture impossible : la base a répondu, ni « injoignable » ni « dans un instant »
+        String ferme = m.brut("sous-titres.pose-impossible-ferme", Map.of());
+        assertTrue(ferme.contains("fermé") && ferme.contains("prochain redémarrage"), ferme);
+        assertFalse(ferme.contains("injoignable") || ferme.contains("instant"), ferme);
+        String pretFerme = m.brut("console.pret-ferme", Map.of());
+        assertTrue(pretFerme.contains("prochain démarrage") && !pretFerme.contains("base : non"), pretFerme);
         Map<String, String> v = Map.of("detail", "Connection refused", "essai", "3", "secondes", "60", "essais", "4");
         String premier = m.brut("console.base-impossible", v);
         assertTrue(premier.contains("Connection refused") && premier.contains("60 s"), premier);
@@ -203,7 +211,7 @@ class MessagesTest {
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("id", "42", "modele", "casino_machine_classique", "monde", "SuperiorWorld", "x", "10",
                 "y", "65", "z", "-3", "animation", "partie");
-        for (String cle : List.of("sous-titres.pose-impossible", "sous-titres.pose-impossible-sans-base",
+        for (String cle : List.of("sous-titres.pose-impossible", "sous-titres.pose-impossible-sans-base", "sous-titres.pose-impossible-ferme",
                 "sous-titres.casse-en-cours", "console.machine-retiree",
                 "console.animation-absente", "console.bdc-absent")) {
             String texte = m.brut(cle, v);

@@ -84,6 +84,8 @@ sous-titres:
   pose-impossible: "&7Le casino démarre, pose ta machine dans un instant"
   # Quand le démarrage a échoué faute de base : l'attente peut durer
   pose-impossible-sans-base: "&cLe casino est indisponible&7, sa base de données est injoignable"
+  # Quand la base a répondu mais que ses tables servent à un autre serveur ou n'ont pas pu se lire : rien avant le prochain démarrage
+  pose-impossible-ferme: "&cLe casino est fermé&7 jusqu'au prochain redémarrage du serveur"
   casse-en-cours: "&7Attends la fin de la partie"
   # Qui gère l'île clique un modèle du casino posé au mur ou au plafond
   pas-au-sol: "&7Pose-la au sol pour en faire une machine"
@@ -146,6 +148,8 @@ dialogue:
 console:
   pret: "SHCasino prêt (base : oui, machines : {machines}, caisses : {caisses}, gains dus : {gains})"
   pret-sans-base: "SHCasino prêt (base : non)"
+  # Après base-occupee : la base répond, mais ses tables servent à un autre serveur
+  pret-ferme: "SHCasino prêt, casino fermé jusqu'au prochain démarrage (tables d'un autre serveur)"
   # Premier échec. {detail} = ce que la base répond, {secondes} = attente avant le nouvel essai de démarrage
   base-impossible: "Base de données inutilisable, {detail}. Aucune partie n'est acceptée tant qu'elle ne répond pas ; nouvel essai de démarrage dans {secondes} s."
   # Échecs suivants : une ligne, au rythme des essais. Mêmes variables, et {essai} = numéro de l'essai raté
@@ -165,7 +169,7 @@ console:
   # {ile} = numéro de l'île, {machines} = machines retirées, {montant} = caisse rendue, {chef} = le chef de l'île
   ile-supprimee: "Île {ile} supprimée, {machines} machine(s) retirée(s), caisse de {montant} rendue à {chef}."
   # Le casino ne sait pas si l'île avait des machines ou une caisse. {ile} = numéro de l'île, {chef} = son chef, à qui rien n'est rendu
-  ile-supprimee-sans-base: "Île {ile} supprimée pendant que le casino n'est pas prêt (base injoignable). Si elle avait des machines ou une caisse, elles restent en base et rien n'est rendu à son chef {chef}."
+  ile-supprimee-sans-base: "Île {ile} supprimée pendant que le casino n'est pas prêt (la raison est dans les lignes de son démarrage ou de son arrêt). Si elle avait des machines ou une caisse, elles restent en base et rien n'est rendu à son chef {chef}."
   # {son} = le nom écrit dans config.yml, {nom} = la catégorie de son (sons.{nom})
   son-inconnu: "Le son « {son} » (sons.{nom} de config.yml) n'existe pas, il reste muet."
   # {id} = numéro de la machine, {modele} = son modèle BDC, {monde} {x} {y} {z} = son bloc
