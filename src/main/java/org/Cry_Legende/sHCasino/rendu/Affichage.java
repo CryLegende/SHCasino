@@ -41,6 +41,7 @@ import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
 
@@ -183,15 +184,23 @@ public final class Affichage implements Listener {
 
     /**
      * Server thread: plays the spin of an accepted draw; apresArret.accept(i) at reel i's stop (Task 4: sound). No-op when
-     * inactive or no Vue. Les rouleaux partent de ce que montrent les fenêtres ; une fois le dernier posé, la vue montre le
-     * tirage, à ceux qui reçoivent le chunk ensuite aussi. Une panne ne remonte jamais jusqu'au jeu : la partie est déjà
-     * réglée.
+     * inactive or no Vue. Une machine encore sans vue (BDC ne connaissait pas sa direction quand son chunk est arrivé) la
+     * construit d'abord et l'envoie à tous ceux qui ont son chunk. Les rouleaux partent de ce que montrent les fenêtres ; une
+     * fois le dernier posé, la vue montre le tirage, à ceux qui reçoivent le chunk ensuite aussi. Une panne ne remonte
+     * jamais jusqu'au jeu : la partie est déjà réglée.
      */
     public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, IntConsumer apresArret) {
         FilPrincipal.verifier("rouleaux d'une partie");
-        Vue vue = actif() && !this.arrete ? this.vues.get(machine.id()) : null;
+        if (!actif() || this.arrete) {
+            return;
+        }
+        boolean construite = !this.vues.containsKey(machine.id());
+        Vue vue = vue(machine);
         if (vue == null) {
             return;
+        }
+        if (construite) {
+            envoyerAuChunk(vue, vue.apparition);
         }
         try {
             List<Symbole> symboles = profil.symboles();
@@ -262,8 +271,8 @@ public final class Affichage implements Listener {
             Object apparition = vue == null ? null : vue.apparition;
             if (apparition != null) {
                 envoyer(joueur, apparition);
-                if (this.vues.get(machine.id()) != vue) {
-                    // la machine est partie pendant l'envoi : son retrait a pu passer avant cette apparition
+                if (retirerApresEnvoi(this.arrete, vue, this.vues.get(machine.id()))) {
+                    // la machine est partie, ou le plugin s'arrête, pendant l'envoi : son retrait a pu passer avant
                     envoyer(joueur, vue.retrait);
                 }
             } else if (modeleDessine(machine) != null && this.plugin.pont() != null) {
@@ -273,18 +282,25 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** N'importe quel fil : le joueur oublie un chunk, les machines dessinées de ce chunk lui sont retirées. */
+    /**
+     * N'importe quel fil : le joueur oublie un chunk, les machines dessinées de ce chunk lui sont retirées. Pendant l'arrêt,
+     * entre la fin de {@link SHCasino#pret()} et le retrait de toutes les vues, le registre n'est plus là : les vues de ce
+     * chunk se trouvent alors par leur bloc.
+     */
     @EventHandler(priority = EventPriority.MONITOR)
     public void chunkOublie(PlayerChunkUnloadEvent evenement) {
         if (!actif() || this.vues.isEmpty()) {
             return;
         }
+        CleChunk chunk = new CleChunk(evenement.getWorld().getName(), evenement.getChunk().getX(), evenement.getChunk().getZ());
         Registre registre = this.plugin.pret() ? this.plugin.registre() : null;
         if (registre == null) {
+            for (Vue vue : duChunk(this.vues.values(), v -> v.bloc, chunk)) {
+                envoyer(evenement.getPlayer(), vue.retrait);
+            }
             return;
         }
-        for (Machine machine : registre.duChunk(new CleChunk(evenement.getWorld().getName(), evenement.getChunk().getX(),
-                evenement.getChunk().getZ()))) {
+        for (Machine machine : registre.duChunk(chunk)) {
             Vue vue = this.vues.get(machine.id());
             if (vue != null) {
                 envoyer(evenement.getPlayer(), vue.retrait);
@@ -292,16 +308,53 @@ public final class Affichage implements Listener {
         }
     }
 
-    /** Fil du serveur : la vue d'une machine que ce joueur a reçue sans elle, construite et envoyée s'il a toujours son chunk. */
+    /**
+     * Fil du serveur : la vue d'une machine que ce joueur a reçue sans elle, construite et envoyée s'il a toujours son chunk.
+     * Une vue construite à l'instant part à tous ceux qui ont le chunk : ceux qui l'ont reçu quand BDC ne connaissait pas
+     * encore la direction de la machine (fenêtres vides) la reçoivent aussi.
+     */
     private void rattraper(UUID id, Machine machine) {
         if (this.arrete || !this.plugin.pret() || machine.retiree()) {
             return;
         }
+        boolean construite = !this.vues.containsKey(machine.id());
         Vue vue = vue(machine);
-        Player present = this.plugin.getServer().getPlayer(id);
-        if (vue != null && present != null && this.spectateurs.duChunk(vue.bloc).contains(present)) {
-            envoyer(present, vue.apparition);
+        if (vue == null) {
+            return;
         }
+        for (Player joueur : destinataires(construite, this.plugin.getServer().getPlayer(id), this.spectateurs.duChunk(vue.bloc))) {
+            envoyer(joueur, vue.apparition);
+        }
+    }
+
+    /**
+     * À qui part l'apparition d'une vue demandée par {@code demandeur} : à tous ceux qui ont le chunk si elle vient d'être
+     * construite, sinon au demandeur seul s'il a toujours le chunk.
+     */
+    static <J> Collection<J> destinataires(boolean construite, J demandeur, Collection<J> chunk) {
+        if (construite) {
+            return chunk;
+        }
+        return demandeur != null && chunk.contains(demandeur) ? List.of(demandeur) : List.of();
+    }
+
+    /**
+     * Vrai quand une apparition envoyée depuis le fil d'une région doit être suivie du retrait : la vue a quitté la carte
+     * (machine retirée) ou le plugin s'arrête, et leur retrait a pu passer avant cette apparition.
+     */
+    static boolean retirerApresEnvoi(boolean arrete, Object vueEnvoyee, Object vueMaintenant) {
+        return arrete || vueMaintenant != vueEnvoyee;
+    }
+
+    /** Les vues dont le bloc est dans ce chunk. */
+    static <V> List<V> duChunk(Collection<V> vues, Function<V, CleBloc> bloc, CleChunk chunk) {
+        List<V> dedans = new ArrayList<>();
+        for (V vue : vues) {
+            if (bloc.apply(vue).chunk().equals(chunk)) {
+                dedans.add(vue);
+            }
+        }
+        return dedans;
     }
 
     /** Fil du serveur : la vue de cette machine, construite si elle n'en a pas ; null quand elle ne se dessine pas encore. */
