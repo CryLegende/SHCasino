@@ -50,9 +50,9 @@ class ConfigTapisTest {
         assertEquals(Material.RED_WOOL, tapis.objetDe("rouge"));
         assertEquals(Material.BLACK_WOOL, tapis.objetDe("noir"));
         assertEquals(Material.LIME_WOOL, tapis.objetDe("zero"));
-        assertEquals(Material.PAPER, tapis.objetDe("douzaine-1"));
+        assertEquals(Material.YELLOW_WOOL, tapis.objetDe("douzaine-1"));
         assertEquals(List.of(28, 29, 30, 31, 32, 33, 34), tapis.casesLibres());
-        assertEquals(Material.PAPER, tapis.objetParDefaut());
+        assertEquals(Material.GOLD_NUGGET, tapis.objetParDefaut());
     }
 
     @Test
@@ -61,7 +61,7 @@ class ConfigTapisTest {
         List<String> types = new ArrayList<>(EUROPEENNE);
         types.add("plein-17");
         assertEquals(28, tapis.caseDe("plein-17", types));
-        assertEquals(Material.PAPER, tapis.objetDe("plein-17"), "objet-par-defaut");
+        assertEquals(Material.GOLD_NUGGET, tapis.objetDe("plein-17"), "objet-par-defaut");
         types.add("plein-18");
         assertEquals(29, tapis.caseDe("plein-18", types));
         assertEquals(28, tapis.caseDe("plein-17", types), "dans l'ordre du profil");

@@ -23,16 +23,16 @@ mises:
     objet: LIME_WOOL
   douzaine-1:
     case: 12
-    objet: PAPER
+    objet: YELLOW_WOOL
   douzaine-2:
     case: 13
-    objet: PAPER
+    objet: YELLOW_WOOL
   douzaine-3:
     case: 14
-    objet: PAPER
+    objet: YELLOW_WOOL
   manque:
     case: 19
-    objet: PAPER
+    objet: LIGHT_BLUE_WOOL
   rouge:
     case: 20
     objet: RED_WOOL
@@ -47,7 +47,7 @@ mises:
     objet: BLACK_WOOL
   passe:
     case: 25
-    objet: PAPER
+    objet: BLUE_WOOL
 
 # Un type de mise absent de mises prend la première de ces cases encore libre, avec objet-par-defaut ; quand il n'en
 # reste plus, il n'est pas montré
@@ -59,4 +59,4 @@ cases-libres:
   - 32
   - 33
   - 34
-objet-par-defaut: PAPER
+objet-par-defaut: GOLD_NUGGET
