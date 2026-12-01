@@ -2,6 +2,7 @@ package org.Cry_Legende.sHCasino;
 
 import org.Cry_Legende.sHCasino.argent.ArgentVault;
 import org.Cry_Legende.sHCasino.argent.Economie;
+import org.Cry_Legende.sHCasino.bdc.PontBdc;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
@@ -35,6 +36,7 @@ import org.Cry_Legende.sHCasino.menus.ConfigMenu;
 import org.Cry_Legende.sHCasino.menus.Menu;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.menus.Menus;
+import org.Cry_Legende.sHCasino.parties.Aiguillage;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
@@ -106,6 +108,10 @@ public final class SHCasino extends JavaPlugin {
     private volatile Retours retours;
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
+    /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
+    private volatile Aiguillage aiguillage;
+    /** Le pont avec BlockDisplayCreator ; null quand BDC n'est pas là (aucune décoration ne devient alors une machine). */
+    private volatile PontBdc pont;
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
     private volatile boolean pret;
 
@@ -163,6 +169,11 @@ public final class SHCasino extends JavaPlugin {
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
     public DialogueMontant dialogueMontant() {
         return this.dialogueMontant;
+    }
+
+    /** Où va un clic sur un modèle du casino ; toujours disponible. Fil du serveur. */
+    public Aiguillage aiguillage() {
+        return this.aiguillage;
     }
 
     /**
@@ -333,6 +344,14 @@ public final class SHCasino extends JavaPlugin {
         // les joueurs déjà en ligne sont payés par appliquer() ; ceux qui arrivent ensuite, par cet écouteur
         getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
                 () -> settings().delaiGainsDusTicks(), getLogger()::warning), this);
+        this.aiguillage = new Aiguillage(this);
+        getServer().getPluginManager().registerEvents(this.aiguillage, this);
+        if (getServer().getPluginManager().isPluginEnabled("BlockDisplayCreator")) {
+            this.pont = new PontBdc(this);
+            getServer().getPluginManager().registerEvents(this.pont, this);
+        } else {
+            getLogger().warning(messages().brut("console.bdc-absent", Map.of()));
+        }
         demarrerBase();
     }
 
@@ -535,6 +554,14 @@ public final class SHCasino extends JavaPlugin {
         this.pret = true;
         getLogger().info(messages().brut("console.pret", Map.of("machines", String.valueOf(posees.toutes().size()),
                 "caisses", String.valueOf(lues.toutes().size()), "gains", String.valueOf(aPayer.enAttente()))));
+        if (this.pont != null) {
+            // les chunks déjà chargés n'auront pas de ChunkLoadEvent : une machine dont le bloc a disparu part ici
+            try {
+                this.pont.verifierChunksCharges();
+            } catch (RuntimeException e) {
+                getLogger().log(Level.WARNING, "machines des chunks déjà chargés pas vérifiées au démarrage", e);
+            }
+        }
     }
 
     /**
@@ -566,9 +593,34 @@ public final class SHCasino extends JavaPlugin {
         return posees;
     }
 
-    /** Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre (le jeu qui l'anime s'y arrêtera aussi). */
+    /**
+     * Fil du serveur : la machine quitte le registre et la base (cassée, ou son bloc a disparu) ; son jeu et ses
+     * confirmations l'oublient d'abord. Un jeu qui lève en l'oubliant est journalisé et n'empêche pas le retrait. Sans
+     * effet quand le casino n'est pas prêt ou que la machine est déjà retirée.
+     */
+    public void retirerMachine(Machine machine) {
+        FilPrincipal.verifier("retrait d'une machine");
+        if (!this.pret || machine.retiree()) {
+            return;
+        }
+        try {
+            avantRetrait(machine);
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, "machine " + machine.id() + " retirée, son jeu n'a pas pu s'arrêter", e);
+        }
+        this.registre.retirer(machine);
+        if (!this.ecrivain.ajouter(new Operation.MachineSupprimee(machine.id()))) {
+            getLogger().warning("machine " + machine.id() + " retirée sans être effacée de la base, l'écriture est arrêtée");
+        }
+    }
+
+    /** Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; le jeu qui l'anime s'y arrête aussi. */
     void avantRetrait(Machine machine) {
         this.confirmations.oublierMachine(machine.id());
+        Modele modele = modeles().get(machine.modele());
+        if (modele != null) {
+            this.jeux.de(modele.jeu()).ifPresent(jeu -> jeu.retrait(machine));
+        }
     }
 
     /**

@@ -139,6 +139,28 @@ class MessagesTest {
         }
     }
 
+    /** Les retours de la pose et de la casse d'une machine, et les lignes de console du pont avec BlockDisplayCreator. */
+    @Test
+    void lesTextesDuPontAvecBlockDisplayCreatorSontLivres(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("id", "42", "modele", "casino_machine_classique", "monde", "SuperiorWorld", "x", "10",
+                "y", "65", "z", "-3", "animation", "partie");
+        for (String cle : List.of("sous-titres.pose-impossible", "sous-titres.casse-en-cours", "console.machine-retiree",
+                "console.animation-absente", "console.bdc-absent")) {
+            String texte = m.brut(cle, v);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            if (!cle.startsWith("console.")) {
+                assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
+            }
+        }
+        String retiree = m.brut("console.machine-retiree", v);
+        assertTrue(retiree.contains("42") && retiree.contains("casino_machine_classique") && retiree.contains("SuperiorWorld 10 65 -3"),
+                retiree);
+        String absente = m.brut("console.animation-absente", v);
+        assertTrue(absente.contains("casino_machine_classique") && absente.contains("partie"), absente);
+    }
+
     /** Un interrupteur dit son état en toutes lettres et en couleur : ACTIVÉ en vert, ÉTEINT en rouge. */
     @Test
     void lInterrupteurDOuvertureDitSonEtatEnCouleur(@TempDir File dossier) throws Exception {

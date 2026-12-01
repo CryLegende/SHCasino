@@ -61,6 +61,11 @@ refus:
   solde: "&7Il te faut &c{mise} &7Monnaie pour jouer"
   caisse: "&cCaisse vide&7, la machine ne peut plus payer"
 
+# Sous le viseur, quand une machine ne se pose pas ou ne se casse pas
+sous-titres:
+  pose-impossible: "&7Le casino démarre, pose ta machine dans un instant"
+  casse-en-cours: "&7Attends la fin de la partie"
+
 # Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
 # l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus
 # qu'elle puisse en ouvrir
@@ -132,3 +137,8 @@ console:
   ile-supprimee-sans-base: "Île {ile} supprimée pendant que la base ne répond pas, ses machines et sa caisse restent en base, rien n'est rendu à son chef {chef}."
   # {son} = le nom écrit dans config.yml, {nom} = la catégorie de son (sons.{nom})
   son-inconnu: "Le son « {son} » (sons.{nom} de config.yml) n'existe pas, il reste muet."
+  # {id} = numéro de la machine, {modele} = son modèle BDC, {monde} {x} {y} {z} = son bloc
+  machine-retiree: "Machine {id} ({modele}) retirée, son bloc n'existe plus en {monde} {x} {y} {z}."
+  # {modele} = le modèle BDC, {animation} = l'animation que modeles.yml lui donne
+  animation-absente: "Le modèle {modele} n'a pas d'animation « {animation} » montrée par BlockDisplayCreator, ses parties se jouent sans."
+  bdc-absent: "BlockDisplayCreator n'est pas là, aucune décoration ne devient une machine."
