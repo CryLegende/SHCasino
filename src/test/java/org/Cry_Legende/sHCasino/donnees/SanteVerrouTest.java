@@ -165,4 +165,39 @@ class SanteVerrouTest {
         s.sain();
         assertEquals(1, lances.size());
     }
+
+    /** Le contrôle se mesure sur l'horloge qui ne recule jamais : celle du mur peut reculer et couper les contrôles. */
+    @Test void lHorlogeDuJeuEstCelleQuiNeReculePas() {
+        long avant = System.nanoTime() / 1_000_000L;
+        long lue = SanteVerrou.maintenantMs();
+        long apres = System.nanoTime() / 1_000_000L;
+        assertTrue(avant <= lue && lue <= apres, avant + " <= " + lue + " <= " + apres);
+    }
+
+    /** Une horloge qui n'a pas la même origine que l'heure du mur (nanoTime) ne change rien : seules les différences comptent. */
+    @Test void uneOrigineQuelconqueNeChangeRien() {
+        long[] ms = {-9_000_000_000L};
+        List<Runnable> taches = new ArrayList<>();
+        SanteVerrou s = new SanteVerrou(verrou, () -> ms[0], taches::add, MINUTE, () -> { }, () -> { });
+        ms[0] += MINUTE - 1;
+        s.sain();
+        assertTrue(taches.isEmpty());
+        ms[0] += 1;
+        s.sain();
+        assertEquals(1, taches.size());
+    }
+
+    /** L'intervalle vient de la configuration (base.verification-verrou-secondes) et se relit : un rechargement le change. */
+    @Test void lIntervalleSeRelitAChaqueDemande() {
+        long[] intervalle = {MINUTE};
+        List<Runnable> taches = new ArrayList<>();
+        long[] horloge = {1_000_000};
+        SanteVerrou s = new SanteVerrou(verrou, () -> horloge[0], taches::add, () -> intervalle[0], () -> { }, () -> { });
+        horloge[0] += 10_000;
+        s.sain();
+        assertTrue(taches.isEmpty(), "10 s sur un intervalle de 60 s");
+        intervalle[0] = 5_000;
+        s.sain();
+        assertEquals(1, taches.size(), "l'intervalle ramené à 5 s : le contrôle part");
+    }
 }

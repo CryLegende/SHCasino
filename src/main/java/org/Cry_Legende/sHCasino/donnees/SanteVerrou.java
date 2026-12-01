@@ -28,7 +28,7 @@ public final class SanteVerrou {
     private final Verrou verrou;
     private final LongSupplier horlogeMs;
     private final Consumer<Runnable> ailleurs;
-    private final long intervalleMs;
+    private final LongSupplier intervalleMs;
     private final Runnable perdu;
     private final Runnable repris;
     private final AtomicBoolean enCours = new AtomicBoolean();
@@ -36,7 +36,17 @@ public final class SanteVerrou {
     private volatile long dernierControle;
 
     /**
-     * @param horlogeMs    l'heure, en millisecondes
+     * Les millisecondes d'une horloge qui ne recule jamais ({@link System#nanoTime()}), d'origine quelconque : seules les
+     * différences ont un sens. C'est celle du jeu ; l'heure du mur peut reculer (changement d'heure, correction du serveur
+     * de temps) et suspendrait alors les contrôles jusqu'à ce qu'elle rattrape son retard.
+     */
+    public static long maintenantMs() {
+        return System.nanoTime() / 1_000_000L;
+    }
+
+    /**
+     * @param horlogeMs    des millisecondes d'une horloge qui ne recule pas ({@link #maintenantMs()}) ; seules les
+     *                     différences comptent
      * @param ailleurs     lance une tâche sur un autre fil que celui du serveur (le planificateur asynchrone de Bukkit) ;
      *                     peut lever si le plugin s'arrête, le contrôle repart alors à la demande suivante
      * @param intervalleMs temps minimum entre deux contrôles ; le premier vient au plus tôt {@code intervalleMs} après
@@ -46,10 +56,19 @@ public final class SanteVerrou {
      */
     public SanteVerrou(Verrou verrou, LongSupplier horlogeMs, Consumer<Runnable> ailleurs, long intervalleMs, Runnable perdu,
                        Runnable repris) {
+        this(verrou, horlogeMs, ailleurs, () -> intervalleMs, perdu, repris);
+    }
+
+    /**
+     * Comme le précédent, avec un intervalle relu à chaque demande : un rechargement de la configuration le change sans
+     * redémarrer ({@code base.verification-verrou-secondes}).
+     */
+    public SanteVerrou(Verrou verrou, LongSupplier horlogeMs, Consumer<Runnable> ailleurs, LongSupplier intervalleMs,
+                       Runnable perdu, Runnable repris) {
         this.verrou = Objects.requireNonNull(verrou, "verrou");
         this.horlogeMs = Objects.requireNonNull(horlogeMs, "horlogeMs");
         this.ailleurs = Objects.requireNonNull(ailleurs, "ailleurs");
-        this.intervalleMs = intervalleMs;
+        this.intervalleMs = Objects.requireNonNull(intervalleMs, "intervalleMs");
         this.perdu = Objects.requireNonNull(perdu, "perdu");
         this.repris = Objects.requireNonNull(repris, "repris");
         this.dernierControle = horlogeMs.getAsLong();
@@ -61,7 +80,7 @@ public final class SanteVerrou {
      */
     public boolean sain() {
         long maintenant = this.horlogeMs.getAsLong();
-        if (maintenant - this.dernierControle >= this.intervalleMs && this.enCours.compareAndSet(false, true)) {
+        if (maintenant - this.dernierControle >= this.intervalleMs.getAsLong() && this.enCours.compareAndSet(false, true)) {
             this.dernierControle = maintenant;
             try {
                 this.ailleurs.accept(this::controler);

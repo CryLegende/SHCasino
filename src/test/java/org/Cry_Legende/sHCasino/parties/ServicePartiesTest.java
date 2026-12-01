@@ -3,6 +3,7 @@ package org.Cry_Legende.sHCasino.parties;
 import org.Cry_Legende.sHCasino.Planificateur;
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.argent.ComptesFactices;
+import org.Cry_Legende.sHCasino.argent.PorteMonnaie;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Taxe;
@@ -35,6 +36,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -524,6 +526,214 @@ class ServicePartiesTest {
         horloge.ms += 300;
         assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte(), "relâché puis recliqué : rejoue");
         assertEquals(2, lots.size());
+    }
+
+    // --- une erreur ne laisse rien de coincé -----------------------------------------------------------------------
+
+    /** Une partie dont les verrous sont pris et que {@code erreur} interrompt au tirage : tout est rendu, l'erreur repart. */
+    private void erreurAuTirage(Error erreur) throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        ServiceParties s = service(borne -> {
+            throw erreur;
+        });
+        Error levee = assertThrows(erreur.getClass(), () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertSame(erreur, levee, "l'erreur repart telle quelle");
+        assertEquals(0, caisse().reserve(), "la réserve est rendue");
+        assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "la mise est rendue par un gain dû « remboursement »");
+        assertEquals("remboursement", ((Operation.GainDuCree) lots.get(0).get(0)).raison());
+        assertTrue(ecrites().stream().noneMatch(op -> op instanceof Operation.PartieJouee), "aucune ligne de partie");
+        assertFalse(m.occupee(), "la machine est libre");
+        assertFalse(verrous.joue(A), "le joueur peut rejouer");
+        assertEquals(0, gains.totalDu(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("interrompue par") && l.contains(erreur.toString())
+                && l.contains("verrous rendus")), journal.toString());
+        horloge.ms += 1_000;   // le clic suivant n'est pas un clic maintenu
+        assertTrue(service(PERDU).jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte(), "la machine rejoue");
+    }
+
+    @Test void uneAssertionAuTirageRendTout() throws Exception {
+        erreurAuTirage(new AssertionError("tirage cassé"));
+    }
+
+    @Test void uneClasseIntrouvableAuTirageRendTout() throws Exception {
+        erreurAuTirage(new NoClassDefFoundError("org/Cry_Legende/sHCasino/Absente"));
+    }
+
+    @Test void uneMemoireEpuiseeAuTirageRendToutPuisRepart() throws Exception {
+        erreurAuTirage(new OutOfMemoryError("tas plein"));
+    }
+
+    /** L'économie lève une Error au retrait de la mise : rien n'est pris, mais la réserve et les verrous étaient déjà pris. */
+    @Test void uneErreurAuRetraitDeLaMiseRendLaReserveEtLesVerrous() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        PorteMonnaie cassee = new PorteMonnaie() {
+            public long solde(UUID joueur) { return comptes.solde(joueur); }
+            public boolean retirer(UUID joueur, long centimes) { throw new NoClassDefFoundError("net/milkbowl/vault/economy/Economy"); }
+            public boolean deposer(UUID joueur, long centimes) { return comptes.deposer(joueur, centimes); }
+        };
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, cassee, gains, ecrivain, verrous, confirmations, horloge,
+                Tirage.suite(PERDU), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertThrows(NoClassDefFoundError.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "rien n'est pris au joueur");
+        assertTrue(lots.isEmpty(), "rien à rembourser, rien d'écrit");
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("interrompue par") && l.contains("réserve rendue")), journal.toString());
+    }
+
+    /** La caisse est réglée quand le serveur refuse de planifier la fin avec une Error : les verrous se rendent, le gain reste dû. */
+    @Test void uneErreurApresLeReglementRendLesVerrousEtGardeLeGainDu() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, m -> { });
+        Planificateur refuse = (ticks, action) -> {
+            throw new NoClassDefFoundError("org/bukkit/scheduler/BukkitRunnable");
+        };
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, refuse,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertThrows(NoClassDefFoundError.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000 - 2_500_000 + 490_000, caisse().solde(), "la caisse est réglée, rien n'en est défait");
+        assertEquals(500_000L, comptes.solde(A), "la mise est prise, le gain est dû");
+        assertEquals(2_500_000, gains.totalDu(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("la caisse est déjà réglée")), journal.toString());
+        gains.connexion(A);
+        assertEquals(3_000_000L, comptes.solde(A));
+        assertEquals(0, gains.totalDu(A));
+    }
+
+    /** Une Error de l'écrivain pendant l'écriture d'une partie gagnée : le gain dû est déjà en mémoire, les verrous se rendent. */
+    @Test void uneErreurDeLEcritureApresLeReglementRendLesVerrous() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain casse = Ecrivain.synchronePourTests(lot -> {
+            throw new NoClassDefFoundError("com/mysql/cj/jdbc/Driver");
+        });
+        gains = new GainsDus(casse, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, casse, verrous, confirmations, horloge,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertThrows(NoClassDefFoundError.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(0, caisse().reserve());
+        assertEquals(2_500_000, gains.totalDu(A), "le gain est dû, en mémoire");
+    }
+
+    /** L'erreur du tirage et celle du remboursement : les deux sont gardées, la réserve et les verrous sont rendus quand même. */
+    @Test void uneErreurDuRemboursementNEmpecchePasDeRendreLesVerrous() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain casse = Ecrivain.synchronePourTests(lot -> {
+            throw new NoClassDefFoundError("com/mysql/cj/jdbc/Driver");
+        });
+        gains = new GainsDus(casse, comptes, () -> horloge.ms, m -> { });
+        AssertionError tirage = new AssertionError("tirage cassé");
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, casse, verrous, confirmations, horloge,
+                borne -> {
+                    throw tirage;
+                }, () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertSame(tirage, assertThrows(AssertionError.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi())));
+        assertEquals(1, tirage.getSuppressed().length);
+        assertInstanceOf(NoClassDefFoundError.class, tirage.getSuppressed()[0]);
+        assertEquals(0, caisse().reserve());
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(500_000, gains.totalDu(A), "le remboursement est inscrit en mémoire, dû au joueur");
+    }
+
+    // --- les lignes de la console ne disent « à rendre à la main » que d'un argent que personne ne doit ------------------
+
+    /** Le remboursement est inscrit en mémoire, seule son écriture lève : il reste dû, versé à la connexion, rien à rendre à la main. */
+    @Test void unRemboursementInscritMaisPasEcritResteDuEtLaLigneLeDit() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        boolean[] enPanne = {true};
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lot -> {
+            if (enPanne[0]) {
+                throw new IllegalStateException("base absente");
+            }
+            lots.add(lot);
+        });
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge,
+                Tirage.suite(), () -> horloge.ms, () -> true, "opale", journal::add);   // aucun tirage : il lève
+        Machine m = machine(1);
+        assertThrows(IllegalStateException.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertEquals(500_000, gains.totalDu(A), "la mise est due au joueur");
+        assertTrue(journal.stream().anyMatch(l -> l.contains("reste due") && l.contains("prochaine connexion")
+                && l.contains("rien à rendre à la main")), journal.toString());
+        assertTrue(journal.stream().noneMatch(l -> l.contains("PAS rendue")), journal.toString());
+        enPanne[0] = false;
+        gains.connexion(A);
+        assertEquals(1_000_000L, comptes.solde(A), "payée à la connexion");
+        assertEquals(0, gains.totalDu(A));
+    }
+
+    /** Le remboursement n'a pas pu s'inscrire du tout : personne ne doit rien au joueur, c'est bien à rendre à la main. */
+    @Test void unRemboursementPasInscritEstADonnerALaMain() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> {
+            throw new IllegalStateException("horloge en panne");
+        }, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge,
+                Tirage.suite(), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertThrows(IllegalStateException.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertEquals(0, gains.totalDu(A));
+        assertEquals(500_000L, comptes.solde(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("PAS rendue") && l.contains("à rendre à la main")), journal.toString());
+        assertFalse(m.occupee());
+        assertEquals(0, caisse().reserve());
+    }
+
+    /** Une partie gagnée dont seule l'écriture lève : le gain dû est en mémoire, versé à la prochaine connexion. */
+    @Test void unGainInscritMaisPasEcritResteDuEtLaLigneLeDit() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain casse = Ecrivain.synchronePourTests(lot -> {
+            throw new IllegalStateException("base absente");
+        });
+        gains = new GainsDus(casse, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, casse, verrous, confirmations, horloge,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        assertTrue(s.jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertEquals(2_500_000, gains.totalDu(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("son écriture a levé") && l.contains("reste dû")
+                && l.contains("prochaine connexion") && l.contains("rien à rendre à la main")), journal.toString());
+        assertTrue(journal.stream().noneMatch(l -> l.contains("n'a PAS pu s'inscrire")), journal.toString());
+    }
+
+    /** Le gain n'a pas pu s'inscrire du tout : c'est à rendre à la main, et la ligne le dit. */
+    @Test void unGainPasInscritEstADonnerALaMain() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> {
+            throw new IllegalStateException("horloge en panne");
+        }, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        assertTrue(s.jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertEquals(0, gains.totalDu(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("n'a PAS pu s'inscrire") && l.contains("à rendre à la main")),
+                journal.toString());
     }
 
     // --- l'argent ne se crée ni ne se perd, même en panne ----------------------------------------------------------

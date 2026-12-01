@@ -27,6 +27,7 @@ import java.util.Set;
  * @param mises           mises proposées, en centimes, de la plus petite à la plus grande
  * @param refusBaseSecondes une nouvelle partie est refusée quand la plus ancienne écriture en base attend depuis plus
  *                          longtemps que ça (ou dès qu'une écriture échoue)
+ * @param verificationVerrouSecondes temps minimum entre deux contrôles du verrou des tables, lancés par les parties
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
@@ -35,7 +36,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
                        int distanceRendu, int distanceEtiquette, int delaiGainsDusTicks, int refusBaseSecondes,
-                       Map<String, Son> sons) {
+                       int verificationVerrouSecondes, Map<String, Son> sons) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -87,6 +88,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "rendu.distance-etiquette", 1),
                 entier(c, "gains-dus.delai-connexion-ticks", 0),
                 entier(c, "base.refus-apres-secondes", 1),
+                entier(c, "base.verification-verrou-secondes", 1),
                 sons(c));
     }
 

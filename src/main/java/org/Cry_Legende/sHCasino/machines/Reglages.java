@@ -1,0 +1,115 @@
+package org.Cry_Legende.sHCasino.machines;
+
+import org.Cry_Legende.sHCasino.FilPrincipal;
+import org.Cry_Legende.sHCasino.donnees.Ecrivain;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Les réglages qu'un propriétaire change sur sa machine : l'ouvrir ou la fermer, et choisir sa mise. Chaque changement
+ * est fait en mémoire puis écrit en base (la machine entière, d'un seul coup).
+ *
+ * <p>Ne sert que sur le fil du serveur. Celui qui appelle (le menu du propriétaire) a déjà vérifié que la machine est
+ * encore posée, que le casino est prêt et que le joueur a le droit de la régler : rien de tout cela n'est refait ici.
+ * L'écriture d'une machine ne se refuse jamais quand la base est lente (R24) : si l'écrivain est arrêté, il journalise la
+ * ligne perdue et le réglage ne vaut que jusqu'au prochain redémarrage.
+ */
+public final class Reglages {
+
+    /** Pourquoi un réglage est refusé ; chaque raison a son message dans messages.yml. */
+    public enum Echec {
+        /** L'île a déjà autant de machines ouvertes que le serveur le permet. */
+        MAX_OUVERTES,
+        /** Une partie tourne sur la machine : on n'y touche pas avant sa fin. */
+        PARTIE_EN_COURS,
+        /** Le jeu de la machine n'a pas de moteur : elle reste fermée. */
+        JEU_INDISPONIBLE
+    }
+
+    /**
+     * Le résultat d'un réglage : {@code echec} est null quand il est fait. {@code ouvertes} et {@code max} ne servent que pour
+     * {@link Echec#MAX_OUVERTES} (les machines déjà ouvertes sur l'île, et le plus qu'elle puisse en ouvrir).
+     */
+    public record Issue(Echec echec, int ouvertes, int max) {
+
+        public boolean ok() {
+            return this.echec == null;
+        }
+    }
+
+    private static final Issue FAIT = new Issue(null, 0, 0);
+
+    private final Registre registre;
+    private final Ecrivain ecrivain;
+    private final String serveur;
+
+    /** @param serveur nom du serveur, écrit avec chaque machine */
+    public Reglages(Registre registre, Ecrivain ecrivain, String serveur) {
+        this.registre = Objects.requireNonNull(registre, "registre");
+        this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
+        this.serveur = Objects.requireNonNull(serveur, "serveur");
+    }
+
+    /**
+     * Ouvre la machine si elle est fermée, la ferme si elle est ouverte. Fermer reste toujours possible hors partie ; ouvrir
+     * demande un jeu qui a un moteur et une île qui n'a pas déjà {@code maxOuvertes} machines ouvertes.
+     *
+     * @param jeuDisponible vrai quand le jeu du modèle de la machine a un moteur ({@link Jeux})
+     */
+    public Issue basculer(Machine m, int maxOuvertes, boolean jeuDisponible) {
+        FilPrincipal.verifier("ouverture d'une machine");
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        if (!m.ouverte()) {
+            if (!jeuDisponible) {
+                return new Issue(Echec.JEU_INDISPONIBLE, 0, 0);
+            }
+            int ouvertes = this.registre.ouvertes(m.ile());
+            if (ouvertes >= maxOuvertes) {
+                return new Issue(Echec.MAX_OUVERTES, ouvertes, maxOuvertes);
+            }
+        }
+        m.ouverte(!m.ouverte());
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        return FAIT;
+    }
+
+    /**
+     * Passe à la mise d'à côté dans {@code mises} (triée, de la plus petite à la plus grande), en boucle : après la plus
+     * grande vient la plus petite. Refusé pendant une partie.
+     *
+     * @param precedente vrai pour la mise plus petite, faux pour la plus grande
+     */
+    public Issue changerMise(Machine m, List<Long> mises, boolean precedente) {
+        FilPrincipal.verifier("mise d'une machine");
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        m.mise(voisine(mises, m.mise(), precedente));
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        return FAIT;
+    }
+
+    /**
+     * La mise d'à côté dans la liste triée, en boucle ; une mise que le staff a retirée de la liste rejoint la plus proche du
+     * bon côté.
+     */
+    static long voisine(List<Long> mises, long actuelle, boolean precedente) {
+        if (precedente) {
+            for (int i = mises.size() - 1; i >= 0; i--) {
+                if (mises.get(i) < actuelle) {
+                    return mises.get(i);
+                }
+            }
+            return mises.get(mises.size() - 1);
+        }
+        for (long mise : mises) {
+            if (mise > actuelle) {
+                return mise;
+            }
+        }
+        return mises.get(0);
+    }
+}

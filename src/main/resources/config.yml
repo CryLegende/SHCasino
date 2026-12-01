@@ -42,6 +42,9 @@ base:
   # Une nouvelle partie est refusée dès qu'une écriture en base échoue, ou quand la plus ancienne écriture en attente
   # attend depuis plus de ce nombre de secondes
   refus-apres-secondes: 10
+  # Temps minimum entre deux contrôles du verrou des tables, en secondes. Le contrôle est lancé par une partie ou un mouvement
+  # de caisse demandé, jamais seul : sans joueur qui joue, il n'y en a aucun
+  verification-verrou-secondes: 60
 
 jouer:
   # Permission qu'il faut pour jouer (vide = aucune)

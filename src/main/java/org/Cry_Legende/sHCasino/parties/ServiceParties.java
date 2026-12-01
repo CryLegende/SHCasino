@@ -42,7 +42,9 @@ import java.util.function.LongSupplier;
  *
  * <p>Rien n'est réservé pendant l'animation : seul le gain dû attend sa fin, où il est payé ({@link GainsDus#solder}, sans
  * jamais l'attendre), ou à la prochaine connexion si le joueur est parti. Tout chemin qui refuse ou annule une partie après
- * la réserve rend la réserve et les verrous ; une mise déjà prise revient par un gain dû « remboursement ».
+ * la prise des verrous rend la réserve et les verrous ; une mise déjà prise revient par un gain dû « remboursement ». Cela
+ * vaut aussi pour une {@link Error} (fournisseur d'économie cassé, classe introuvable…) : rien ne reste coincé, puis l'erreur
+ * repart telle quelle, une {@link VirtualMachineError} comprise.
  */
 public final class ServiceParties {
 
@@ -132,8 +134,10 @@ public final class ServiceParties {
      * Un clic de {@code joueur} sur {@code machine} : refus, ou partie tirée et réglée tout de suite, dont la fin (verrous
      * rendus, retour au joueur, versement du gain) part dans {@code dureeTicks} ticks par {@code suites}.
      *
-     * @throws RuntimeException seulement si le tirage échoue : la réserve et les verrous sont alors rendus, et la mise, déjà
-     *                          prise, revient au joueur par un gain dû « remboursement »
+     * @throws RuntimeException ou {@link Error} si la partie est interrompue après la prise des verrous (le tirage échoue,
+     *                          une erreur vient d'ailleurs) : la réserve et les verrous sont rendus, et la mise, si elle est
+     *                          déjà prise et pas encore réglée dans la caisse, revient au joueur par un gain dû
+     *                          « remboursement » ; l'exception ou l'erreur est ensuite relancée telle quelle
      */
     public Resultat jouer(UUID joueur, Machine machine, ProfilSous profil, Regles regles, int dureeTicks, Suites suites) {
         FilPrincipal.verifier("partie de machine à sous");
@@ -165,52 +169,67 @@ public final class ServiceParties {
         }
         // l'argent va bouger : la machine et le joueur sont pris d'abord, et rendus sur tout chemin qui s'arrête en route
         this.verrous.prendre(joueur, machine);
-        if (!caisse.reserver(gainMax)) {
-            this.verrous.rendre(joueur, machine);
-            return Resultat.refuse(Refus.CAISSE);
-        }
-        if (!prendreLaMise(joueur, mise, machine)) {
-            caisse.liberer(gainMax);
-            this.verrous.rendre(joueur, machine);
-            return Resultat.refuse(Refus.SOLDE);
-        }
-        ResultatSous tire;
-        long gain;
-        Operation.PartieJouee partie;
+        Etape etape = Etape.VERROUILLEE;
         try {
-            tire = profil.tirer(this.tirage);
-            gain = ProfilSous.gain(mise, tire.multiplicateurCentiemes());
+            if (!caisse.reserver(gainMax)) {
+                this.verrous.rendre(joueur, machine);
+                return Resultat.refuse(Refus.CAISSE);
+            }
+            etape = Etape.RESERVEE;
+            if (!prendreLaMise(joueur, mise, machine)) {
+                caisse.liberer(gainMax);
+                etape = Etape.VERROUILLEE;
+                this.verrous.rendre(joueur, machine);
+                return Resultat.refuse(Refus.SOLDE);
+            }
+            etape = Etape.MISE_PRISE;
+            ResultatSous tire = profil.tirer(this.tirage);
+            long gain = ProfilSous.gain(mise, tire.multiplicateurCentiemes());
             if (gain > gainMax) {
                 throw new IllegalStateException("gain de " + gain + " au-dessus du plus gros possible (" + gainMax + ")");
             }
             long id = Identifiants.prochain();
-            partie = new Operation.PartieJouee(id, machine.id(), machine.ile(), joueur, Modeles.MACHINE_A_SOUS, mise, taxe,
-                    gain, resultat(profil, tire), this.horloge.getAsLong());
-        } catch (RuntimeException e) {
-            annuler(joueur, machine, caisse, gainMax, mise, e);
-            throw e;
+            Operation.PartieJouee partie = new Operation.PartieJouee(id, machine.id(), machine.ile(), joueur,
+                    Modeles.MACHINE_A_SOUS, mise, taxe, gain, resultat(profil, tire), this.horloge.getAsLong());
+            caisse.payerSurReserve(gainMax, gain);
+            etape = Etape.REGLEE;   // la réserve est rendue et le gain sorti de la caisse : rien de la caisse ne se défait plus
+            caisse.encaisser(mise - taxe);
+            List<Operation> lignes = new ArrayList<>(3);
+            lignes.add(partie);
+            lignes.add(new Operation.SoldeCaisse(machine.ile(), caisse.solde(), partie.date()));
+            if (gain > machine.record().gain()) {
+                machine.record(new Machine.RecordGain(gain, joueur, partie.date()));
+                lignes.add(machine.instantane(this.serveur));
+            }
+            Long gainDu = ecrire(joueur, gain, partie.id(), lignes);
+            Fin fin = new Fin(joueur, machine, profil, tire, mise, gain, partie.id());
+            try {
+                this.planificateur.apres(dureeTicks, () -> finir(fin, gainDu, suites));
+            } catch (RuntimeException e) {
+                // le serveur ne planifie plus rien (plugin en arrêt) : la partie est réglée et écrite, les verrous se rendent
+                // tout de suite et le gain reste dû, payé à la prochaine connexion
+                this.verrous.rendre(joueur, machine);
+                dire("fin de la partie " + partie.id() + " impossible à planifier (" + e + "), verrous rendus"
+                        + (gainDu == null ? "" : ", gain dû " + gainDu + " gardé pour la prochaine connexion"));
+            }
+            return new Resultat(null, tire, mise, gain, partie.id());
+        } catch (Throwable interruption) {
+            // exception ou erreur : rien ne doit rester coincé (verrous, réserve, mise), puis elle repart telle quelle
+            rattraper(interruption, etape, joueur, machine, caisse, gainMax, mise);
+            throw interruption;
         }
-        caisse.payerSurReserve(gainMax, gain);
-        caisse.encaisser(mise - taxe);
-        List<Operation> lignes = new ArrayList<>(3);
-        lignes.add(partie);
-        lignes.add(new Operation.SoldeCaisse(machine.ile(), caisse.solde(), partie.date()));
-        if (gain > machine.record().gain()) {
-            machine.record(new Machine.RecordGain(gain, joueur, partie.date()));
-            lignes.add(machine.instantane(this.serveur));
-        }
-        Long gainDu = ecrire(joueur, gain, partie.id(), lignes);
-        Fin fin = new Fin(joueur, machine, profil, tire, mise, gain, partie.id());
-        try {
-            this.planificateur.apres(dureeTicks, () -> finir(fin, gainDu, suites));
-        } catch (RuntimeException e) {
-            // le serveur ne planifie plus rien (plugin en arrêt) : la partie est réglée et écrite, les verrous se rendent
-            // tout de suite et le gain reste dû, payé à la prochaine connexion
-            this.verrous.rendre(joueur, machine);
-            dire("fin de la partie " + partie.id() + " impossible à planifier (" + e + "), verrous rendus"
-                    + (gainDu == null ? "" : ", gain dû " + gainDu + " gardé pour la prochaine connexion"));
-        }
-        return new Resultat(null, tire, mise, gain, partie.id());
+    }
+
+    /** Où en est une partie dont les verrous sont pris, c'est-à-dire ce qu'il y a à rendre si elle s'arrête là. */
+    private enum Etape {
+        /** Seuls les verrous sont pris. */
+        VERROUILLEE,
+        /** Le plus gros gain est réservé dans la caisse. */
+        RESERVEE,
+        /** La mise est prise au joueur, la réserve tient encore. */
+        MISE_PRISE,
+        /** La caisse a payé le gain sur la réserve : seuls les verrous sont encore à rendre. */
+        REGLEE
     }
 
     /** « trois:charbon charbon charbon charbon » : la combinaison puis les symboles des trois rouleaux. */
@@ -249,6 +268,7 @@ public final class ServiceParties {
      * rendre les verrous.
      */
     private Long ecrire(UUID joueur, long gain, long partie, List<Operation> lignes) {
+        int dusAvant = gain > 0 ? this.gains.enAttente() : 0;
         try {
             if (gain > 0) {
                 return this.gains.creer(joueur, gain, RAISON_PARTIE, partie, lignes).id();
@@ -257,39 +277,86 @@ public final class ServiceParties {
                 dire("partie " + partie + " jouée mais pas écrite, l'écriture est arrêtée");
             }
         } catch (RuntimeException e) {
-            dire("partie " + partie + " de " + joueur + " réglée mais son écriture a levé (" + e + ")"
-                    + (gain > 0 ? ", gain de " + Prix.ecrire(gain) + " à vérifier dans les gains dus" : ""));
+            String gainDit = "";
+            if (gain > 0) {
+                // le gain dû se met en mémoire avant son écriture : si seule l'écriture a levé, il existe et sera payé
+                gainDit = this.gains.enAttente() > dusAvant
+                        ? ", son gain de " + Prix.ecrire(gain) + " reste dû (inscrit en mémoire, pas en base) et sera versé à la"
+                        + " prochaine connexion du joueur, rien à rendre à la main"
+                        : ", son gain de " + Prix.ecrire(gain) + " n'a PAS pu s'inscrire dans les gains dus : à rendre à la main";
+            }
+            dire("partie " + partie + " de " + joueur + " réglée mais son écriture a levé (" + e + ")" + gainDit);
         }
         return null;
     }
 
-    /** La mise est prise mais la partie ne peut pas se tirer : la réserve, la mise et les verrous sont rendus. */
-    private void annuler(UUID joueur, Machine machine, Caisse caisse, long gainMax, long mise, RuntimeException cause) {
+    /**
+     * Une exception ou une erreur interrompt la partie : ce qui est encore à rendre l'est, la réserve, la mise (par un gain dû
+     * « remboursement ») puis les verrous, chaque étape sans empêcher les suivantes. L'appelant relance ensuite l'erreur ;
+     * même une {@link VirtualMachineError} qui frapperait pendant ce rattrapage laisse les verrous se rendre.
+     */
+    private void rattraper(Throwable cause, Etape etape, UUID joueur, Machine machine, Caisse caisse, long gainMax, long mise) {
         try {
-            caisse.liberer(gainMax);
-        } catch (RuntimeException e) {
-            cause.addSuppressed(e);
+            if (etape == Etape.RESERVEE || etape == Etape.MISE_PRISE) {
+                essayer(cause, () -> caisse.liberer(gainMax));
+            }
+            if (etape == Etape.MISE_PRISE) {
+                essayer(cause, () -> rembourser(joueur, mise, machine, cause));
+            }
+        } finally {
+            essayer(cause, () -> this.verrous.rendre(joueur, machine));
+            dire("partie de " + joueur + " sur la machine " + machine.id() + " interrompue par " + cause + " : verrous rendus"
+                    + (etape == Etape.RESERVEE || etape == Etape.MISE_PRISE ? ", réserve rendue" : "")
+                    + (etape == Etape.REGLEE ? ", la caisse est déjà réglée et rien n'en est défait : un gain de la partie"
+                    + " inscrit dans les gains dus est versé à la prochaine connexion du joueur, à vérifier avant de rendre"
+                    + " quoi que ce soit à la main" : ""));
         }
-        rembourser(joueur, mise, machine, cause);
-        this.verrous.rendre(joueur, machine);
     }
 
-    /** La mise revient par un gain dû, payé tout de suite si le joueur est là (sans l'attendre), sinon à sa connexion. */
-    private void rembourser(UUID joueur, long mise, Machine machine, RuntimeException cause) {
+    /** Une étape du rattrapage : sa panne est gardée avec l'erreur d'origine et n'arrête pas les suivantes (sauf mémoire épuisée). */
+    private static void essayer(Throwable cause, Runnable travail) {
+        try {
+            travail.run();
+        } catch (VirtualMachineError e) {
+            garder(cause, e);
+            throw e;
+        } catch (Throwable e) {
+            garder(cause, e);
+        }
+    }
+
+    private static void garder(Throwable cause, Throwable autre) {
+        if (autre != cause) {
+            cause.addSuppressed(autre);
+        }
+    }
+
+    /**
+     * La mise revient par un gain dû, payé tout de suite si le joueur est là (sans l'attendre), sinon à sa connexion. Si
+     * l'inscription lève, la ligne dit si le gain dû existe quand même en mémoire (c'est le cas quand seule l'écriture en base
+     * a levé : il reste dû et sera versé à la prochaine connexion) ou si le joueur n'a rien (à rendre à la main).
+     */
+    private void rembourser(UUID joueur, long mise, Machine machine, Throwable cause) {
         String partie = "partie annulée sur la machine " + machine.id() + " pour " + joueur + " (" + cause + "), mise de "
                 + Prix.ecrire(mise);
+        int dusAvant = this.gains.enAttente();
         GainsDus.GainDu du;
         try {
             du = this.gains.creer(joueur, mise, RAISON_REMBOURSEMENT, null);
         } catch (RuntimeException e) {
-            cause.addSuppressed(e);
-            dire(partie + " PAS rendue, son remboursement n'a pas pu s'inscrire (" + e + ") : à rendre à la main");
+            garder(cause, e);
+            if (this.gains.enAttente() > dusAvant) {
+                dire(partie + " reste due, son remboursement est inscrit en mémoire mais son écriture en base a levé (" + e
+                        + ") : versée à la prochaine connexion du joueur, rien à rendre à la main");
+            } else {
+                dire(partie + " PAS rendue, son remboursement n'a pas pu s'inscrire (" + e + ") : à rendre à la main");
+            }
             return;
         }
         try {
             this.gains.solder(du.id(), verse -> { });
         } catch (RuntimeException e) {
-            cause.addSuppressed(e);
+            garder(cause, e);
             dire(partie + " gardée en gain dû " + du.id() + " (" + e + "), versée à la prochaine connexion");
             return;
         }
