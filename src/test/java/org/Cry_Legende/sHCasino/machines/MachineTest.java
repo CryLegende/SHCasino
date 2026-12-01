@@ -3,6 +3,7 @@ package org.Cry_Legende.sHCasino.machines;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -113,7 +114,7 @@ class MachineTest {
         Operation.MachineEcrite e = table.instantane("opale");
         assertEquals(new Operation.MachineEcrite(7, "opale", "superiorworld", 10, 64, -3, "casino_table_roulette", ILE, true,
                 500_000, "europeenne", null, 0, null, null, 1_000L), e, "le jeu ne s'écrit pas en base");
-        assertEquals(16, Operation.MachineEcrite.class.getRecordComponents().length, "pas de colonne de jeu");
+        assertEquals(17, Operation.MachineEcrite.class.getRecordComponents().length, "une colonne de mises, pas de colonne de jeu");
 
         Machine relue = Machine.depuis(e, "machine-a-sous");
         assertEquals("machine-a-sous", relue.jeu());
@@ -126,5 +127,26 @@ class MachineTest {
         Machine m = simple();
         assertFalse(m.retiree());
         assertFalse(m.occupee());
+    }
+
+    /** Les mises d'une table de duel se gardent en base, de la plus petite à la plus grande ; une valeur illisible ne perd pas la machine. */
+    @Test
+    void lesMisesPermisesSeGardentEnBase() {
+        Machine m = new Machine(7, new CleBloc("superiorworld", 10, 64, -3), "casino_pile_ou_face", ILE, true, 500_000, "5", null,
+                Machine.RecordGain.AUCUN, 1_000L, "pile-ou-face", List.of(500_000L, 100_000L));
+        assertEquals(List.of(100_000L, 500_000L), m.mises());
+        assertEquals("100000,500000", m.instantane("opale").mises());
+        m.mises(List.of());
+        assertNull(m.instantane("opale").mises());
+        m.mises(java.util.Arrays.asList(500_000L, 0L, -5L, 500_000L, 100_000L));
+        assertEquals(List.of(100_000L, 500_000L), m.mises(), "sans doublon ni valeur qui n'est pas positive");
+        Operation.MachineEcrite ecrite = new Operation.MachineEcrite(1, "opale", "w", 0, 0, 0, "m", ILE, false, 100, "p", null, 0,
+                null, null, 0, "500000,abc,100000,100000");
+        assertEquals(List.of(100_000L, 500_000L), Machine.depuis(ecrite).mises());
+        assertEquals(List.of(), Machine.depuis(new Operation.MachineEcrite(1, "opale", "w", 0, 0, 0, "m", ILE, false, 100, "p", null,
+                0, null, null, 0, "abc")).mises());
+        assertNull(new Operation.MachineEcrite(1, "opale", "w", 0, 0, 0, "m", ILE, false, 100, "p", null, 0, null, null, 0).mises(),
+                "le constructeur à seize composantes ne choisit aucune mise");
+        assertEquals(List.of(), simple().mises());
     }
 }

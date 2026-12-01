@@ -130,6 +130,47 @@ class BaseDeDonneesTest {
         assertNull(lues.get(1).recordDate());
     }
 
+    @Test void lesMisesDUneTableSEcriventEtSeRelisent() throws SQLException {
+        Operation.MachineEcrite avec = new Operation.MachineEcrite(5, "opale", "ile_monde", 20, 64, 0, "casino_pile_ou_face", ILE, true,
+                500_000, "5", null, 0, null, null, 1_699_000_000_000L, "100000,500000");
+        Operation.MachineEcrite sans = new Operation.MachineEcrite(6, "opale", "ile_monde", 21, 64, 0, "casino_pile_ou_face", ILE, true,
+                500_000, "5", null, 0, null, null, 1_699_000_000_000L, null);
+        this.base.cible().ecrire(List.of(avec, sans));
+        assertEquals(List.of(avec, sans), new Lectures(this.base).machines("opale"));
+        assertEquals("100000,500000", new Lectures(this.base).machines("opale").get(0).mises());
+        assertNull(new Lectures(this.base).machines("opale").get(1).mises());
+        this.base.cible().ecrire(List.of(new Operation.MachineEcrite(5, "opale", "ile_monde", 20, 64, 0, "casino_pile_ou_face", ILE,
+                true, 500_000, "5", null, 0, null, null, 1_699_000_000_000L, null)));
+        assertNull(new Lectures(this.base).machines("opale").get(0).mises(), "toutes les mises : la colonne revient à null");
+    }
+
+    /** Une base créée avant les mises reçoit la colonne au démarrage, sans rien perdre, et un deuxième démarrage ne change rien. */
+    @Test void uneTableCreeeAvantLesMisesLesRecoit() throws SQLException {
+        JdbcDataSource source = new JdbcDataSource();
+        source.setURL("jdbc:h2:mem:ancienne" + NUMERO.incrementAndGet() + ";MODE=MariaDB;DB_CLOSE_DELAY=-1");
+        source.setUser("sa");
+        BaseDeDonnees ancienne = BaseDeDonnees.surSource(source, "casino_");
+        Sql sql = new Sql("casino_");
+        List<String> vieux = schemaPourH2().stream()
+                .map(r -> r.startsWith("CREATE TABLE IF NOT EXISTS casino_machines")
+                        ? r.replace("mises VARCHAR(255) NULL, ", "") : r).toList();
+        assertFalse(vieux.get(0).contains("mises"));
+        ancienne.executer(vieux);
+        ancienne.executer(List.of("INSERT INTO casino_machines (id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, "
+                + "record_gain, record_joueur, record_date, pose) VALUES (1, 'opale', 'ile_monde', 10, 64, -12, "
+                + "'casino_machine_classique', '" + ILE + "', TRUE, 500000, 'classique', 'La Rouge', 12500000, '" + JOUEUR
+                + "', 1700000000000, 1699000000000)"));
+        assertEquals(1, sql.miseAJour().size());
+        ancienne.executer(sql.miseAJour());
+        ancienne.executer(sql.miseAJour());
+        Operation.MachineEcrite avec = new Operation.MachineEcrite(2, "opale", "ile_monde", 11, 64, 0, "casino_pile_ou_face", ILE,
+                true, 500_000, "5", null, 0, null, null, 1L, "100000,2500000");
+        ancienne.cible().ecrire(List.of(avec));
+        List<Operation.MachineEcrite> lues = new Lectures(ancienne).machines("opale");
+        assertEquals(List.of(machine(1, 10, ILE), avec), lues);
+        ancienne.close();
+    }
+
     @Test void uneMachineEcriteDeNouveauEstMiseAJour() throws SQLException {
         Operation.MachineEcrite avant = machine(1, 10, ILE);
         Operation.MachineEcrite apres = new Operation.MachineEcrite(1, "opale", "ile_monde", 10, 64, -12,

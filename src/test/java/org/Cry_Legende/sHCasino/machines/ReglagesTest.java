@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReglagesTest {
@@ -211,5 +212,87 @@ class ReglagesTest {
         assertEquals(50_000_000, Reglages.voisine(MISES, 10, true), "…et la précédente fait le tour");
         assertEquals(100_000, Reglages.voisine(MISES, 99_000_000, false), "une mise au-dessus de la liste fait le tour");
         assertEquals(50_000_000, Reglages.voisine(MISES, 99_000_000, true));
+    }
+
+    // --- Pile ou Face --------------------------------------------------------------------------------------------------
+
+    Machine table(long id, String profil) {
+        Machine m = new Machine(id, new CleBloc("superiorworld", (int) id * 3, 64, 0), "casino_pile_ou_face", ILE, true, 500_000,
+                profil, null, Machine.RecordGain.AUCUN, 0L, "pile-ou-face");
+        registre.ajouter(m);
+        return m;
+    }
+
+    @Test void basculerUneMiseLaRetireOuLaRemet() {
+        List<Machine> apres = new ArrayList<>();
+        Reglages r = new Reglages(registre, Ecrivain.synchronePourTests(lots::add), "opale", apres::add);
+        Machine m = table(1, "5");
+        assertTrue(r.basculerMise(m, 500_000, MISES).ok());
+        assertEquals(List.of(100_000L, 2_500_000L, 12_500_000L, 50_000_000L), m.mises());
+        assertEquals("100000,2500000,12500000,50000000", ((Operation.MachineEcrite) lots.get(0).get(0)).mises());
+        assertTrue(r.basculerMise(m, 500_000, MISES).ok());
+        assertEquals(List.of(), m.mises(), "la liste complète s'écrit vide");
+        assertNull(((Operation.MachineEcrite) lots.get(1).get(0)).mises());
+        assertEquals(2, apres.size());
+        assertTrue(r.basculerMise(m, 100_000, MISES).ok());
+        assertTrue(r.basculerMise(m, 2_500_000, MISES).ok());
+        assertEquals(List.of(500_000L, 12_500_000L, 50_000_000L), m.mises());
+        assertTrue(r.basculerMise(m, 2_500_000, MISES).ok());
+        assertEquals(List.of(500_000L, 2_500_000L, 12_500_000L, 50_000_000L), m.mises(), "rangée dans l'ordre du serveur");
+    }
+
+    @Test void laDerniereMiseNeSEteintPas() {
+        List<Machine> apres = new ArrayList<>();
+        Reglages r = new Reglages(registre, Ecrivain.synchronePourTests(lots::add), "opale", apres::add);
+        Machine m = table(1, "5");
+        m.mises(List.of(500_000L));
+        Reglages.Issue issue = r.basculerMise(m, 500_000, MISES);
+        assertEquals(Reglages.Echec.DERNIERE_MISE, issue.echec());
+        assertEquals(List.of(500_000L), m.mises());
+        assertTrue(lots.isEmpty());
+        assertTrue(apres.isEmpty());
+    }
+
+    @Test void pendantUnVolRienNeChange() {
+        Machine m = table(1, "5");
+        m.occupee(true);
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, reglages.basculerMise(m, 500_000, MISES).echec());
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, reglages.changerCommission(m, List.of(2, 5, 10), false).echec());
+        assertEquals("5", m.profil());
+        assertEquals(List.of(), m.mises());
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test void laCommissionTourneEnBoucle() {
+        Machine m = table(1, "5");
+        List<Integer> commissions = List.of(2, 5, 10);
+        assertTrue(reglages.changerCommission(m, commissions, false).ok());
+        assertEquals("10", m.profil());
+        assertEquals("10", ((Operation.MachineEcrite) lots.get(0).get(0)).profil());
+        reglages.changerCommission(m, commissions, false);
+        assertEquals("2", m.profil());
+        reglages.changerCommission(m, commissions, false);
+        assertEquals("5", m.profil());
+        reglages.changerCommission(m, commissions, true);
+        assertEquals("2", m.profil());
+        reglages.changerCommission(m, commissions, true);
+        assertEquals("10", m.profil());
+        m.profil("7");
+        reglages.changerCommission(m, commissions, false);
+        assertEquals("10", m.profil());
+        m.profil("x");
+        reglages.changerCommission(m, commissions, false);
+        assertEquals("2", m.profil());
+        m.profil("x");
+        reglages.changerCommission(m, commissions, true);
+        assertEquals("10", m.profil());
+    }
+
+    @Test void uneTableDeDuelRetireeRefuse() {
+        Machine m = table(1, "5");
+        registre.retirer(m);
+        assertEquals(Reglages.Echec.RETIREE, reglages.basculerMise(m, 500_000, MISES).echec());
+        assertEquals(Reglages.Echec.RETIREE, reglages.changerCommission(m, List.of(2, 5, 10), false).echec());
+        assertTrue(lots.isEmpty());
     }
 }

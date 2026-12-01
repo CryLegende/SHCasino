@@ -107,6 +107,7 @@ public final class BaseDeDonnees implements AutoCloseable {
 
     public void creerTables() throws SQLException {
         executer(this.sql.schema());
+        executer(this.sql.miseAJour());
     }
 
     void executer(List<String> requetes) throws SQLException {
@@ -263,6 +264,11 @@ public final class BaseDeDonnees implements AutoCloseable {
                     uuidOuNul(s, 14, m.recordJoueur());
                     longOuNul(s, 15, m.recordDate());
                     s.setLong(16, m.pose());
+                    if (m.mises() == null) {
+                        s.setNull(17, Types.VARCHAR);
+                    } else {
+                        s.setString(17, couper(m.mises(), Sql.LARGEUR_MISES));
+                    }
                     s.executeUpdate();
                 }
                 case Operation.MachineSupprimee m -> {

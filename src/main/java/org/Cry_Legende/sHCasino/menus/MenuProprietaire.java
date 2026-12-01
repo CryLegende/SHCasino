@@ -3,10 +3,12 @@ package org.Cry_Legende.sHCasino.menus;
 import net.kyori.adventure.text.Component;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
+import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.TypeMise;
@@ -17,6 +19,7 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
@@ -27,6 +30,7 @@ import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -122,11 +126,13 @@ public final class MenuProprietaire extends Menu {
                 avecRaison("ouverture", t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
                         : "menus.proprietaire.ouverture.description-fermee", v))),
                 e -> basculer((Player) e.getWhoClicked()));
-        // pour une roulette, la mise est la valeur d'un jeton
-        String mise = Modeles.ROULETTE.equals(jeu()) ? "-roulette" : "";
+        // pour une roulette, la mise est la valeur d'un jeton ; pour le Pile ou Face, elle se règle dans un menu à part avec
+        // la commission
+        boolean duel = Modeles.PILE_OU_FACE.equals(jeu());
+        String mise = Modeles.ROULETTE.equals(jeu()) ? "-roulette" : duel ? "-pile-ou-face" : "";
         poser(c.caseDe("mise"), objetSimple(c.objet("mise", "objet"), t.texte("menus.proprietaire.mise.nom" + mise, v),
                 avecRaison("mise", t.lignes("menus.proprietaire.mise.description" + mise, v))),
-                e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
+                duel ? e -> reglagesDuel((Player) e.getWhoClicked()) : e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
         poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
                 descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))), e -> caisse((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
@@ -203,6 +209,10 @@ public final class MenuProprietaire extends Menu {
             ProfilRoulette profil = JeuRoulette.profil(this.plugin.profilsRoulette(), this.plugin.modeles().get(this.machine.modele()),
                     this.machine.profil(), this.plugin.settings().profilRouletteParDefaut());
             couverture = profil == null ? null : couvertureRoulette(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil);
+        } else if (Modeles.PILE_OU_FACE.equals(jeu)) {
+            // la caisse ne paie jamais un duel : pas de ligne de couverture, seulement ce qu'elle reçoit
+            String ligne = this.plugin.messages().brut("menus.proprietaire.caisse.commission-pile-ou-face", Map.of());
+            couverture = ligne.isEmpty() ? null : this.plugin.messages().texte("menus.proprietaire.caisse.commission-pile-ou-face", Map.of());
         }
         if (couverture == null) {
             return lignes;
@@ -251,13 +261,23 @@ public final class MenuProprietaire extends Menu {
     private Map<String, String> variables() {
         Registre registre = this.plugin.registre();
         Caisse caisse = caisseDeLIle();
-        return Map.of("nom", nom(this.plugin, this.machine),
+        Map<String, String> v = new HashMap<>(Map.of("nom", nom(this.plugin, this.machine),
                 "jeu", nomDuJeu(this.plugin, this.plugin.modeles().get(this.machine.modele())),
                 "mise", Prix.ecrire(this.machine.mise()),
                 "solde", Prix.ecrire(caisse == null ? 0 : caisse.solde()),
                 "disponible", Prix.ecrire(caisse == null ? 0 : caisse.disponible()),
                 "ouvertes", String.valueOf(registre == null ? 0 : registre.ouvertes(this.machine.ile())),
-                "max", String.valueOf(this.plugin.settings().maxOuvertesParIle()));
+                "max", String.valueOf(this.plugin.settings().maxOuvertesParIle())));
+        if (Modeles.PILE_OU_FACE.equals(jeu())) {
+            Settings.PileOuFace duel = this.plugin.settings().pileOuFace();
+            List<Long> permises = JeuPileOuFace.misesPermises(this.machine, duel);
+            v.put("min", Prix.ecrire(permises.get(0)));
+            v.put("max-mise", Prix.ecrire(permises.get(permises.size() - 1)));
+            v.put("nombre", String.valueOf(permises.size()));
+            v.put("total", String.valueOf(duel.mises().size()));
+            v.put("commission", Duels.pourcent(JeuPileOuFace.commission(this.machine, duel)));
+        }
+        return v;
     }
 
     /**
@@ -265,16 +285,30 @@ public final class MenuProprietaire extends Menu {
      * le menu se ferme et le joueur lit pourquoi sous son viseur, avec le son « refus ».
      */
     private boolean gere(Player joueur) {
-        String perdu = !this.plugin.pret() ? Refus.INDISPONIBLE.cle()
-                : this.machine.retiree() ? "sous-titres.machine-retiree"
-                : this.plugin.acces().role(joueur, this.machine.ile()).orElse(Role.VISITEUR) != Role.GESTIONNAIRE
+        return gere(this.plugin, this.machine, joueur);
+    }
+
+    /** Le même contrôle pour le menu de réglages d'une table de duel, qui s'ouvre d'ici : même comportement. */
+    static boolean gere(SHCasino plugin, Machine machine, Player joueur) {
+        String perdu = !plugin.pret() ? Refus.INDISPONIBLE.cle()
+                : machine.retiree() ? "sous-titres.machine-retiree"
+                : plugin.acces().role(joueur, machine.ile()).orElse(Role.VISITEUR) != Role.GESTIONNAIRE
                 ? "sous-titres.plus-gestionnaire" : null;
         if (perdu == null) {
             return true;
         }
         joueur.closeInventory();
-        this.plugin.retours().avertir(joueur, perdu, Map.of());
+        plugin.retours().avertir(joueur, perdu, Map.of());
         return false;
+    }
+
+    /** Pile ou Face : le bouton des mises ouvre le menu des mises activées et de la commission. */
+    private void reglagesDuel(Player joueur) {
+        if (!gere(joueur)) {
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "navigation");
+        new MenuReglagesDuel(this.plugin, this.machine).ouvrir(joueur);
     }
 
     private void basculer(Player joueur) {
@@ -308,6 +342,7 @@ public final class MenuProprietaire extends Menu {
             case MAX_OUVERTES -> "erreur.max-ouvertes";
             case PARTIE_EN_COURS -> "erreur.partie-en-cours";
             case JEU_INDISPONIBLE -> "erreur.jeu-indisponible";
+            case DERNIERE_MISE -> "erreur.derniere-mise";
             case RETIREE -> null;
         };
         if (cle == null) {

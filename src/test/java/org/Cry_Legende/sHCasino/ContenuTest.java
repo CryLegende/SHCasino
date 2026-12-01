@@ -4,6 +4,7 @@ import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.menus.MenuTapis;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -24,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContenuTest {
 
     static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER, MenuTapis.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER);
 
     private static InputStream jar(String nom) {
         return ContenuTest.class.getResourceAsStream("/" + nom);
@@ -57,6 +58,7 @@ class ContenuTest {
         assertEquals(5, contenu.modeles().size());
         assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
         assertEquals(40, contenu.tapis().menu().caseDe("fermer"));
+        assertEquals(20, contenu.pileOuFace().duel().caseDe("pile"));
         assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
                 .contains("base : oui, machines : 0, caisses : 0, gains dus : 0"));
     }

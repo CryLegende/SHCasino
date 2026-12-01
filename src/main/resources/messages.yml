@@ -20,6 +20,7 @@ noms:
     casino_machine_compacte: "Machine à sous Compacte"
     casino_table_roulette: "Table de roulette"
     casino_roulette_seule: "Roulette"
+    casino_pile_ou_face: "Pile ou Face"
   machine-a-sous: "Machine à sous"
   roulette: "Roulette"
   machine: "Machine"
@@ -28,6 +29,11 @@ noms:
     rouge: "rouge"
     noir: "noir"
     vert: "vert"
+  pile-ou-face: "Pile ou Face"
+  # Les deux côtés de la pièce
+  cotes:
+    pile: "Pile"
+    face: "Face"
 
 succes:
   recharge: "&7Configuration &arechargée&7."
@@ -40,6 +46,8 @@ succes:
   partie-gagnee: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
   # Fin d'une manche de roulette gagnée, une fois le gain versé. {numero} = le numéro sorti et sa couleur, {gain} = ce qui est versé
   manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
+  # Duel gagné, une fois le gain versé. {cote} = le côté sorti, {adversaire} = le perdant, {gain} = ce qui est versé
+  duel-gagne: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &a+{gain} Monnaie &7(/money)"
 
 info:
   # Fin d'une partie perdue, dans le chat. Livrée muette : la perte se lit sous le viseur (resultat.perdu), une ligne par
@@ -52,6 +60,15 @@ info:
   manche-perdue: ""
   # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
   jetons-rendus: "&7Manche annulée, tes jetons te sont rendus &8• &a+{montant} Monnaie &7(/money)"
+  # Pile ou Face. Duel ouvert : {cote} = ton côté, {mise}, {secondes} = le temps laissé à un adversaire
+  duel-ouvert: "&7Duel ouvert sur &f{cote} &7pour &e{mise} Monnaie&7, un adversaire a &e{secondes} s &7pour le relever."
+  # Duel perdu (vide = rien dans le chat, le résultat se lit sous le viseur). {cote}, {adversaire}
+  duel-perdu: ""
+  # La mise d'un duel revient. {montant} = ce qui est versé
+  duel-expire: "&7Personne n'a relevé ton défi, ta mise te revient &8• &a+{montant} Monnaie &7(/money)"
+  duel-annule: "&7Duel annulé, ta mise te revient &8• &a+{montant} Monnaie &7(/money)"
+  # Table fermée ou cassée, île supprimée, plugin arrêté
+  duel-ferme: "&7La table de ton duel a fermé, ta mise te revient &8• &a+{montant} Monnaie &7(/money)"
 
 alerte:
   # La caisse n'avait pas assez et aucune partie n'en retient une part. {montant} = ce que la caisse a donné, moins que demandé
@@ -67,6 +84,10 @@ alerte:
   manche-gain-garde: "&7Le &f{numero} &7sort &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
   # Jetons rendus que l'économie n'a pas pu verser tout de suite. {montant}
   jetons-gardes: "&e{montant} Monnaie &7de jetons gardés pour toi, versés à ta prochaine connexion."
+  # Pile ou Face. Gain de duel pas versé tout de suite. {cote}, {adversaire}, {gain}
+  duel-gain-garde: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
+  # Mise rendue que l'économie n'a pas pu verser tout de suite. {montant}
+  duel-mise-gardee: "&e{montant} Monnaie &7de ta mise gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
   prix-vide: "&7Indique un &cmontant&7."
@@ -83,6 +104,8 @@ erreur:
   caisse-vide: "&7La caisse n'a rien de disponible."
   montant-nul: "&7Indique un montant plus grand que &c0&7."
   base: "&7La base de données ne répond pas, réessaie dans un instant."
+  # Pile ou Face : éteindre la dernière mise permise
+  derniere-mise: "&7Il faut au moins une mise activée."
 
 # Raisons d'un refus, sous le viseur ; {mise} la mise de la machine
 refus:
@@ -122,6 +145,10 @@ sous-titres:
   machine-retiree: "&7Cette machine n'existe plus"
   # Le menu ou la fenêtre de la caisse de quelqu'un qui n'a plus le droit de gérer le casino de l'île
   plus-gestionnaire: "&7Tu ne gères plus cette machine"
+  # Pile ou Face, au lancer de la pièce, à celui qui a ouvert le duel. {adversaire}
+  duel-accepte: "&f{adversaire} &7relève ton défi"
+  # Au lancer, à celui qui relève le défi. {joueur}
+  duel-releve: "&7Tu relèves le défi de &f{joueur}"
 
 # Étiquette au-dessus d'une machine ouverte, une ligne par clé dans cet ordre. {nom} = nom de la machine, {mise} = sa mise,
 # {max} = le plus gros multiple de la mise qu'elle paie, {retour} = la part des mises rendue aux joueurs en moyenne,
@@ -184,6 +211,16 @@ resultat-roulette:
     titre: "&6&lGros gain"
     sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
 
+# Fin d'un duel de Pile ou Face sous le viseur des deux joueurs. {cote} = le côté sorti, {gain}, {adversaire}. Un titre vide ne
+# montre que la ligne.
+resultat-pile-ou-face:
+  gagne:
+    titre: "&a&lGagné"
+    sous-titre: "&f{cote} &7sort &8• &a+{gain} Monnaie &7(/money)"
+  perdu:
+    titre: ""
+    sous-titre: "&f{cote} &7sort &8• &7perdu contre &f{adversaire}"
+
 # Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
 # l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus
 # qu'elle puisse en ouvrir
@@ -219,6 +256,12 @@ menus:
         - "&7Ce que vaut un jeton posé par un visiteur."
         - "&8Clic gauche pour la valeur suivante"
         - "&8Clic droit pour la précédente"
+      # Pile ou Face : les mises activées et la commission se règlent dans un menu à part. {min}, {max-mise}, {nombre}, {total}, {commission}
+      nom-pile-ou-face: "&eMises et commission"
+      description-pile-ou-face:
+        - "&7Mises de &e{min} &7à &e{max-mise} &8({nombre} sur {total})"
+        - "&7Commission &e{commission}"
+        - "&8Clic pour les régler"
     caisse:
       nom: "&6Caisse &e{solde}"
       description:
@@ -234,6 +277,8 @@ menus:
       # (couverture-roulette-manque) quand elle ne l'a pas : un tel jeton est alors refusé
       couverture-roulette: "&7Il faut &e{couverture} &7en caisse pour un jeton sur &f{type}"
       couverture-roulette-manque: "&cIl faut {couverture} en caisse pour un jeton sur {type}"
+      # Pile ou Face : la caisse ne paie rien, elle reçoit la part du propriétaire de chaque duel
+      commission-pile-ou-face: "&7Elle reçoit ta part de chaque duel de Pile ou Face."
     fermer:
       nom: "&cFermer le menu"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
@@ -261,6 +306,82 @@ menus:
         - "&8Clic droit pour le reprendre"
     # Écrit sur le bouton cliqué quand la caisse ne couvre pas ce jeton
     refus-caisse: "&cLa caisse ne couvre pas un jeton de plus ici"
+    fermer:
+      nom: "&cFermer le menu"
+  # Menu d'un visiteur. {nom} = nom de la table, {commission}, {attente} = secondes d'attente d'un adversaire, {joueur} = qui a
+  # ouvert le duel, {cote} = son côté, {autre} = le côté libre, {mise}, {gain} = ce que reçoit le gagnant, {secondes} = le temps qui reste
+  pile-ou-face:
+    titre: "&8{nom}"
+    entete:
+      nom-choix: "&6&lPile ou Face"
+      description-choix:
+        - "&7Choisis ta mise, puis ton côté."
+        - "&7Un autre visiteur prend l'autre côté et la pièce décide."
+        - "&7Le gagnant reçoit les deux mises moins &e{commission}&7."
+        - "&8Sans adversaire en {attente} s, ta mise te revient."
+      nom-accepter: "&6Défi de &f{joueur}"
+      description-accepter:
+        - "&7Il a pris &f{cote} &7pour &e{mise}&7."
+        - "&7Mise la même somme sur &f{autre}&7, la pièce décide."
+        - "&7Le gagnant reçoit &a{gain}&7."
+        - "&8Encore {secondes} s pour relever le défi"
+      nom-mien: "&6Ton duel attend un adversaire"
+      description-mien:
+        - "&7Tu as pris &f{cote} &7pour &e{mise}&7."
+        - "&8Encore {secondes} s, sinon ta mise te revient"
+    mise:
+      nom: "&e{mise}"
+      nom-choisie: "&a&l{mise}"
+      description:
+        - "&8Clic pour miser cette somme"
+      description-choisie:
+        - "&aTa mise"
+    cote:
+      nom: "&fPrendre &l{cote}"
+      description:
+        - "&7Mise &e{mise}"
+        - "&7Si &f{cote} &7sort, tu reçois &a{gain}"
+        - "&8Clic pour ouvrir le duel"
+      description-accepter:
+        - "&7Mise &e{mise}"
+        - "&7Si &f{cote} &7sort, tu reçois &a{gain}"
+        - "&8Clic pour relever le défi"
+      nom-pris: "&8{cote} &7pris par &f{joueur}"
+      nom-mien: "&a{cote}&7, ton côté"
+      nom-libre: "&8{cote}&7, en attente d'un adversaire"
+    annuler:
+      nom: "&cAnnuler mon duel"
+      description:
+        - "&7Ta mise de &e{mise} &7te revient."
+    fermer:
+      nom: "&cFermer le menu"
+  # Réglages d'une table pour qui la gère. {taxe} = la taxe du serveur, {commission}, {part} = ce que garde la caisse
+  reglages-pile-ou-face:
+    titre: "&8{nom}"
+    entete:
+      nom: "&6&lMises et commission"
+      description:
+        - "&7Les visiteurs misent une des sommes activées."
+        - "&7La commission est prise sur les deux mises du gagnant"
+        - "&7et va dans la caisse de l'île, moins la taxe du serveur."
+    mise:
+      nom-activee: "&a{mise}"
+      nom-eteinte: "&c{mise}"
+      description-activee:
+        - "&a&lACTIVÉ"
+        - "&8Clic pour l'éteindre"
+      description-eteinte:
+        - "&c&lÉTEINT"
+        - "&8Clic pour l'activer"
+    commission:
+      nom: "&eCommission &6{commission}"
+      description:
+        - "&7Prise sur les deux mises de chaque duel."
+        - "&7Ta caisse garde &e{part}&7, la taxe du serveur &e{taxe}&7."
+        - "&8Clic gauche pour la suivante"
+        - "&8Clic droit pour la précédente"
+    retour:
+      nom: "&7Retour"
     fermer:
       nom: "&cFermer le menu"
 

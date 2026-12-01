@@ -7,6 +7,7 @@ import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
 import org.Cry_Legende.sHCasino.menus.ConfigTapis;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.menus.MenuTapis;
@@ -24,7 +25,7 @@ import java.util.function.Function;
 
 /**
  * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml, les deux
- * fichiers de jeu, modeles.yml, le menu du propriétaire et le tapis de la roulette. Rien n'est gardé à moitié : une erreur
+ * fichiers de jeu, modeles.yml, le menu du propriétaire, le tapis de la roulette et les menus du Pile ou Face. Rien n'est gardé à moitié : une erreur
  * dans un seul fichier lève une exception et le plugin continue avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui
  * n'échange la configuration qu'une fois tout lu).
  *
@@ -33,13 +34,14 @@ import java.util.function.Function;
  *                défaut de config.yml tient sur la roue de chacun de ceux qui sont des roulettes
  * @param menuProprietaire disposition du menu d'une machine pour qui la gère (menus/proprietaire.yml)
  * @param tapis   disposition du tapis de mise d'une roulette (menus/tapis.yml)
+ * @param pileOuFace disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml)
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
                Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles, ConfigMenu menuProprietaire,
-               ConfigTapis tapis) {
+               ConfigTapis tapis, ConfigPileOuFace pileOuFace) {
 
     /**
-     * Lit les sept fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
+     * Lit les huit fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
      * par défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
      * le profil, comme un profil de roulette par défaut qui ne tient pas sur la roue d'un modèle (le message nomme alors
@@ -84,7 +86,9 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
                 fichier -> ConfigMenu.lire(fichier, MenuProprietaire.BOUTONS));
         ConfigTapis tapis = menu(dossier, ressource, MenuTapis.FICHIER, ConfigTapis::lire);
 
-        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis);
+        ConfigPileOuFace pileOuFace = menu(dossier, ressource, ConfigPileOuFace.FICHIER, ConfigPileOuFace::lire);
+
+        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis, pileOuFace);
     }
 
     /** Un fichier de menu du dossier, avec la copie du jar en valeurs par défaut ; une erreur lève une exception qui le nomme. */

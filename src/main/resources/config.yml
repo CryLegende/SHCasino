@@ -6,6 +6,8 @@
 # une caisse : les mises y entrent, les gains en sortent, et elle couvre toujours le plus gros gain possible avant
 # d'accepter une mise. Une taxe est prélevée sur la part du propriétaire. Tout se joue sur la décoration : il n'y a
 # aucune commande pour les joueurs.
+# Pile ou Face : deux visiteurs misent la même somme sur Pile et sur Face, la pièce décide ; le gagnant reçoit les deux
+# mises moins la commission du propriétaire, qui va dans la caisse.
 #
 # Administration (/shcasino, utilisable depuis la console) :
 #   reload                          Recharge config.yml, messages.yml et les fichiers de jeu.
@@ -18,7 +20,7 @@
 #   pause | resume                  Coupe ou rouvre toutes les parties du serveur ; celles en cours se terminent.
 #
 # Permissions :
-#   shcasino.play                   Jouer aux machines et aux roulettes (tout le monde).
+#   shcasino.play                   Jouer aux machines, aux roulettes et au Pile ou Face (tout le monde).
 #   shcasino.admin                  Toutes les sous-commandes d'administration, une par permission
 #                                   shcasino.admin.<sous-commande>.
 # ======================================================================== #
@@ -229,6 +231,8 @@ sons:
   jeton: "BLOCK_CHAIN_PLACE;0.7;1.3"
   # Fin de la prise des mises à la roulette
   rien-ne-va-plus: "BLOCK_BELL_USE;0.7;1.2"
+  # Pièce de Pile ou Face qui retombe sur la table
+  piece: "BLOCK_ANVIL_LAND;0.35;2.0"
   # Choix confirmé dans un menu (seul le joueur l'entend)
   validation: "entity.experience_orb.pickup;0.35;1.2"
   # Clic sur un bouton qui change un réglage

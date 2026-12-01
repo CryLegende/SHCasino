@@ -149,12 +149,13 @@ class SettingsTest {
     void sonsLivres() throws Exception {
         var sons = Settings.lire(jar()).sons();
         assertEquals(Set.of("lancement", "arret-rouleau", "gain", "gros-gain", "perte", "refus", "jeton",
-                "rien-ne-va-plus", "validation", "clic", "navigation"), sons.keySet());
+                "rien-ne-va-plus", "piece", "validation", "clic", "navigation"), sons.keySet());
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), sons.get("gain"));
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 0.6f, 1.0f), sons.get("refus"));
         assertEquals(new Settings.Son("entity.experience_orb.pickup", 0.35f, 1.2f), sons.get("validation"));
         assertEquals(new Settings.Son("ui.button.click", 0.25f, 1.0f), sons.get("clic"));
         assertEquals(new Settings.Son("item.book.page_turn", 0.8f, 1.0f), sons.get("navigation"));
+        assertEquals(new Settings.Son("BLOCK_ANVIL_LAND", 0.35f, 2.0f), sons.get("piece"));
     }
 
     @Test

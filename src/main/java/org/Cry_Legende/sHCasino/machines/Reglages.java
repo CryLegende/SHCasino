@@ -30,7 +30,9 @@ public final class Reglages {
         /** Le jeu de la machine n'a pas de moteur : elle reste fermée. */
         JEU_INDISPONIBLE,
         /** La machine n'est plus posée (cassée, île supprimée) : rien n'est changé ni écrit. */
-        RETIREE
+        RETIREE,
+        /** Pile ou Face : éteindre la dernière mise permise, il en faut au moins une. */
+        DERNIERE_MISE
     }
 
     /**
@@ -113,6 +115,67 @@ public final class Reglages {
             return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
         }
         m.mise(voisine(mises, m.mise(), precedente));
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
+        return FAIT;
+    }
+
+    /**
+     * Pile ou Face : éteint cette mise si la table l'autorise, l'allume sinon (une table sans choix autorise toutes celles de
+     * {@code toutes}). Une liste qui redevient {@code toutes} s'écrit vide. Refusé pour une machine retirée, pendant un duel
+     * (occupée), et pour la dernière mise permise.
+     *
+     * @param toutes les mises du jeu (pile-ou-face.mises), de la plus petite à la plus grande
+     */
+    public Issue basculerMise(Machine m, long mise, List<Long> toutes) {
+        FilPrincipal.verifier("mises d'une table de duel");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        if (!toutes.contains(mise)) {
+            return FAIT;
+        }
+        List<Long> choisies = toutes.stream().filter(m.mises()::contains).toList();
+        List<Long> permises = choisies.isEmpty() ? toutes : choisies;
+        List<Long> suite;
+        if (permises.contains(mise)) {
+            suite = permises.stream().filter(p -> p != mise).toList();
+            if (suite.isEmpty()) {
+                return new Issue(Echec.DERNIERE_MISE, 0, 0);
+            }
+        } else {
+            suite = toutes.stream().filter(p -> p == mise || permises.contains(p)).toList();
+        }
+        m.mises(suite.equals(toutes) ? List.of() : suite);
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
+        return FAIT;
+    }
+
+    /**
+     * Pile ou Face : passe à la commission d'à côté dans {@code commissions} (triée), en boucle ; elle s'écrit dans le profil
+     * de la table. Une table dont le profil n'est pas une de ces commissions prend la plus proche du bon côté, ou la première
+     * (suivante) ou la dernière (précédente) quand il ne se lit pas. Refusé comme {@link #changerMise}.
+     */
+    public Issue changerCommission(Machine m, List<Integer> commissions, boolean precedente) {
+        FilPrincipal.verifier("commission d'une table de duel");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        long actuelle;
+        try {
+            actuelle = Long.parseLong(m.profil().trim());
+        } catch (NumberFormatException illisible) {
+            actuelle = precedente ? Long.MAX_VALUE : Long.MIN_VALUE;
+        }
+        long suivante = voisine(commissions.stream().map(Integer::longValue).toList(), actuelle, precedente);
+        m.profil(String.valueOf(suivante));
         this.ecrivain.ajouter(m.instantane(this.serveur));
         prevenir(m);
         return FAIT;

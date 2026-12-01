@@ -15,10 +15,12 @@ import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.dialogues.DialogBlindness;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
+import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
 import org.Cry_Legende.sHCasino.ile.AccesIle;
 import org.Cry_Legende.sHCasino.ile.FermetureIle;
+import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.ile.SuppressionIle;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.Tirage;
@@ -35,6 +37,7 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
 import org.Cry_Legende.sHCasino.menus.ConfigTapis;
 import org.Cry_Legende.sHCasino.menus.Menu;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
@@ -43,6 +46,7 @@ import org.Cry_Legende.sHCasino.menus.Menus;
 import org.Cry_Legende.sHCasino.parties.Aiguillage;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
@@ -76,7 +80,7 @@ public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
     private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER, MenuTapis.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt, avant d'attendre encore le lot en route
@@ -134,6 +138,9 @@ public final class SHCasino extends JavaPlugin {
     /** La roulette : son jeu (tapis, ce qui se montre d'une manche), créé au démarrage ; ses manches, créées par appliquer(). */
     private volatile JeuRoulette jeuRoulette;
     private volatile ToursRoulette tours;
+    /** Le Pile ou Face : son jeu (menus, ce qui se montre d'un duel), créé au démarrage ; ses duels, créés par appliquer(). */
+    private volatile JeuPileOuFace jeuPileOuFace;
+    private volatile Duels duels;
     /** L'ouverture et la mise des machines, et le guichet de la caisse ; créés par appliquer() avec le reste, jamais avant. */
     private volatile Reglages reglages;
     private volatile Guichet guichet;
@@ -229,6 +236,11 @@ public final class SHCasino extends JavaPlugin {
     /** Disposition du tapis de mise d'une roulette (menus/tapis.yml) ; sans danger sur n'importe quel fil. */
     public ConfigTapis menuTapis() {
         return this.contenu.tapis();
+    }
+
+    /** Disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml) ; sans danger sur n'importe quel fil. */
+    public ConfigPileOuFace menuPileOuFace() {
+        return this.contenu.pileOuFace();
     }
 
     public Economie economie() {
@@ -357,6 +369,16 @@ public final class SHCasino extends JavaPlugin {
         return this.pret ? this.tours : null;
     }
 
+    /** Les duels de Pile ou Face de toutes les tables. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public Duels duels() {
+        return this.pret ? this.duels : null;
+    }
+
+    /** Le jeu du Pile ou Face, créé au démarrage. */
+    public JeuPileOuFace jeuPileOuFace() {
+        return this.jeuPileOuFace;
+    }
+
     /**
      * L'ouverture, la fermeture et la mise des machines d'un propriétaire. Valable seulement quand pret() est vrai, null
      * avant ; fil du serveur. Qui a le droit de les régler se vérifie avant de l'appeler.
@@ -483,6 +505,8 @@ public final class SHCasino extends JavaPlugin {
         this.jeux.enregistrer(new JeuMachineASous(this));
         this.jeuRoulette = new JeuRoulette(this);
         this.jeux.enregistrer(this.jeuRoulette);
+        this.jeuPileOuFace = new JeuPileOuFace(this);
+        this.jeux.enregistrer(this.jeuPileOuFace);
         this.aiguillage = new Aiguillage(this);
         getServer().getPluginManager().registerEvents(this.aiguillage, this);
         if (getServer().getPluginManager().isPluginEnabled("BlockDisplayCreator")) {
@@ -499,12 +523,21 @@ public final class SHCasino extends JavaPlugin {
         this.allumages.eteindre();
         this.pret = false;
         try {
-            // d'abord les manches de roulette en cours de mises : chaque jeton est rendu, la suppression de sa ligne part dans
-            // l'écrivain, qui l'écrit en se vidant plus bas puis verse l'argent sur ce fil (une manche déjà tirée garde ses
-            // gains dus en base, payés à la connexion)
-            ToursRoulette roulette = this.tours;
-            if (roulette != null) {
-                roulette.arreter();
+            try {
+                // d'abord les manches de roulette en cours de mises : chaque jeton est rendu, la suppression de sa ligne part dans
+                // l'écrivain, qui l'écrit en se vidant plus bas puis verse l'argent sur ce fil (une manche déjà tirée garde ses
+                // gains dus en base, payés à la connexion)
+                ToursRoulette roulette = this.tours;
+                if (roulette != null) {
+                    roulette.arreter();
+                }
+            } finally {
+                // puis les duels de Pile ou Face ouverts : leur mise tenue est rendue de même (un duel déjà accepté garde son gain
+                // dû en base, payé à la connexion)
+                Duels ouverts = this.duels;
+                if (ouverts != null) {
+                    ouverts.arreter();
+                }
             }
         } finally {
             try {
@@ -809,6 +842,8 @@ public final class SHCasino extends JavaPlugin {
                 Tirage.securise(), System::currentTimeMillis, this::ecritureSaine, this.serveur, getLogger()::warning);
         ToursRoulette manches = new ToursRoulette(lues, this.argent, aPayer, this.planificateur, Tirage.securise(),
                 System::currentTimeMillis, this::ecritureSaine, this.serveur, this.jeuRoulette, getLogger()::warning);
+        Duels paires = new Duels(lues, this.argent, aPayer, this.planificateur, Tirage.securise(), System::currentTimeMillis,
+                this::ecritureSaine, this::visiteur, this.jeuPileOuFace, getLogger()::warning);
         this.caisses = lues;
         this.gains = aPayer;
         this.registre = posees;
@@ -816,6 +851,7 @@ public final class SHCasino extends JavaPlugin {
         this.confirmations = clics;
         this.parties = service;
         this.tours = manches;
+        this.duels = paires;
         this.reglages = new Reglages(posees, this.ecrivain, this.serveur, this::apresReglage);
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
                 ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning);
@@ -893,6 +929,11 @@ public final class SHCasino extends JavaPlugin {
                 manches.annuler(machine, ToursRoulette.FERMEE);
                 this.jeuRoulette.fermerTapis(machine);
             }
+            Duels paires = this.duels;
+            if (!machine.ouverte() && paires != null) {
+                paires.fermer(machine, Duels.FERMEE);
+                this.jeuPileOuFace.fermerMenus(machine);
+            }
         } finally {
             try {
                 this.affichage.machineChangee(machine);
@@ -900,6 +941,15 @@ public final class SHCasino extends JavaPlugin {
                 this.renduRoulette.tableChangee(machine);
             }
         }
+    }
+
+    /**
+     * Ce joueur peut-il jouer au Pile ou Face sur cette île : il est en ligne et n'est que visiteur de l'île (ni membre ni
+     * gestionnaire) ; faux quand il est parti ou que l'île n'existe plus.
+     */
+    private boolean visiteur(UUID joueur, UUID ile) {
+        Player present = getServer().getPlayer(joueur);
+        return present != null && this.acces.role(present, ile).filter(role -> role == Role.VISITEUR).isPresent();
     }
 
     /** Le jeu de ce modèle dans modeles.yml, null quand le modèle n'y est pas. */

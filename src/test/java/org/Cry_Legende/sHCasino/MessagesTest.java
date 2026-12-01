@@ -527,4 +527,62 @@ class MessagesTest {
         assertFalse(net.kyori.adventure.text.serializer.gson.GsonComponentSerializer.gson().serialize(raison).contains("obfuscated\":true"),
                 "le texte tapé n'est pas brouillé");
     }
+
+    /** Les textes du Pile ou Face : livrés, sans « label : texte », en tutoyant, les gains finissant par la ligne de la monnaie. */
+    @Test
+    void lesTextesDuPileOuFaceSontLivres(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        List<String> cles = List.of("noms.modeles.casino_pile_ou_face", "noms.pile-ou-face", "noms.cotes.pile", "noms.cotes.face",
+                "succes.duel-gagne", "info.duel-ouvert", "info.duel-expire", "info.duel-annule", "info.duel-ferme",
+                "alerte.duel-gain-garde", "alerte.duel-mise-gardee", "erreur.derniere-mise", "sous-titres.duel-accepte",
+                "sous-titres.duel-releve", "resultat-pile-ou-face.gagne.titre", "resultat-pile-ou-face.gagne.sous-titre",
+                "resultat-pile-ou-face.perdu.sous-titre", "menus.proprietaire.mise.nom-pile-ou-face",
+                "menus.proprietaire.caisse.commission-pile-ou-face", "menus.pile-ou-face.titre", "menus.pile-ou-face.entete.nom-choix",
+                "menus.pile-ou-face.entete.nom-accepter", "menus.pile-ou-face.entete.nom-mien", "menus.pile-ou-face.mise.nom",
+                "menus.pile-ou-face.mise.nom-choisie", "menus.pile-ou-face.cote.nom", "menus.pile-ou-face.cote.nom-pris",
+                "menus.pile-ou-face.cote.nom-mien", "menus.pile-ou-face.cote.nom-libre", "menus.pile-ou-face.annuler.nom",
+                "menus.pile-ou-face.fermer.nom", "menus.reglages-pile-ou-face.titre", "menus.reglages-pile-ou-face.entete.nom",
+                "menus.reglages-pile-ou-face.mise.nom-activee", "menus.reglages-pile-ou-face.mise.nom-eteinte",
+                "menus.reglages-pile-ou-face.commission.nom", "menus.reglages-pile-ou-face.retour.nom",
+                "menus.reglages-pile-ou-face.fermer.nom");
+        for (String cle : cles) {
+            String texte = messages.brut(cle, Map.of());
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains(":"), cle + " : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + texte);
+        }
+        for (String cle : List.of("menus.proprietaire.mise.description-pile-ou-face", "menus.pile-ou-face.entete.description-choix",
+                "menus.pile-ou-face.entete.description-accepter", "menus.pile-ou-face.entete.description-mien",
+                "menus.pile-ou-face.mise.description", "menus.pile-ou-face.mise.description-choisie",
+                "menus.pile-ou-face.cote.description", "menus.pile-ou-face.cote.description-accepter",
+                "menus.pile-ou-face.annuler.description", "menus.reglages-pile-ou-face.entete.description",
+                "menus.reglages-pile-ou-face.mise.description-activee", "menus.reglages-pile-ou-face.mise.description-eteinte",
+                "menus.reglages-pile-ou-face.commission.description")) {
+            List<String> lignes = messages.liste(cle);
+            assertFalse(lignes.isEmpty(), cle);
+            for (String ligne : lignes) {
+                assertFalse(ligne.contains(":"), cle + " : " + ligne);
+                assertFalse(ligne.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + ligne);
+            }
+        }
+        // vides à dessein : rien dans le chat du perdant, pas de titre au perdant
+        assertEquals("", messages.brut("info.duel-perdu", Map.of()));
+        assertEquals("", messages.brut("resultat-pile-ou-face.perdu.titre", Map.of()));
+        // un gain finit par la ligne de la monnaie, une seule fois
+        String fin = "&8• &a+25 000 Monnaie &7(/money)";
+        for (String cle : List.of("succes.duel-gagne", "info.duel-expire", "info.duel-annule", "info.duel-ferme",
+                "resultat-pile-ou-face.gagne.sous-titre")) {
+            Map<String, String> v = Map.of("gain", "25 000", "montant", "25 000", "cote", "Face", "adversaire", "BOB");
+            String texte = messages.brut(cle, v);
+            assertTrue(texte.endsWith(fin), cle + " : " + texte);
+            assertEquals(texte.indexOf(fin), texte.lastIndexOf(fin), cle);
+        }
+        // les interrupteurs : vert « ACTIVÉ », rouge « ÉTEINT »
+        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-activee").get(0).equals("&a&lACTIVÉ"));
+        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-eteinte").get(0).equals("&c&lÉTEINT"));
+        assertTrue(messages.brut("menus.reglages-pile-ou-face.mise.nom-activee", Map.of("mise", "5 000")).startsWith("§a")
+                || messages.brut("menus.reglages-pile-ou-face.mise.nom-activee", Map.of("mise", "5 000")).startsWith("&a"));
+        assertTrue(messages.brut("menus.reglages-pile-ou-face.mise.nom-eteinte", Map.of("mise", "5 000")).startsWith("&c")
+                || messages.brut("menus.reglages-pile-ou-face.mise.nom-eteinte", Map.of("mise", "5 000")).startsWith("§c"));
+    }
 }

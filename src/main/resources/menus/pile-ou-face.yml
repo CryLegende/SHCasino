@@ -1,0 +1,74 @@
+# ======================================================================== #
+# Menus du Pile ou Face. duel : le menu qu'un visiteur ouvre d'un clic droit sur une table ouverte, pour choisir sa mise
+# et son côté, relever le défi d'un autre ou annuler le sien. reglages : les mises activées et la commission de la table,
+# ouvert depuis son menu par qui la gère. Les textes sont dans messages.yml (menus.pile-ou-face et
+# menus.reglages-pile-ou-face). Cases de 0 (en haut à gauche) à 26 (en bas à droite).
+# ======================================================================== #
+
+duel:
+  lignes: 3
+  fond: BLACK_STAINED_GLASS_PANE
+  boutons:
+    # Les règles, ou le duel qui attend un adversaire et le temps qui lui reste
+    entete:
+      case: 4
+      objet: GOLD_INGOT
+    # Prendre Pile : ouvrir un duel, ou relever celui d'un autre
+    pile:
+      case: 20
+      objet: BLACK_CONCRETE
+    # Prendre Face
+    face:
+      case: 24
+      objet: RED_CONCRETE
+    # Annuler son propre duel, la mise revient (montré seulement à celui qui l'a ouvert)
+    annuler:
+      case: 22
+      objet: ORANGE_DYE
+    # Fermer le menu
+    fermer:
+      case: 26
+      objet: BARRIER
+  # Une case par mise activée, dans l'ordre de pile-ou-face.mises de config.yml (7 cases, autant que de mises possibles)
+  cases-mises:
+    - 10
+    - 11
+    - 12
+    - 13
+    - 14
+    - 15
+    - 16
+  objet-mise: GOLD_NUGGET
+
+reglages:
+  lignes: 3
+  fond: BLACK_STAINED_GLASS_PANE
+  boutons:
+    # Ce que règlent ces boutons
+    entete:
+      case: 4
+      objet: BOOK
+    # Commission prise sur chaque duel, clic gauche la suivante, clic droit la précédente
+    commission:
+      case: 22
+      objet: GOLD_INGOT
+    # Retour au menu de la table
+    retour:
+      case: 18
+      objet: PAPER
+    # Fermer le menu
+    fermer:
+      case: 26
+      objet: BARRIER
+  # Une case par mise de pile-ou-face.mises : un interrupteur qui prend la couleur de son état, objet-active quand la mise
+  # est activée, objet-eteint sinon
+  cases-mises:
+    - 10
+    - 11
+    - 12
+    - 13
+    - 14
+    - 15
+    - 16
+  objet-active: LIME_DYE
+  objet-eteint: RED_DYE

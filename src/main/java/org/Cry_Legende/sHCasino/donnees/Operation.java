@@ -53,15 +53,27 @@ public sealed interface Operation {
         }
     }
 
-    /** Une machine ou une roulette posée, avec son état : créée la première fois, mise à jour ensuite. */
+    /**
+     * Une machine ou une roulette posée, avec son état : créée la première fois, mise à jour ensuite. {@code mises} : les mises
+     * qu'une table de Pile ou Face autorise, en centimes, de la plus petite à la plus grande, séparées par des virgules
+     * (« 100000,500000 ») ; null = toutes celles de pile-ou-face.mises, et pour les autres jeux.
+     */
     record MachineEcrite(long id, String serveur, String monde, int x, int y, int z, String modele, UUID ile,
                          boolean ouverte, long mise, String profil, String nom, long recordGain, UUID recordJoueur,
-                         Long recordDate, long pose) implements Operation {
+                         Long recordDate, long pose, String mises) implements Operation {
         public MachineEcrite {
             Objects.requireNonNull(serveur, "serveur");
             Objects.requireNonNull(monde, "monde");
             Objects.requireNonNull(modele, "modele");
             Objects.requireNonNull(profil, "profil");
+        }
+
+        /** Une machine sans mises choisies (toutes celles du jeu). */
+        public MachineEcrite(long id, String serveur, String monde, int x, int y, int z, String modele, UUID ile,
+                             boolean ouverte, long mise, String profil, String nom, long recordGain, UUID recordJoueur,
+                             Long recordDate, long pose) {
+            this(id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, recordGain, recordJoueur, recordDate, pose,
+                    null);
         }
     }
 

@@ -3,6 +3,8 @@ package org.Cry_Legende.sHCasino.machines;
 import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -31,6 +33,7 @@ public final class Machine {
     private long mise;
     private String profil;
     private String nom;
+    private List<Long> mises;
     private RecordGain record;
     private volatile boolean occupee;
     /** Lu et écrit sous {@code synchronized (this)} seulement, avec l'ajout et le retrait du registre. */
@@ -50,6 +53,15 @@ public final class Machine {
      */
     public Machine(long id, CleBloc bloc, String modele, UUID ile, boolean ouverte, long mise, String profil, String nom,
                    RecordGain record, long pose, String jeu) {
+        this(id, bloc, modele, ile, ouverte, mise, profil, nom, record, pose, jeu, List.of());
+    }
+
+    /**
+     * @param mises les mises que le propriétaire autorise (Pile ou Face), en centimes ; vide = toutes celles du jeu ; copiées,
+     *              rangées, sans doublon ni valeur qui n'est pas positive
+     */
+    public Machine(long id, CleBloc bloc, String modele, UUID ile, boolean ouverte, long mise, String profil, String nom,
+                   RecordGain record, long pose, String jeu, List<Long> mises) {
         this.id = id;
         this.bloc = Objects.requireNonNull(bloc, "bloc");
         this.modele = Objects.requireNonNull(modele, "modele");
@@ -61,6 +73,7 @@ public final class Machine {
         this.record = Objects.requireNonNull(record, "record");
         this.pose = pose;
         this.jeu = jeu;
+        this.mises = propres(mises);
     }
 
     /** La machine d'une ligne de la base, sans son jeu ; voir {@link #depuis(Operation.MachineEcrite, String)}. */
@@ -78,14 +91,35 @@ public final class Machine {
         }
         RecordGain record = lue.recordGain() > 0 ? new RecordGain(lue.recordGain(), lue.recordJoueur(), lue.recordDate()) : RecordGain.AUCUN;
         return new Machine(lue.id(), new CleBloc(lue.monde(), lue.x(), lue.y(), lue.z()), lue.modele(), lue.ile(), lue.ouverte(),
-                lue.mise(), lue.profil(), lue.nom(), record, lue.pose(), jeu);
+                lue.mise(), lue.profil(), lue.nom(), record, lue.pose(), jeu, misesLues(lue.mises()));
+    }
+
+    /** Les mises écrites « 100000,500000 » ; ce qui ne se lit pas est laissé de côté, jamais la machine. */
+    private static List<Long> misesLues(String ecrit) {
+        if (ecrit == null || ecrit.isBlank()) {
+            return List.of();
+        }
+        List<Long> lues = new ArrayList<>();
+        for (String morceau : ecrit.split(",")) {
+            try {
+                lues.add(Long.parseLong(morceau.trim()));
+            } catch (NumberFormatException illisible) {
+                // une mise qui ne se lit pas est ignorée
+            }
+        }
+        return propres(lues);
+    }
+
+    private static List<Long> propres(List<Long> mises) {
+        return mises.stream().filter(m -> m != null && m > 0).distinct().sorted().toList();
     }
 
     /** L'état de la machine tel qu'il s'écrit en base ; à prendre sur le fil du serveur, d'où partent les écritures. */
     public Operation.MachineEcrite instantane(String serveur) {
         return new Operation.MachineEcrite(this.id, serveur, this.bloc.monde(), this.bloc.x(), this.bloc.y(), this.bloc.z(),
                 this.modele, this.ile, this.ouverte, this.mise, this.profil, this.nom, this.record.gain(), this.record.joueur(),
-                this.record.date(), this.pose);
+                this.record.date(), this.pose, this.mises.isEmpty() ? null
+                : String.join(",", this.mises.stream().map(String::valueOf).toList()));
     }
 
     public long id() {
@@ -138,6 +172,16 @@ public final class Machine {
 
     public RecordGain record() {
         return this.record;
+    }
+
+    /** Les mises que le propriétaire autorise (Pile ou Face), en centimes, de la plus petite à la plus grande ; vide = toutes celles du jeu. */
+    public List<Long> mises() {
+        return this.mises;
+    }
+
+    public void mises(List<Long> mises) {
+        FilPrincipal.verifier("réglage d'une machine");
+        this.mises = propres(mises);
     }
 
     /** Vrai pendant qu'une partie tourne sur la machine ; se lit sur n'importe quel fil. */
