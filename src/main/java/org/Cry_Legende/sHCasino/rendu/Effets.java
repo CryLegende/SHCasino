@@ -18,14 +18,16 @@ import org.bukkit.entity.Player;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 /**
  * Ce que fait une partie de machine à sous en plus de se payer : les sons de la charte, le résultat sous le viseur de qui
  * joue, et pour un gros gain la fête à la machine (particules et son aux joueurs proches) et une ligne aux joueurs de l'île.
  * Le son du lancement ne va qu'au joueur (le levier BDC sonne déjà pour tous) ; l'arrêt de chaque rouleau s'entend jusqu'à
- * {@code rendu.distance} blocs ; le gain et la perte, le joueur seul. Fil du serveur. Une panne ne remonte jamais jusqu'au
- * jeu : la partie est déjà réglée.
+ * {@code rendu.distance} blocs ; le gain et la perte, le joueur seul. La fin d'une manche de roulette fait de même pour
+ * chaque joueur qui a misé ({@link #resultatRoulette}), avec ses propres textes et la fête à la bille. Fil du serveur. Une
+ * panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
  */
 public final class Effets {
 
@@ -70,6 +72,26 @@ public final class Effets {
             return GROS_GAIN;
         }
         return recordAvant > 0 && gain > recordAvant ? RECORD : GAGNE;
+    }
+
+    /** "resultat.gagne.titre" → "resultat-roulette.gagne.titre": the same variants, the roulette's texts. */
+    static String cleRoulette(String cleMachine) {
+        return cleMachine.startsWith("resultat.") ? "resultat-roulette." + cleMachine.substring("resultat.".length()) : cleMachine;
+    }
+
+    /**
+     * Le gain en centièmes de la mise (jetons compris : un plein gagnant à ×36 fait 3 600) ; 0 sans gain ou sans mise, et
+     * jamais plus que {@link Integer#MAX_VALUE}.
+     */
+    static int centiemes(long gain, long mise) {
+        if (gain <= 0 || mise <= 0) {
+            return 0;
+        }
+        try {
+            return (int) Math.min(Integer.MAX_VALUE, Math.multiplyExact(gain, 100L) / mise);
+        } catch (ArithmeticException tropGrand) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     /** Le son du lancement, au joueur seul (l'animation du levier BDC sonne déjà pour tous). */
@@ -126,22 +148,73 @@ public final class Effets {
         if (!spectacle.grosGain() || machine.retiree()) {
             return;
         }
+        grosGain(machine, fin.joueur(), () -> this.plugin.affichage().pointDesRouleaux(machine), variables.get("gain"),
+                variables.get("multiplicateur"), "de la partie " + fin.partieId());
+    }
+
+    /**
+     * End of a round for one player: title + line at his crosshair if online (Retours.resultat), his sound (spectacle with
+     * multiplicateurCentiemes = gain × 100 / mise); a big win also gives the particles at RenduRoulette.pointDeLaBille (or the
+     * block centre + 1 up), the « gros-gain » sound to proches and info.gros-gain-ile to the island; nothing at the table when retired.
+     *
+     * @param numero      le numéro sorti, lisible (« 17 noir »)
+     * @param mise        tout ce que le joueur a misé sur la manche
+     * @param gain        ce qu'il gagne, jetons compris (0 : perdu)
+     * @param recordAvant le record de la table avant la manche pour qui l'a battu ; {@link Long#MAX_VALUE} pour les autres
+     *                    (seul le plus gros gagnant lit « Nouveau record »)
+     */
+    public void resultatRoulette(Machine table, UUID joueur, String numero, long mise, long gain, long recordAvant) {
+        FilPrincipal.verifier("résultat d'une manche de roulette");
+        int centiemes;
+        Spectacle spectacle;
+        Map<String, String> variables;
         try {
-            feter(machine, fin.joueur());
+            centiemes = centiemes(gain, mise);
+            spectacle = spectacle(gain, centiemes, recordAvant, this.plugin.settings().grosGainMultiplicateur());
+            variables = Map.of("numero", numero, "gain", Prix.ecrire(gain));
         } catch (RuntimeException e) {
-            signaler("gros gain de la partie " + fin.partieId() + " à la machine", e);
+            signaler("résultat de la manche de la table " + table.id() + " pour " + joueur, e);
+            return;
+        }
+        Player present = this.plugin.getServer().getPlayer(joueur);
+        if (present != null) {
+            try {
+                Messages messages = this.plugin.messages();
+                this.plugin.retours().resultat(present, messages.texte(cleRoulette(spectacle.titre()), variables),
+                        messages.texte(cleRoulette(spectacle.sousTitre()), variables));
+                this.plugin.sons().jouer(present, spectacle.son());
+            } catch (RuntimeException e) {
+                signaler("résultat de la manche de la table " + table.id() + " montré à " + present.getName(), e);
+            }
+        }
+        if (!spectacle.grosGain() || table.retiree()) {
+            return;
+        }
+        grosGain(table, joueur, () -> this.plugin.renduRoulette().pointDeLaBille(table), variables.get("gain"),
+                JeuMachineASous.multiplicateur(centiemes), "de la manche de la table " + table.id());
+    }
+
+    /**
+     * La fête d'un gros gain, pour les deux jeux : les particules au {@code point} (sinon au-dessus du bloc) et le son
+     * « gros-gain » aux joueurs proches, puis la ligne de l'île. Chaque moitié est gardée à part.
+     */
+    private void grosGain(Machine machine, UUID gagnant, Supplier<Optional<Location>> point, String gain, String multiplicateur,
+                          String quoi) {
+        try {
+            feter(machine, gagnant, point.get().or(() -> centre(machine.bloc())));
+        } catch (RuntimeException e) {
+            signaler("gros gain " + quoi + " à la machine", e);
         }
         try {
-            annoncerALIle(machine, fin.joueur(), variables);
+            annoncerALIle(machine, gagnant, gain, multiplicateur);
         } catch (RuntimeException e) {
-            signaler("gros gain de la partie " + fin.partieId() + " annoncé sur l'île", e);
+            signaler("gros gain " + quoi + " annoncé sur l'île", e);
         }
     }
 
     /** Les particules à tous les joueurs proches de la machine, le gagnant compris ; le son « gros-gain » aux autres. */
-    private void feter(Machine machine, UUID gagnant) {
+    private void feter(Machine machine, UUID gagnant, Optional<Location> point) {
         Settings settings = this.plugin.settings();
-        Optional<Location> point = this.plugin.affichage().pointDesRouleaux(machine).or(() -> centre(machine.bloc()));
         for (Player proche : this.spectateurs.proches(machine.bloc(), settings.distanceRendu())) {
             point.ifPresent(lieu -> {
                 proche.spawnParticle(Particle.TOTEM_OF_UNDYING, lieu, TOTEMS, 0.4, 0.6, 0.4, 0.3);
@@ -154,14 +227,14 @@ public final class Effets {
     }
 
     /** {@code info.gros-gain-ile} aux joueurs en ligne sur l'île de la machine, sauf le gagnant (il a son titre). */
-    private void annoncerALIle(Machine machine, UUID gagnant, Map<String, String> resultat) {
+    private void annoncerALIle(Machine machine, UUID gagnant, String gain, String multiplicateur) {
         String nom = this.plugin.getServer().getOfflinePlayer(gagnant).getName();
         if (nom == null) {
             // le serveur ne connaît pas le nom du gagnant (il vient pourtant de jouer) : pas de ligne qui ne dirait pas qui
             return;
         }
-        Map<String, String> variables = Map.of("joueur", nom, "gain", resultat.get("gain"), "multiplicateur",
-                resultat.get("multiplicateur"), "machine", MenuProprietaire.nom(this.plugin, machine));
+        Map<String, String> variables = Map.of("joueur", nom, "gain", gain, "multiplicateur", multiplicateur,
+                "machine", MenuProprietaire.nom(this.plugin, machine));
         for (UUID id : this.plugin.acces().joueursDans(machine.ile())) {
             Player present = id.equals(gagnant) ? null : this.plugin.getServer().getPlayer(id);
             if (present != null) {

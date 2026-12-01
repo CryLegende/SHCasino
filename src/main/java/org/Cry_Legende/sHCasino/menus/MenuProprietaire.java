@@ -409,8 +409,8 @@ public final class MenuProprietaire extends Menu {
             suite.montant(issue.montant());
             this.plugin.sons().jouer(joueur, "validation");
         }
-        // « Caisse vide » ou « Clic droit pour jouer » sur les machines de l'île
-        this.plugin.affichage().caisseChangee(this.machine.ile());
+        // « Caisse vide » ou « Clic droit pour jouer » (« pour miser ») sur les machines et les tables de l'île
+        this.plugin.caisseChangee(this.machine.ile());
         rouvrir(joueur);
     }
 

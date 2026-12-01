@@ -46,4 +46,19 @@ class EffetsTest {
         assertTrue(Effets.spectacle(10_000_000, 2_000, 0, 20).grosGain(), "×20 au seuil de 20");
         assertFalse(Effets.spectacle(9_995_000, 1_999, 0, 20).grosGain(), "×19,99 sous le seuil de 20");
     }
+
+    /** La roulette dit les mêmes issues que la machine à sous, avec ses propres textes (le numéro sorti, pas les symboles). */
+    @Test
+    void lesClesDeLaRouletteSuiventLesVariantes() {
+        for (String issue : new String[]{"perdu", "gagne", "record", "gros-gain"}) {
+            for (String partie : new String[]{"titre", "sous-titre"}) {
+                assertEquals("resultat-roulette." + issue + "." + partie, Effets.cleRoulette("resultat." + issue + "." + partie));
+            }
+        }
+        assertTrue(Effets.spectacle(18_000_000, 3600, 0, 20).grosGain(), "un jeton sur le zéro, ×36 : gros gain au seuil de 20");
+        assertEquals(3600, Effets.centiemes(18_000_000, 500_000), "le gain, jeton compris, en centièmes de la mise");
+        assertEquals(1800, Effets.centiemes(18_000_000, 1_000_000), "deux jetons dont un perdu : ×18");
+        assertEquals(0, Effets.centiemes(0, 500_000));
+        assertEquals(Integer.MAX_VALUE, Effets.centiemes(Long.MAX_VALUE / 10, 1), "jamais de dépassement");
+    }
 }

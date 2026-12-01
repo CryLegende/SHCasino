@@ -350,6 +350,48 @@ class MessagesTest {
         }
     }
 
+    /**
+     * Ce que montre une table de roulette : son étiquette (jeton, décompte, « Rien ne va plus », derniers numéros, numéro
+     * sorti), la barre d'objets pendant les mises, le résultat sous le viseur et la ligne de console de la bille. Tout est
+     * livré, sauf le titre d'une manche perdue (seule la ligne se montre) ; chaque gain finit au format du serveur ; aucun
+     * « label : texte », personne n'est vouvoyé.
+     */
+    @Test
+    void lesTextesDuRenduDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {
+        YamlConfiguration livre = new YamlConfiguration();
+        livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("jeton", "5 000", "retour", "97,2 %", "secondes", "14", "numeros", "&817 &a0",
+                "numero", "17 noir", "gain", "25 000", "objet", "minecraft:boule");
+        List<String> cles = new java.util.ArrayList<>(List.of("etiquette.jeton", "etiquette.decompte", "etiquette.rien-ne-va-plus",
+                "etiquette.derniers", "etiquette.numero-rouge", "etiquette.numero-noir", "etiquette.numero-vert",
+                "etiquette.miser", "etiquette.numero-sorti", "barre.mises", "console.bille-inconnue"));
+        for (String issue : List.of("perdu", "gagne", "record", "gros-gain")) {
+            cles.add("resultat-roulette." + issue + ".titre");
+            cles.add("resultat-roulette." + issue + ".sous-titre");
+        }
+        for (String cle : cles) {
+            assertTrue(livre.isString(cle), cle + " livrée");
+            String texte = m.brut(cle, v);
+            assertEquals(cle.equals("resultat-roulette.perdu.titre"), texte.isEmpty(), cle + " : " + texte);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + texte);
+            if (!cle.startsWith("console.")) {
+                assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
+            }
+        }
+        for (String issue : List.of("gagne", "record", "gros-gain")) {
+            String ligne = m.brut("resultat-roulette." + issue + ".sous-titre", v);
+            assertTrue(ligne.endsWith("&8• &a+25 000 Monnaie &7(/money)"), ligne);
+            assertEquals(ligne.indexOf("(/money)"), ligne.lastIndexOf("(/money)"), "une seule fois : " + ligne);
+            assertTrue(ligne.contains("17 noir"), ligne);
+        }
+        assertEquals("Le 17 noir sort • perdu",
+                PlainTextComponentSerializer.plainText().serialize(m.texte("resultat-roulette.perdu.sous-titre", v)));
+        assertTrue(m.brut("barre.mises", v).contains("14") && m.brut("barre.mises", v).contains("5 000"));
+        assertTrue(m.brut("console.bille-inconnue", v).contains("minecraft:boule"));
+    }
+
     /** Le refus d'un clic maintenu ne se montre pas : il n'a pas de texte, il est ignoré. */
     @Test
     void seulLeClicMaintenuEstMuet() {

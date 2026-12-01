@@ -99,7 +99,7 @@ public final class JeuMachineASous implements Jeu {
                 }
                 if (!fin.machine().retiree()) {
                     // le record de la machine et la caisse de l'île, réglés au clic, ne se montrent qu'une fois les rouleaux posés
-                    plugin.affichage().caisseChangee(fin.machine().ile());
+                    plugin.caisseChangee(fin.machine().ile());
                 }
             }
 

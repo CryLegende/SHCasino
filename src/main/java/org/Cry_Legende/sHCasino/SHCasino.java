@@ -48,6 +48,7 @@ import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
 import org.Cry_Legende.sHCasino.rendu.Effets;
+import org.Cry_Legende.sHCasino.rendu.RenduRoulette;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
@@ -148,6 +149,8 @@ public final class SHCasino extends JavaPlugin {
     /** Qui voit une machine, et ce qu'il en voit par paquets (ses symboles) ; créés au démarrage avec les retours. */
     private volatile Spectateurs spectateurs;
     private volatile Affichage affichage;
+    /** La bille, l'étiquette et le numéro sorti des roulettes, par les paquets d'{@link #affichage} ; créé juste après lui. */
+    private volatile RenduRoulette renduRoulette;
     /** Sons d'une partie, résultat sous le viseur et fête d'un gros gain ; créé au démarrage avec l'accès aux îles. */
     private volatile Effets effets;
     private DialogBlindness aveuglement;
@@ -250,6 +253,24 @@ public final class SHCasino extends JavaPlugin {
     /** Les symboles des machines, montrés par paquets ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
     public Affichage affichage() {
         return this.affichage;
+    }
+
+    /** La bille, l'étiquette et le numéro sorti des roulettes ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
+    public RenduRoulette renduRoulette() {
+        return this.renduRoulette;
+    }
+
+    /**
+     * Server thread: slot labels and roulette labels of the island re-read (owner deposit/withdrawal, end of a spin, chips).
+     * Les étiquettes des roulettes se relisent même si celles des machines à sous lèvent.
+     */
+    public void caisseChangee(UUID ile) {
+        FilPrincipal.verifier("étiquettes d'une île");
+        try {
+            this.affichage.caisseChangee(ile);
+        } finally {
+            this.renduRoulette.caisseChangee(ile);
+        }
     }
 
     /** Les sons d'une partie, son résultat sous le viseur et la fête d'un gros gain ; toujours disponible. Fil du serveur. */
@@ -441,6 +462,8 @@ public final class SHCasino extends JavaPlugin {
         this.spectateurs = new Spectateurs(getServer());
         this.affichage = new Affichage(this, this.spectateurs);
         getServer().getPluginManager().registerEvents(this.affichage, this);
+        this.renduRoulette = new RenduRoulette(this, this.spectateurs, this.affichage);
+        getServer().getPluginManager().registerEvents(this.renduRoulette, this);
         // l'aveuglement enregistre lui-même ses écouteurs
         this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
         this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
@@ -489,10 +512,17 @@ public final class SHCasino extends JavaPlugin {
                 fermerLesMenus();
             } finally {
                 try {
-                    // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres
-                    // numéros (null si onEnable s'est arrêté avant de le créer)
-                    if (this.affichage != null) {
-                        this.affichage.arreter();
+                    try {
+                        // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres
+                        // numéros (null si onEnable s'est arrêté avant de le créer)
+                        if (this.affichage != null) {
+                            this.affichage.arreter();
+                        }
+                    } finally {
+                        // la bille, l'étiquette et le numéro des roulettes aussi, et la bille qui roulait s'arrête
+                        if (this.renduRoulette != null) {
+                            this.renduRoulette.arreter();
+                        }
                     }
                 } finally {
                     try {
@@ -814,6 +844,11 @@ public final class SHCasino extends JavaPlugin {
         } catch (RuntimeException e) {
             getLogger().log(Level.WARNING, "symboles des machines pas dessinés au démarrage", e);
         }
+        try {
+            this.renduRoulette.demarrer();
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, "roulettes pas dessinées au démarrage", e);
+        }
     }
 
     /**
@@ -848,8 +883,8 @@ public final class SHCasino extends JavaPlugin {
 
     /**
      * Fil du serveur, après chaque réglage fait (rappel de {@link Reglages}) : une table qui vient de fermer annule sa manche
-     * en cours de mises (chaque jeton rendu) et ferme ses tapis ; puis l'étiquette de la machine se relit. Pendant la bille et
-     * le numéro sorti, Reglages refuse déjà de la fermer.
+     * en cours de mises (chaque jeton rendu) et ferme ses tapis ; puis l'étiquette de la machine (ou de la table) se relit.
+     * Pendant la bille et le numéro sorti, Reglages refuse déjà de la fermer.
      */
     private void apresReglage(Machine machine) {
         try {
@@ -859,7 +894,11 @@ public final class SHCasino extends JavaPlugin {
                 this.jeuRoulette.fermerTapis(machine);
             }
         } finally {
-            this.affichage.machineChangee(machine);
+            try {
+                this.affichage.machineChangee(machine);
+            } finally {
+                this.renduRoulette.tableChangee(machine);
+            }
         }
     }
 
@@ -891,14 +930,21 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /**
-     * Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; ses symboles partent de chez les joueurs
-     * et le jeu qui l'anime s'y arrête aussi. Le jeu est celui gardé sur la machine, pas celui de modeles.yml aujourd'hui :
-     * un modèle retiré ou renommé par l'équipe n'empêche pas de rendre les jetons d'une manche. Chaque étape est gardée à
-     * part (voir {@link #retraitGarde}) : rien ne lève d'ici.
+     * Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; ses symboles (ou la bille, l'étiquette et
+     * le numéro d'une table) partent de chez les joueurs et le jeu qui l'anime s'y arrête aussi. Le jeu est celui gardé sur
+     * la machine, pas celui de modeles.yml aujourd'hui : un modèle retiré ou renommé par l'équipe n'empêche pas de rendre les
+     * jetons d'une manche. Chaque étape est gardée à part (voir {@link #retraitGarde}) : rien ne lève d'ici. Les machines à
+     * sous et les roulettes s'effacent dans la même étape, l'une même si l'autre lève.
      */
     void avantRetrait(Machine machine) {
-        retraitGarde(machine, () -> this.affichage.retirer(machine), () -> this.confirmations.oublierMachine(machine.id()),
-                this.jeux, (ligne, e) -> getLogger().log(Level.WARNING, ligne, e));
+        retraitGarde(machine, () -> {
+            try {
+                this.affichage.retirer(machine);
+            } finally {
+                this.renduRoulette.retirer(machine);
+            }
+        }, () -> this.confirmations.oublierMachine(machine.id()), this.jeux,
+                (ligne, e) -> getLogger().log(Level.WARNING, ligne, e));
     }
 
     /**

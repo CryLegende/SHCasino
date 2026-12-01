@@ -7,6 +7,10 @@ public record Vecteur(double x, double y, double z) {
         return new Vecteur(x + v.x, y + v.y, z + v.z);
     }
 
+    public Vecteur moins(Vecteur v) {
+        return new Vecteur(x - v.x, y - v.y, z - v.z);
+    }
+
     public Vecteur fois(double k) {
         return new Vecteur(x * k, y * k, z * k);
     }

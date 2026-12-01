@@ -15,6 +15,8 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
+import org.Cry_Legende.sHCasino.roulette.Tour;
+import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
 import org.bukkit.Color;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -145,6 +147,11 @@ public final class Affichage implements Listener {
     /** Vrai quand les machines se dessinent ; sur n'importe quel fil. */
     public boolean actif() {
         return this.paquets != null;
+    }
+
+    /** Les paquets du serveur, partagés avec le rendu des roulettes (une seule recherche) ; null quand rien ne se dessine. */
+    Paquets paquets() {
+        return this.paquets;
     }
 
     /** Fin du démarrage : chaque machine à sous dont le chunk est chargé a sa vue, envoyée à ceux qui ont ce chunk. */
@@ -342,7 +349,8 @@ public final class Affichage implements Listener {
     /**
      * Fil du serveur : {@link #machineChangee} pour chaque machine de l'île. La caisse est réglée au clic : tant qu'une
      * partie tourne sur l'île, aucune couverture ne change (elle dirait le résultat de cette partie avant son dernier
-     * rouleau) ; la fin de chaque partie relit l'île, celle de la dernière remet donc tout à jour.
+     * rouleau) ; la fin de chaque partie relit l'île, celle de la dernière remet donc tout à jour. Une roulette ne compte que
+     * pendant que sa bille roule ({@link #resultatCache}) ; la chute de la bille relit l'île aussi.
      */
     public void caisseChangee(UUID ile) {
         FilPrincipal.verifier("étiquettes des machines d'une île");
@@ -351,26 +359,51 @@ public final class Affichage implements Listener {
             return;
         }
         Collection<Machine> machines = registre.deLIle(ile);
-        boolean auRepos = ileAuRepos(machines);
+        boolean auRepos = ileAuRepos(machines, this::phaseRoulette);
         for (Machine machine : machines) {
             machineChangee(machine, auRepos);
         }
     }
 
-    /** Fil du serveur : vrai quand aucune machine de cette île ne tourne (ou que le registre n'est pas là). */
-    private boolean ileAuRepos(UUID ile) {
+    /**
+     * Fil du serveur : vrai quand la caisse de cette île ne porte aucun résultat pas encore montré (ou que le registre n'est
+     * pas là). Sert aussi aux étiquettes des roulettes.
+     */
+    boolean ileAuRepos(UUID ile) {
         Registre registre = this.plugin.registre();
-        return registre == null || ileAuRepos(registre.deLIle(ile));
+        return registre == null || ileAuRepos(registre.deLIle(ile), this::phaseRoulette);
     }
 
-    /** Vrai quand aucune de ces machines ne tourne : la caisse de leur île ne porte alors aucun résultat pas encore montré. */
-    static boolean ileAuRepos(Collection<Machine> machines) {
+    /** Fil du serveur : la phase de la manche de cette machine si c'est une roulette qui en a une ; null sinon. */
+    private Tour.Phase phaseRoulette(Machine machine) {
+        ToursRoulette tours = Modeles.ROULETTE.equals(machine.jeu()) ? this.plugin.tours() : null;
+        return tours == null ? null : tours.de(machine).map(Tour::phase).orElse(null);
+    }
+
+    /**
+     * Vrai quand aucune de ces machines ne porte un résultat réglé mais pas encore montré ({@link #resultatCache}) : les
+     * couvertures de leur île peuvent alors se relire. {@code phase} donne la phase de la manche d'une roulette.
+     */
+    static boolean ileAuRepos(Collection<Machine> machines, Function<Machine, Tour.Phase> phase) {
         for (Machine machine : machines) {
-            if (machine.occupee()) {
+            if (resultatCache(machine.occupee(), machine.jeu(), machine.occupee() ? phase.apply(machine) : null)) {
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * Vrai quand cette machine porte un résultat déjà dans la caisse mais pas encore montré : une machine à sous qui tourne
+     * (réglée au clic), une roulette dont la bille roule (réglée à « Rien ne va plus »). Une roulette n'est jamais occupée
+     * pendant les mises ; au numéro sorti elle l'est encore (casse et réglages refusés), mais son résultat est montré : elle
+     * ne retient plus rien, et sans manche connue non plus (rien ne reste figé).
+     */
+    static boolean resultatCache(boolean occupee, String jeu, Tour.Phase phaseRoulette) {
+        if (!occupee) {
+            return false;
+        }
+        return !Modeles.ROULETTE.equals(jeu) || phaseRoulette == Tour.Phase.TIRAGE;
     }
 
     /**
@@ -625,7 +658,8 @@ public final class Affichage implements Listener {
                 this.paquets.changements(rouleau, ids[i]);
             }
             double hauteurEtiquette = modele.etiquetteHauteur();
-            TextDisplay etiquette = etiquette(monde, bloc, hauteurEtiquette, settings.distanceEtiquette());
+            TextDisplay etiquette = nouvelleEtiquette(monde, new Location(monde, bloc.x() + 0.5, bloc.y() + hauteurEtiquette,
+                    bloc.z() + 0.5), settings);
             ids[ROULEAUX] = etiquette.getEntityId();
             uuids[ROULEAUX] = etiquette.getUniqueId();
             Vue vue = new Vue(bloc, ids, uuids, lacet.getAsDouble(), poses, hauteurs, rouleaux, montres, etiquette,
@@ -678,12 +712,12 @@ public final class Affichage implements Listener {
     }
 
     /**
-     * L'étiquette : un texte toujours face au joueur, centré, ombré, sans fond, éclairé comme un écran, visible jusqu'à
-     * {@code rendu.distance-etiquette}.
+     * The label TextDisplay of Phase 3 T3 (billboard CENTER, centred, shadow, no background, brightness 15, view range
+     * distanceEtiquette / 64), moved out of the Vue builder and shared with RenduRoulette : construit à {@code lieu}, jamais
+     * ajouté au monde.
      */
-    private static TextDisplay etiquette(World monde, CleBloc bloc, double hauteur, int distance) {
-        TextDisplay etiquette = monde.createEntity(new Location(monde, bloc.x() + 0.5, bloc.y() + hauteur, bloc.z() + 0.5),
-                TextDisplay.class);
+    static TextDisplay nouvelleEtiquette(World monde, Location lieu, Settings settings) {
+        TextDisplay etiquette = monde.createEntity(lieu, TextDisplay.class);
         etiquette.setBillboard(Display.Billboard.CENTER);
         etiquette.setAlignment(TextDisplay.TextAlignment.CENTER);
         etiquette.setShadowed(true);
@@ -691,7 +725,7 @@ public final class Affichage implements Listener {
         etiquette.setBackgroundColor(Color.fromARGB(0, 0, 0, 0));
         etiquette.setSeeThrough(false);
         etiquette.setBrightness(new Display.Brightness(15, 15));
-        etiquette.setViewRange(distance / 64f);
+        etiquette.setViewRange(settings.distanceEtiquette() / 64f);
         return etiquette;
     }
 

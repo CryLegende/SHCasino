@@ -3,10 +3,14 @@ package org.Cry_Legende.sHCasino.rendu;
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.CleChunk;
 import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.roulette.Tour;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntConsumer;
 
@@ -81,12 +85,44 @@ class AffichageTest {
     @Test void uneIleEstAuReposQuandAucuneMachineNeTourne() {
         UUID ile = UUID.randomUUID();
         Machine a = machine(1, ile), b = machine(2, ile);
-        assertTrue(Affichage.ileAuRepos(List.of(a, b)));
-        assertTrue(Affichage.ileAuRepos(List.of()));
+        assertTrue(Affichage.ileAuRepos(List.of(a, b), m -> null));
+        assertTrue(Affichage.ileAuRepos(List.of(), m -> null));
         b.occupee(true);
-        assertFalse(Affichage.ileAuRepos(List.of(a, b)), "une partie tourne sur l'île");
+        assertFalse(Affichage.ileAuRepos(List.of(a, b), m -> null), "une partie tourne sur l'île");
         b.occupee(false);
-        assertTrue(Affichage.ileAuRepos(List.of(a, b)));
+        assertTrue(Affichage.ileAuRepos(List.of(a, b), m -> null));
+    }
+
+    /**
+     * Une roulette n'arrête les couvertures de l'île (« Caisse vide » / « Clic droit pour jouer ») que pendant que sa bille
+     * roule : sa manche est réglée à « Rien ne va plus », la caisse dirait le résultat avant la bille. Pendant les mises
+     * (jamais occupée) et pendant le numéro sorti (occupée, mais le résultat est montré), les couvertures se relisent ; une
+     * machine à sous qui tourne les arrête toujours.
+     */
+    @Test void uneRouletteNArreteLesCouverturesQuePendantSaBille() {
+        for (Tour.Phase phase : Tour.Phase.values()) {
+            assertEquals(phase == Tour.Phase.TIRAGE, Affichage.resultatCache(true, Modeles.ROULETTE, phase), phase.name());
+            assertFalse(Affichage.resultatCache(false, Modeles.ROULETTE, phase), "table pas occupée, " + phase);
+        }
+        assertFalse(Affichage.resultatCache(true, Modeles.ROULETTE, null), "occupée sans manche : rien ne reste figé");
+        assertTrue(Affichage.resultatCache(true, Modeles.MACHINE_A_SOUS, null), "une machine à sous qui tourne");
+        assertTrue(Affichage.resultatCache(true, null, null), "une machine dont le jeu est inconnu se garde comme avant");
+        assertFalse(Affichage.resultatCache(false, Modeles.MACHINE_A_SOUS, null));
+
+        UUID ile = UUID.randomUUID();
+        Machine sous = machine(1, ile);
+        Machine table = new Machine(2, new CleBloc("superiorworld", 10, 64, 0), "casino_table_roulette", ile, true, 500_000,
+                "europeenne", null, Machine.RecordGain.AUCUN, 0L, Modeles.ROULETTE);
+        Map<Machine, Tour.Phase> phases = new HashMap<>();
+        phases.put(table, Tour.Phase.MISES);
+        assertTrue(Affichage.ileAuRepos(List.of(sous, table), phases::get), "mises ouvertes : la caisse se relit à chaque jeton");
+        table.occupee(true);
+        phases.put(table, Tour.Phase.TIRAGE);
+        assertFalse(Affichage.ileAuRepos(List.of(sous, table), phases::get), "la bille roule");
+        phases.put(table, Tour.Phase.RESULTAT);
+        assertTrue(Affichage.ileAuRepos(List.of(sous, table), phases::get), "la bille est tombée : tout se relit");
+        sous.occupee(true);
+        assertFalse(Affichage.ileAuRepos(List.of(sous, table), phases::get), "une machine à sous tourne");
     }
 
     private static Etiquette.Etat etat(long record, boolean couverte) {

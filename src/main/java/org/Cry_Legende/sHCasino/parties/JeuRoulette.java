@@ -30,8 +30,9 @@ import java.util.logging.Level;
  * La roulette jouée par les visiteurs. Un clic sur une table ouverte passe la permission de jouer, la porte du temps de jeu
  * et la garde du clic maintenu, puis ouvre au joueur son tapis de mise ({@link MenuTapis}), où chaque jeton passe par
  * {@link ToursRoulette}. Les étapes d'une manche arrivent ici ({@link ToursRoulette.Suites}) et deviennent ce que les
- * joueurs voient et lisent : tapis redessinés, tapis fermés à « Rien ne va plus », animation de la roue et son, lignes de
- * chat. Rien ici ne touche à l'argent. Fil du serveur.
+ * joueurs voient et lisent : tapis redessinés, tapis fermés à « Rien ne va plus », animation de la roue et son, la bille,
+ * l'étiquette et le numéro sorti ({@link org.Cry_Legende.sHCasino.rendu.RenduRoulette}), le résultat sous le viseur de chaque
+ * joueur, lignes de chat. Rien ici ne touche à l'argent. Fil du serveur.
  */
 public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
 
@@ -152,7 +153,10 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
 
     // --- ce qui se montre d'une manche ---------------------------------------------------------------------------------
 
-    /** Un jeton posé ou repris : le tapis de ce joueur se redessine, les autres tapis de la table relisent leur en-tête. */
+    /**
+     * Un jeton posé ou repris : le tapis de ce joueur se redessine, les autres tapis de la table relisent leur en-tête ; la
+     * caisse a réservé ou rendu sa part, les étiquettes de l'île se relisent (la table elle-même : son décompte).
+     */
     @Override
     public void mises(Tour tour, UUID joueur) {
         for (MenuTapis menu : ouverts(tour.table())) {
@@ -162,16 +166,22 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
                 menu.entete();
             }
         }
+        this.plugin.caisseChangee(tour.table().ile());
     }
 
+    /** Une seconde de moins : l'en-tête des tapis, l'étiquette de la table et la barre d'objets des joueurs proches. */
     @Override
     public void seconde(Tour tour) {
         for (MenuTapis menu : ouverts(tour.table())) {
             menu.entete();
         }
+        this.plugin.renduRoulette().seconde(tour.table(), tour);
     }
 
-    /** « Rien ne va plus » : les tapis se ferment, la roue tourne, et ceux qui sont près l'entendent. */
+    /**
+     * « Rien ne va plus » : les tapis se ferment, la roue tourne, ceux qui sont près l'entendent, la bille part à contre-sens
+     * et l'étiquette le dit. Le numéro, lui, ne se montre qu'à la chute de la bille.
+     */
     @Override
     public void tirage(Tour tour) {
         Machine table = tour.table();
@@ -186,22 +196,43 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
         for (Player proche : this.plugin.spectateurs().proches(table.bloc(), this.plugin.settings().distanceRendu())) {
             this.plugin.sons().jouer(proche, "rien-ne-va-plus");
         }
+        this.plugin.renduRoulette().lancer(table, tour, modele);
+        this.plugin.renduRoulette().tableChangee(table);
     }
 
-    /** La bille est tombée : chaque joueur de la manche qui ne gagne rien lit sa ligne (muette par défaut). */
+    /**
+     * La bille est tombée : le numéro se montre en grand ; chaque joueur de la manche lit son résultat sous le viseur (seul le
+     * plus gros gagnant, s'il bat le record de la table, lit « Nouveau record »), ceux qui ne gagnent rien leur ligne de chat
+     * (muette par défaut) ; puis les étiquettes de l'île se relisent : la caisse réglée à « Rien ne va plus » se montre.
+     */
     @Override
     public void resultat(Tour tour) {
+        Machine table = tour.table();
+        this.plugin.renduRoulette().resultat(table, tour);
         ToursRoulette.Reglement reglement = tour.reglement();
         if (reglement == null) {
             return;
         }
-        Map<String, String> v = Map.of("numero", numeroLisible(this.plugin.messages(), reglement.couleur(), reglement.numero()));
-        for (UUID joueur : reglement.mises().keySet()) {
-            Player present = reglement.gains().containsKey(joueur) ? null : this.plugin.getServer().getPlayer(joueur);
+        String numero = numeroLisible(this.plugin.messages(), reglement.couleur(), reglement.numero());
+        Map<String, String> v = Map.of("numero", numero);
+        for (Map.Entry<UUID, Long> mise : reglement.mises().entrySet()) {
+            UUID joueur = mise.getKey();
+            long gain = reglement.gains().getOrDefault(joueur, 0L);
+            Player present = gain > 0 ? null : this.plugin.getServer().getPlayer(joueur);
             if (present != null) {
                 this.plugin.messages().envoyer(present, "info.manche-perdue", v);
             }
+            this.plugin.effets().resultatRoulette(table, joueur, numero, mise.getValue(), gain,
+                    recordAvant(reglement, joueur));
         }
+        if (!table.retiree()) {
+            this.plugin.caisseChangee(table.ile());
+        }
+    }
+
+    /** Le record d'avant pour qui l'a battu ; {@link Long#MAX_VALUE} pour les autres : eux ne lisent jamais « Nouveau record ». */
+    static long recordAvant(ToursRoulette.Reglement reglement, UUID joueur) {
+        return joueur.equals(reglement.recordJoueur()) ? reglement.recordAvant() : Long.MAX_VALUE;
     }
 
     /** Le gain d'un gagnant, versé ou gardé pour sa prochaine connexion. */
@@ -231,12 +262,19 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
 
     /**
      * Retour au repos. Les tapis encore ouverts (dernier jeton repris, manche annulée par une panne) se redessinent : leur
-     * en-tête ne reste pas sur un décompte arrêté, leurs jetons rendus ne s'y montrent plus.
+     * en-tête ne reste pas sur un décompte arrêté, leurs jetons rendus ne s'y montrent plus. Le numéro sorti s'en va, les
+     * étiquettes de l'île se relisent.
      */
     @Override
     public void attente(Tour tour) {
         for (MenuTapis menu : ouverts(tour.table())) {
             menu.dessiner();
+        }
+        Machine table = tour.table();
+        this.plugin.renduRoulette().attente(table, tour);
+        if (!table.retiree()) {
+            // la table n'est plus occupée : une manche annulée a rendu sa réserve, tout se relit
+            this.plugin.caisseChangee(table.ile());
         }
     }
 

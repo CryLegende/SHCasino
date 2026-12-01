@@ -19,8 +19,9 @@ import java.util.UUID;
  * Les éléments internes du serveur qu'il faut pour montrer une entité aux joueurs sans qu'elle existe dans le monde (repris
  * de SHShopJoueur, étiquettes des shops) : apparition, données complètes ou seulement changées, paquet groupé et retrait.
  * Tout est cherché une fois par son nom Mojang ; s'il manque quelque chose, la construction lève et rien n'est dessiné (les
- * parties se jouent quand même). Les paquets se construisent sur le fil du serveur ; {@link #envoyer} sert sur n'importe
- * quel fil.
+ * parties se jouent quand même). Le déplacement d'une entité (la bille des roulettes) est cherché à part : s'il manque, seul
+ * lui manque ({@link #deplacements()}). Les paquets se construisent sur le fil du serveur ; {@link #envoyer} sert sur
+ * n'importe quel fil.
  */
 final class Paquets {
 
@@ -38,6 +39,10 @@ final class Paquets {
     private final MethodHandle connection;
     private final MethodHandle send;
     private final Object noMotion;
+    /** Le déplacement d'une entité à un point du monde ; null quand le serveur n'a pas ces paquets. */
+    private final MethodHandle newVec3;
+    private final MethodHandle newPositionMoveRotation;
+    private final MethodHandle newTeleport;
 
     Paquets() throws ReflectiveOperationException {
         MethodHandles.Lookup lookup = MethodHandles.lookup();
@@ -74,6 +79,45 @@ final class Paquets {
         this.connection = lookup.unreflectGetter(connectionField);
         this.send = lookup.unreflect(connectionField.getType().getMethod("send",
                 Class.forName("net.minecraft.network.protocol.Packet")));
+
+        MethodHandle point = null;
+        MethodHandle position = null;
+        MethodHandle teleport = null;
+        try {
+            Class<?> pmr = Class.forName("net.minecraft.world.entity.PositionMoveRotation");
+            point = lookup.findConstructor(vec3, MethodType.methodType(void.class, double.class, double.class, double.class));
+            position = lookup.findConstructor(pmr, MethodType.methodType(void.class, vec3, vec3, float.class, float.class));
+            teleport = lookup.findConstructor(Class.forName(packets + "ClientboundTeleportEntityPacket"),
+                    MethodType.methodType(void.class, int.class, pmr, Set.class, boolean.class));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError absent) {
+            point = null;
+            position = null;
+            teleport = null;
+        }
+        this.newVec3 = point;
+        this.newPositionMoveRotation = position;
+        this.newTeleport = teleport;
+    }
+
+    /** Vrai quand une entité montrée peut être déplacée ({@link #deplacement}). */
+    boolean deplacements() {
+        return this.newTeleport != null;
+    }
+
+    /**
+     * L'entité montrée sous ce numéro va à ce point du monde (position absolue, sans rotation) ; le client y glisse en
+     * {@code teleport_duration} ticks, la durée que portent ses données. Seulement quand {@link #deplacements()}.
+     */
+    Object deplacement(int id, double x, double y, double z) {
+        if (this.newTeleport == null) {
+            throw new IllegalStateException("le serveur n'a pas les paquets de déplacement");
+        }
+        try {
+            Object position = this.newPositionMoveRotation.invoke(this.newVec3.invoke(x, y, z), this.noMotion, 0f, 0f);
+            return this.newTeleport.invoke(id, position, Set.of(), false);
+        } catch (Throwable e) {
+            throw echec(e);
+        }
     }
 
     /**

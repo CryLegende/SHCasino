@@ -1,21 +1,34 @@
 package org.Cry_Legende.sHCasino.rendu;
 
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.roulette.Tour;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -133,6 +146,117 @@ class EtiquetteTest {
         assertFalse(Etiquette.etat(machine, "La Chance", null, new Caisse(ILE, 99_000_000)).couverte(),
                 "sans profil, la machine ne joue pas");
         assertEquals(etat, Etiquette.etat(machine, "La Chance", profil, new Caisse(ILE, 2_500_000)),
+                "un état relu sans changement est égal : aucun paquet");
+    }
+
+    // --- tables de roulette ------------------------------------------------------------------------------------------
+
+    private static final Roue EUROPEENNE = Roue.europeenne();
+
+    private static ProfilRoulette europeenne() throws Exception {
+        YamlConfiguration jeu = new YamlConfiguration();
+        jeu.load(new InputStreamReader(EtiquetteTest.class.getResourceAsStream("/" + ChargeurRoulette.FICHIER), StandardCharsets.UTF_8));
+        return ChargeurRoulette.charger(jeu, new BigDecimal("85"), new BigDecimal("97.5")).get("europeenne");
+    }
+
+    private static Etiquette.EtatTable table(Tour.Phase phase, int secondes, List<String> derniers, boolean couverte) {
+        return new Etiquette.EtatTable(true, "Table de roulette", 500_000, 36 / 37.0, phase, secondes, derniers, couverte);
+    }
+
+    private static Component texteTable(Messages messages, Etiquette.EtatTable etat) {
+        return Etiquette.texteTable(messages, etat, EUROPEENNE::couleur);
+    }
+
+    private static List<String> lignesTable(Messages messages, Etiquette.EtatTable etat) {
+        return List.of(PlainTextComponentSerializer.plainText().serialize(texteTable(messages, etat)).split("\n", -1));
+    }
+
+    /** Chaque morceau de texte et sa couleur (la sienne, sinon celle de son parent), dans l'ordre de lecture. */
+    private static void morceaux(Component composant, TextColor herite, Map<Integer, Object[]> sortie) {
+        TextColor couleur = composant.color() != null ? composant.color() : herite;
+        if (composant instanceof TextComponent texte && !texte.content().isEmpty()) {
+            sortie.put(sortie.size(), new Object[]{texte.content(), couleur});
+        }
+        for (Component enfant : composant.children()) {
+            morceaux(enfant, couleur, sortie);
+        }
+    }
+
+    @Test void uneTableEnMisesDitSonDecompte(@TempDir File dossier) throws Exception {
+        assertEquals(List.of("Table de roulette", "Jeton 5" + INSECABLE + "000 · rend 97,2" + INSECABLE + "%",
+                        "Mises ouvertes 14 s", "Clic droit pour miser"),
+                lignesTable(messages(dossier), table(Tour.Phase.MISES, 14, List.of("17"), true)));
+    }
+
+    @Test void rienNeVaPlusPendantLeTirage(@TempDir File dossier) throws Exception {
+        List<String> lignes = lignesTable(messages(dossier), table(Tour.Phase.TIRAGE, 0, List.of("17", "4"), true));
+        assertEquals("Rien ne va plus", lignes.get(2));
+        assertEquals(4, lignes.size(), lignes.toString());
+        assertTrue(lignes.stream().noneMatch(l -> l.startsWith("Derniers")), "pas de derniers numéros pendant la bille");
+    }
+
+    @Test void lesDerniersNumerosSontEnCouleur(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier);
+        for (Tour.Phase phase : List.of(Tour.Phase.ATTENTE, Tour.Phase.RESULTAT)) {
+            Etiquette.EtatTable etat = table(phase, 0, List.of("17", "4", "0"), true);
+            assertEquals("Derniers 17 4 0", lignesTable(messages, etat).get(2), phase.name());
+            Map<Integer, Object[]> morceaux = new LinkedHashMap<>();
+            morceaux(texteTable(messages, etat), null, morceaux);
+            List<TextColor> couleurs = new ArrayList<>();
+            for (Object[] morceau : morceaux.values()) {
+                if (List.of("17", "4", "0").contains(((String) morceau[0]).trim())) {
+                    couleurs.add((TextColor) morceau[1]);
+                }
+            }
+            assertEquals(List.of(NamedTextColor.DARK_GRAY, NamedTextColor.DARK_GRAY, NamedTextColor.GREEN), couleurs,
+                    "&8 noir, &8 noir, &a vert");
+        }
+        assertEquals("&7Derniers &c1 &817 &a0", messages.brut("etiquette.derniers", Map.of("numeros",
+                Etiquette.numeros(messages, List.of("1", "17", "0"), EUROPEENNE::couleur))));
+    }
+
+    @Test void uneTableSansNumeroNAPasDeLigneDerniers(@TempDir File dossier) throws Exception {
+        assertEquals(List.of("Table de roulette", "Jeton 5" + INSECABLE + "000 · rend 97,2" + INSECABLE + "%",
+                "Clic droit pour miser"), lignesTable(messages(dossier), table(Tour.Phase.ATTENTE, 0, List.of(), true)));
+    }
+
+    /** Un jeton de plus doit tenir quelque part : la caisse couvre au moins le plus petit multiplicateur (rouge, ×2). */
+    @Test void uneCaisseQuiNeCouvrePasUnJetonDitCaisseVide(@TempDir File dossier) throws Exception {
+        ProfilRoulette europeenne = europeenne();
+        assertFalse(Etiquette.couvre(999_999, 500_000, europeenne));
+        assertTrue(Etiquette.couvre(1_000_000, 500_000, europeenne));
+        assertFalse(Etiquette.couvre(1_000_000, 500_000, null), "sans profil, aucun jeton ne tient");
+        List<String> lignes = lignesTable(messages(dossier), table(Tour.Phase.ATTENTE, 0, List.of("5"), false));
+        assertEquals("Caisse vide", lignes.getLast());
+        assertFalse(lignes.contains("Clic droit pour miser"));
+    }
+
+    @Test void aucuneLigneDeTableNEstUnLabelDeuxPoints(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier);
+        for (Tour.Phase phase : Tour.Phase.values()) {
+            for (boolean couverte : new boolean[]{true, false}) {
+                for (String ligne : lignesTable(messages, table(phase, 7, List.of("32", "0"), couverte))) {
+                    assertFalse(ligne.isBlank(), phase + " " + couverte);
+                    assertFalse(ligne.contains(":"), "pas de « label : texte » : " + ligne);
+                    assertFalse(ligne.contains("{"), "variable pas remplacée : " + ligne);
+                }
+            }
+        }
+    }
+
+    /** Au repos, l'étiquette d'une table montre sa mise, le meilleur retour de son profil et si un jeton tient en caisse. */
+    @Test void lEtatDUneTableAuReposSeLitSurLaTable() throws Exception {
+        ProfilRoulette europeenne = europeenne();
+        Machine table = new Machine(4, new CleBloc("superiorworld", 1, 64, 1), "casino_table_roulette", ILE, true, 500_000,
+                "europeenne", null, Machine.RecordGain.AUCUN, 0L, "roulette");
+        Etiquette.EtatTable etat = Etiquette.etatTable(table, "Table de roulette", europeenne, new Caisse(ILE, 1_000_000), null);
+        assertEquals(new Etiquette.EtatTable(true, "Table de roulette", 500_000, europeenne.retourMax(), Tour.Phase.ATTENTE, 0,
+                List.of(), true), etat);
+        assertFalse(Etiquette.etatTable(table, "Table de roulette", europeenne, new Caisse(ILE, 999_999), null).couverte());
+        assertFalse(Etiquette.etatTable(table, "Table de roulette", europeenne, null, null).couverte(), "sans caisse");
+        assertFalse(Etiquette.etatTable(table, "Table de roulette", null, new Caisse(ILE, 99_000_000), null).couverte(),
+                "sans profil, la table ne joue pas");
+        assertEquals(etat, Etiquette.etatTable(table, "Table de roulette", europeenne, new Caisse(ILE, 1_000_000), null),
                 "un état relu sans changement est égal : aucun paquet");
     }
 }
