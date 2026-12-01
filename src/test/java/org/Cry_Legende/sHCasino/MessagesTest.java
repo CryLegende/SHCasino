@@ -108,6 +108,45 @@ class MessagesTest {
         assertTrue(inconnu.contains("etoile") && inconnu.contains("minecraft:etoile_filante"), inconnu);
     }
 
+    /** Les sept lignes de l'étiquette d'une machine ouverte sont livrées, sans « label : texte », variables remplacées. */
+    @Test
+    void lesLignesDeLEtiquetteSontLivrees(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Map<String, String> valeurs = Map.of("nom", "La Chance", "mise", "5 000", "max", "5", "retour", "93,3 %",
+                "gain", "250 000", "joueur", "LAPRAI");
+        for (String cle : List.of("etiquette.nom", "etiquette.mise", "etiquette.retour", "etiquette.record",
+                "etiquette.record-sans-nom", "etiquette.jouer", "etiquette.caisse-vide")) {
+            String texte = messages.brut(cle, valeurs);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
+        }
+        assertTrue(messages.brut("etiquette.nom", valeurs).contains("La Chance"));
+        assertTrue(messages.brut("etiquette.mise", valeurs).contains("5 000") && messages.brut("etiquette.mise", valeurs).contains("5"));
+        assertTrue(messages.brut("etiquette.retour", valeurs).contains("93,3 %"));
+        String record = messages.brut("etiquette.record", valeurs);
+        assertTrue(record.contains("250 000") && record.contains("LAPRAI"), record);
+        assertTrue(messages.brut("etiquette.record-sans-nom", valeurs).contains("250 000"));
+    }
+
+    /**
+     * Le bouton de la caisse dit ce qu'elle doit avoir pour que la machine joue à sa mise, livré en deux textes (assez, ou
+     * pas assez), sans « label : texte », variables remplacées.
+     */
+    @Test
+    void laCouvertureDuBoutonDeLaCaisseEstLivree(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Map<String, String> valeurs = Map.of("couverture", "25 000", "mise", "5 000");
+        for (String cle : List.of("menus.proprietaire.caisse.couverture", "menus.proprietaire.caisse.couverture-manque")) {
+            String texte = messages.brut(cle, valeurs);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
+            assertTrue(texte.contains("25 000") && texte.contains("5 000"), texte);
+        }
+        assertTrue(messages.brut("menus.proprietaire.caisse.couverture-manque", valeurs).startsWith("&c"), "en rouge");
+    }
+
     /** Les deux lignes qu'une île supprimée écrit à la console sont livrées, variables remplacées. */
     @Test
     void lesLignesDeConsoleDUneIleSupprimeeSontLivrees(@TempDir File dossier) throws Exception {

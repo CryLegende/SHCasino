@@ -100,6 +100,48 @@ class ReglagesTest {
         assertEquals(500_000, m.mise());
     }
 
+    /** L'étiquette de la machine se relit après chaque réglage fait. */
+    @Test void unReglageFaitPrevientLAffichage() {
+        List<Machine> prevenues = new ArrayList<>();
+        Reglages avecAffichage = new Reglages(registre, Ecrivain.synchronePourTests(lots::add), "opale", prevenues::add);
+        Machine m = poser(1, ILE, false, 500_000);
+        assertTrue(avecAffichage.basculer(m, 12, true).ok());
+        assertTrue(avecAffichage.changerMise(m, MISES, false).ok());
+        assertEquals(List.of(m, m), prevenues);
+    }
+
+    @Test void unReglageRefuseNePrevientPas() {
+        List<Machine> prevenues = new ArrayList<>();
+        Reglages avecAffichage = new Reglages(registre, Ecrivain.synchronePourTests(lots::add), "opale", prevenues::add);
+        Machine occupee = poser(1, ILE, true, 500_000);
+        occupee.occupee(true);
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, avecAffichage.basculer(occupee, 12, true).echec());
+        assertEquals(Reglages.Echec.PARTIE_EN_COURS, avecAffichage.changerMise(occupee, MISES, false).echec());
+        Machine retiree = poser(2, ILE, false, 500_000);
+        registre.retirer(retiree);
+        assertEquals(Reglages.Echec.RETIREE, avecAffichage.basculer(retiree, 12, true).echec());
+        assertEquals(Reglages.Echec.RETIREE, avecAffichage.changerMise(retiree, MISES, false).echec());
+        Machine deTrop = poser(3, ILE, false, 500_000);
+        assertEquals(Reglages.Echec.MAX_OUVERTES, avecAffichage.basculer(deTrop, 1, true).echec());
+        assertEquals(Reglages.Echec.JEU_INDISPONIBLE, avecAffichage.basculer(deTrop, 12, false).echec());
+        assertTrue(prevenues.isEmpty(), prevenues.toString());
+    }
+
+    /** Un affichage en panne ne défait pas le réglage : la machine est ouverte et écrite. */
+    @Test void unAffichageQuiLeveNeDefaitPasLeReglage() {
+        Reglages enPanne = new Reglages(registre, Ecrivain.synchronePourTests(lots::add), "opale", m -> {
+            throw new IllegalStateException("affichage en panne");
+        });
+        Machine m = poser(1, ILE, false, 500_000);
+        assertTrue(enPanne.basculer(m, 12, true).ok());
+        assertTrue(m.ouverte());
+        assertEquals(1, lots.size());
+        assertTrue(((Operation.MachineEcrite) lots.get(0).get(0)).ouverte());
+        assertTrue(enPanne.changerMise(m, MISES, false).ok());
+        assertEquals(2_500_000, m.mise());
+        assertEquals(2, lots.size());
+    }
+
     // --- au-delà du brief --------------------------------------------------------------------------------------------
 
     @Test void unRefusDOuvertureNEcritRien() {

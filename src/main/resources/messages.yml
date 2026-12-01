@@ -94,6 +94,18 @@ sous-titres:
   # Le menu ou la fenêtre de la caisse de quelqu'un qui n'a plus le droit de gérer le casino de l'île
   plus-gestionnaire: "&7Tu ne gères plus cette machine"
 
+# Étiquette au-dessus d'une machine ouverte, une ligne par clé dans cet ordre. {nom} = nom de la machine, {mise} = sa mise,
+# {max} = le plus gros multiple de la mise qu'elle paie, {retour} = la part des mises rendue aux joueurs en moyenne,
+# {gain} = son plus gros gain, {joueur} = qui l'a fait. La dernière ligne dit si elle peut jouer.
+etiquette:
+  nom: "&6&l{nom}"
+  mise: "&7Mise &e{mise} &8· &7jusqu'à &a×{max}"
+  retour: "&7Rend &a{retour} &7des mises"
+  record: "&7Record &e{gain} &7par &f{joueur}"
+  record-sans-nom: "&7Record &e{gain}"
+  jouer: "&aClic droit pour jouer"
+  caisse-vide: "&cCaisse vide"
+
 # Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
 # l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus
 # qu'elle puisse en ouvrir
@@ -129,6 +141,11 @@ menus:
         - "&7Disponible &a{disponible}"
         - "&7Elle paie les gains de toutes les machines de l'île."
         - "&8Clic pour déposer ou retirer"
+      # Sous la première ligne, pour une machine à sous : ce que la caisse doit avoir pour qu'elle joue à sa mise ({couverture},
+      # son plus gros gain possible). En rouge (couverture-manque) quand elle ne l'a pas : les visiteurs lisent alors
+      # « Caisse vide » sur la machine
+      couverture: "&7Il faut &e{couverture} &7en caisse pour une mise de &e{mise}"
+      couverture-manque: "&cIl faut {couverture} en caisse pour une mise de {mise}"
     fermer:
       nom: "&cFermer le menu"
 

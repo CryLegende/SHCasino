@@ -27,8 +27,9 @@ import java.util.logging.Level;
  * une ligne de chat : les symboles et « perdu », ou son gain une fois versé, ou le gain gardé pour sa prochaine connexion.
  * Fil du serveur.
  *
- * <p>La fin ne montre rien à la machine et n'écrit rien en base : une machine retirée pendant sa partie (île supprimée)
- * paie quand même son gain, par {@link ServiceParties}, et son joueur a sa ligne.
+ * <p>La fin n'écrit rien en base : une machine retirée pendant sa partie (île supprimée) paie quand même son gain, par
+ * {@link ServiceParties}, et son joueur a sa ligne. Elle relit les étiquettes des machines de l'île (le record et la caisse
+ * réglés au clic ne s'y montrent qu'à ce moment).
  */
 public final class JeuMachineASous implements Jeu {
 
@@ -89,6 +90,10 @@ public final class JeuMachineASous implements Jeu {
                 if (fin.gain() == 0 && joueur != null) {
                     plugin.messages().envoyer(joueur, "info.partie-perdue", variables(fin));
                 }
+                if (!fin.machine().retiree()) {
+                    // le record de la machine et la caisse de l'île, réglés au clic, ne se montrent qu'une fois les rouleaux posés
+                    plugin.affichage().caisseChangee(fin.machine().ile());
+                }
             }
 
             @Override
@@ -110,7 +115,7 @@ public final class JeuMachineASous implements Jeu {
      * Le profil de la machine, ou celui par défaut de son jeu quand l'équipe l'a retiré du fichier (R32) ; null quand
      * aucun des deux n'existe.
      */
-    static ProfilSous profil(Map<String, ProfilSous> profils, String demande, String defaut) {
+    public static ProfilSous profil(Map<String, ProfilSous> profils, String demande, String defaut) {
         ProfilSous p = profils.get(demande);
         return p != null ? p : profils.get(defaut);
     }
@@ -133,7 +138,7 @@ public final class JeuMachineASous implements Jeu {
     }
 
     /** Un multiplicateur en centièmes écrit à la française, sans zéros inutiles : 150 → « 1,5 », 500 → « 5 ». */
-    static String multiplicateur(int centiemes) {
+    public static String multiplicateur(int centiemes) {
         return ProfilInvalide.nombre(BigDecimal.valueOf(centiemes, 2));
     }
 }

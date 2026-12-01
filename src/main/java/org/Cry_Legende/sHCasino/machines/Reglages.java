@@ -5,6 +5,7 @@ import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Les réglages qu'un propriétaire change sur sa machine : l'ouvrir ou la fermer, et choisir sa mise. Chaque changement
@@ -15,6 +16,8 @@ import java.util.Objects;
  * qu'un réglage tardif ne réécrive pas en base une machine supprimée. L'écriture d'une machine ne se refuse jamais quand la
  * base est lente : si l'écrivain est arrêté, il journalise la ligne perdue et le réglage ne vaut que jusqu'au prochain
  * redémarrage.
+ *
+ * <p>Après chaque réglage fait (jamais après un refus), {@code apresReglage} reçoit la machine : son étiquette se relit.
  */
 public final class Reglages {
 
@@ -46,12 +49,23 @@ public final class Reglages {
     private final Registre registre;
     private final Ecrivain ecrivain;
     private final String serveur;
+    private final Consumer<Machine> apresReglage;
 
     /** @param serveur nom du serveur, écrit avec chaque machine */
     public Reglages(Registre registre, Ecrivain ecrivain, String serveur) {
+        this(registre, ecrivain, serveur, m -> { });
+    }
+
+    /**
+     * apresReglage runs after each setting done (never after a refusal); what it throws is caught, the setting stays.
+     *
+     * @param serveur nom du serveur, écrit avec chaque machine
+     */
+    public Reglages(Registre registre, Ecrivain ecrivain, String serveur, Consumer<Machine> apresReglage) {
         this.registre = Objects.requireNonNull(registre, "registre");
         this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
         this.serveur = Objects.requireNonNull(serveur, "serveur");
+        this.apresReglage = Objects.requireNonNull(apresReglage, "apresReglage");
     }
 
     /**
@@ -80,6 +94,7 @@ public final class Reglages {
         }
         m.ouverte(!m.ouverte());
         this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
         return FAIT;
     }
 
@@ -99,7 +114,17 @@ public final class Reglages {
         }
         m.mise(voisine(mises, m.mise(), precedente));
         this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
         return FAIT;
+    }
+
+    /** Le réglage est fait et écrit : ce qui le suit ne peut plus le défaire (l'affichage dit lui-même ses pannes). */
+    private void prevenir(Machine m) {
+        try {
+            this.apresReglage.accept(m);
+        } catch (RuntimeException e) {
+            // le réglage reste fait : une étiquette pas relue se rattrape au réglage ou à la partie suivante
+        }
     }
 
     /**
