@@ -1,0 +1,38 @@
+# Symboles des rouleaux et profils de gains des machines à sous. Chaque rouleau tire un symbole selon les poids du
+# profil. Un profil donne, pour chaque symbole, son poids de tirage, son gain pour trois symboles pareils
+# (trois-identiques) et son gain quand les deux premiers rouleaux sont pareils et le troisième différent
+# (deux-premiers). Les gains sont des multiples de la mise (1.5 = une mise et demie, deux décimales au plus, 0 = rien).
+# Le plugin calcule le retour de chaque profil, la part des mises rendue en moyenne aux joueurs ; un profil hors de
+# retour.minimum / retour.maximum (config.yml) refuse le rechargement, qui garde alors l'ancienne configuration.
+
+# Les symboles, chacun avec l'objet du jeu montré dans la fenêtre de la machine et son nom affiché
+symboles:
+  charbon:
+    objet: minecraft:coal
+    nom: "Charbon"
+  diamant:
+    objet: minecraft:diamond
+    nom: "Diamant"
+
+# Les trois symboles montrés par une machine au repos (fermée ou jamais jouée), de gauche à droite
+repos:
+  - diamant
+  - diamant
+  - diamant
+
+# Les profils (celui d'une machine neuve est profil-machine-a-sous dans config.yml)
+profils:
+  classique:
+    nom: "Classique"
+    # Poids de tirage, un symbole de poids 2 sort deux fois plus souvent qu'un symbole de poids 1
+    poids:
+      charbon: 2
+      diamant: 1
+    # Gain de trois symboles pareils
+    trois-identiques:
+      charbon: 1.5
+      diamant: 5
+    # Gain de deux symboles pareils sur les deux premiers rouleaux, le troisième étant différent
+    deux-premiers:
+      charbon: 1
+      diamant: 2
