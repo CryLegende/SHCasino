@@ -90,6 +90,22 @@ class MessagesTest {
         assertTrue(occupee.contains("casino_mc_casino_Opale") && occupee.contains("42") && occupee.contains("mc_casino_Opale"), occupee);
     }
 
+    /** Les deux lignes qu'une île supprimée écrit à la console sont livrées, variables remplacées. */
+    @Test
+    void lesLignesDeConsoleDUneIleSupprimeeSontLivrees(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Map<String, String> valeurs = Map.of("ile", "11111111-1111-1111-1111-111111111111", "machines", "2", "montant", "1 000",
+                "chef", "22222222-2222-2222-2222-222222222222");
+        for (String cle : List.of("console.ile-supprimee", "console.ile-supprimee-sans-base")) {
+            String texte = messages.brut(cle, valeurs);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+            assertTrue(texte.contains("11111111-1111-1111-1111-111111111111"), texte);
+        }
+        String rendue = messages.brut("console.ile-supprimee", valeurs);
+        assertTrue(rendue.contains("2 machine") && rendue.contains("1 000") && rendue.contains("22222222-2222"), rendue);
+    }
+
     @Test
     void chaqueRefusASonTexteLivre(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");

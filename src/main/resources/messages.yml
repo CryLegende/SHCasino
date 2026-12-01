@@ -52,3 +52,6 @@ console:
   # {verrou} = verrou MariaDB des tables
   verrou-perdu: "Verrou {verrou} des tables perdu, sa connexion MariaDB est tombée ou un autre serveur l'a pris. Aucune partie ni aucun mouvement de caisse n'est accepté tant qu'il n'est pas repris ; nouvel essai à la prochaine partie demandée, au rythme de base.verification-verrou-secondes (config.yml)."
   verrou-repris: "Verrou {verrou} des tables repris, les parties reprennent."
+  # {ile} = numéro de l'île, {machines} = machines retirées, {montant} = caisse rendue, {chef} = le chef de l'île
+  ile-supprimee: "Île {ile} supprimée, {machines} machine(s) retirée(s), caisse de {montant} rendue à {chef}."
+  ile-supprimee-sans-base: "Île {ile} supprimée pendant que la base ne répond pas, ses machines et sa caisse restent en base."

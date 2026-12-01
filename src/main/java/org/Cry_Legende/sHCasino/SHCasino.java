@@ -13,6 +13,9 @@ import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
+import org.Cry_Legende.sHCasino.ile.AccesIle;
+import org.Cry_Legende.sHCasino.ile.FermetureIle;
+import org.Cry_Legende.sHCasino.ile.SuppressionIle;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.Tirage;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
@@ -83,6 +86,10 @@ public final class SHCasino extends JavaPlugin {
     /** L'ouverture et la mise des machines, et le guichet de la caisse ; créés par appliquer() avec le reste, jamais avant. */
     private volatile Reglages reglages;
     private volatile Guichet guichet;
+    /** Les îles vues par SuperiorSkyblock2 (leur chef, leurs membres, le droit CASINO) ; créé au démarrage, avant la base. */
+    private volatile AccesIle acces;
+    /** Ce qui se passe quand une île est supprimée ; créé par appliquer() avec le reste, jamais avant. */
+    private volatile FermetureIle fermeture;
     /** Les jeux qui ont un moteur, enregistrés au démarrage ; un modèle dont le jeu n'y est pas reste une décoration. */
     private final Jeux jeux = new Jeux();
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
@@ -215,6 +222,22 @@ public final class SHCasino extends JavaPlugin {
                 && e.ageAttenteMax().compareTo(Duration.ofSeconds(settings().refusBaseSecondes())) <= 0;
     }
 
+    /**
+     * Les îles : l'île d'un lieu, et ce qu'un joueur y est. En place dès le démarrage, même si le casino n'est pas encore
+     * prêt ; sans SuperiorSkyblock2 il ne connaît aucune île. Fil du serveur.
+     */
+    public AccesIle acces() {
+        return this.acces;
+    }
+
+    /**
+     * La fermeture d'une île supprimée : ses machines partent, sa caisse revient à son chef. Valable seulement quand pret()
+     * est vrai, null avant ; fil du serveur.
+     */
+    public FermetureIle fermeture() {
+        return this.pret ? this.fermeture : null;
+    }
+
     /** Les jeux qui ont un moteur ; toujours disponible, sur n'importe quel fil. */
     public Jeux jeux() {
         return this.jeux;
@@ -228,6 +251,12 @@ public final class SHCasino extends JavaPlugin {
      */
     public boolean pret() {
         return this.pret;
+    }
+
+    /** Le droit d'île CASINO doit exister avant que SuperiorSkyblock2 lise les droits de ses îles. */
+    @Override
+    public void onLoad() {
+        AccesIle.enregistrerPrivilege(getLogger());
     }
 
     @Override
@@ -255,6 +284,10 @@ public final class SHCasino extends JavaPlugin {
         this.economie = Economie.depuis(getServer());
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
         this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
+        this.acces = new AccesIle(getServer(), getLogger()::warning);
+        if (this.acces.disponible()) {
+            getServer().getPluginManager().registerEvents(new SuppressionIle(this), this);
+        }
         // les joueurs déjà en ligne sont payés par appliquer() ; ceux qui arrivent ensuite, par cet écouteur
         getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
                 () -> settings().delaiGainsDusTicks(), getLogger()::warning), this);
@@ -423,6 +456,8 @@ public final class SHCasino extends JavaPlugin {
         this.reglages = new Reglages(posees, this.ecrivain, settings().serveur());
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
                 getLogger()::warning);
+        this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,
+                getLogger()::warning);
         for (Player joueur : getServer().getOnlinePlayers()) {
             try {
                 aPayer.connexion(joueur.getUniqueId());
@@ -462,6 +497,20 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         return posees;
+    }
+
+    /** Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre (le jeu qui l'anime s'y arrêtera aussi). */
+    void avantRetrait(Machine machine) {
+        this.confirmations.oublierMachine(machine.id());
+    }
+
+    /** Lance l'action sur le fil du serveur : tout de suite si l'on y est déjà, au prochain tick sinon (fil d'une région). */
+    public void surLeFilDuServeur(Runnable action) {
+        if (FilPrincipal.ici()) {
+            action.run();
+        } else {
+            getServer().getScheduler().runTask(this, action);
+        }
     }
 
     /** Ce que dit une erreur de rechargement : son message, ou son nom quand elle n'en a pas. */

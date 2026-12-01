@@ -1,0 +1,95 @@
+package org.Cry_Legende.sHCasino.ile;
+
+import org.Cry_Legende.sHCasino.FilPrincipal;
+import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.caisse.Caisses;
+import org.Cry_Legende.sHCasino.donnees.Ecrivain;
+import org.Cry_Legende.sHCasino.donnees.Identifiants;
+import org.Cry_Legende.sHCasino.donnees.Operation;
+import org.Cry_Legende.sHCasino.gains.GainsDus;
+import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Registre;
+import org.Cry_Legende.sHCasino.prix.Prix;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+/**
+ * Ce qui se passe quand une île est supprimée : ses machines quittent le registre, sa caisse revient à son chef, une seule
+ * fois. La caisse est d'abord inscrite comme gain dû au chef, dans le même groupe d'écriture que son mouvement et que la
+ * suppression de l'île : la base a tout ou rien, et un arrêt du serveur entre l'écriture et le versement laisse un gain dû,
+ * payé à la connexion suivante du chef (voir {@link GainsDus}).
+ *
+ * <p>Rejouer la fermeture d'une île déjà fermée ne rend rien de plus : ses machines et sa caisse n'existent plus. Ne sert
+ * que sur le fil du serveur.
+ */
+public final class FermetureIle {
+
+    /** Raison du gain dû et du mouvement de caisse. */
+    public static final String RAISON = "ile-supprimee";
+
+    /** Ce que la fermeture a fait : machines retirées, et centimes rendus au chef. */
+    public record Bilan(int machines, long rendu) {
+    }
+
+    private final Registre registre;
+    private final Caisses caisses;
+    private final GainsDus gains;
+    private final Ecrivain ecrivain;
+    private final Consumer<Machine> avantRetrait;
+    private final LongSupplier horloge;
+    private final Consumer<String> journal;
+
+    /**
+     * @param avantRetrait appelé pour chaque machine, encore dans le registre, juste avant qu'elle en sorte : ce qu'elle
+     *                     retient (jeu en cours, confirmations) s'oublie ici ; une exception levée ici est journalisée et
+     *                     n'arrête pas la fermeture
+     * @param horloge      millisecondes
+     */
+    public FermetureIle(Registre registre, Caisses caisses, GainsDus gains, Ecrivain ecrivain, Consumer<Machine> avantRetrait,
+                        LongSupplier horloge, Consumer<String> journal) {
+        this.registre = Objects.requireNonNull(registre, "registre");
+        this.caisses = Objects.requireNonNull(caisses, "caisses");
+        this.gains = Objects.requireNonNull(gains, "gains");
+        this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
+        this.avantRetrait = Objects.requireNonNull(avantRetrait, "avantRetrait");
+        this.horloge = Objects.requireNonNull(horloge, "horloge");
+        this.journal = Objects.requireNonNull(journal, "journal");
+    }
+
+    /**
+     * Retire les machines de l'île, rend sa caisse à son chef et écrit la suppression de l'île en base (ses machines et sa
+     * caisse y disparaissent, l'historique des parties reste). Sans chef, la caisse n'a personne à qui revenir : elle part
+     * avec l'île, la console le dit. Le versement attend la connexion du chef s'il est hors ligne.
+     */
+    public Bilan fermer(UUID ile, UUID chef) {
+        FilPrincipal.verifier("île supprimée");
+        List<Machine> machines = List.copyOf(this.registre.deLIle(ile));
+        for (Machine m : machines) {
+            try {
+                this.avantRetrait.accept(m);
+            } catch (RuntimeException e) {
+                this.journal.accept("machine " + m.id() + " de l'île supprimée " + ile + ", son jeu n'a pas pu s'arrêter (" + e + ")");
+            }
+            this.registre.retirer(m);
+        }
+        Caisse caisse = this.caisses.retirerIle(ile);
+        long solde = caisse == null ? 0 : caisse.solde();
+        Operation suppression = new Operation.IleSupprimee(ile);
+        if (solde > 0 && chef != null) {
+            GainsDus.GainDu du = this.gains.creer(chef, solde, RAISON, null, List.of(
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, chef, -solde, 0, RAISON, this.horloge.getAsLong()),
+                    suppression));
+            this.gains.solder(du.id(), verse -> { });
+            return new Bilan(machines.size(), solde);
+        }
+        if (solde > 0) {
+            this.journal.accept("île " + ile + " supprimée sans chef, sa caisse de " + Prix.ecrire(solde) + " n'a personne à qui revenir");
+        }
+        this.ecrivain.ajouter(suppression);
+        return new Bilan(machines.size(), 0);
+    }
+}
