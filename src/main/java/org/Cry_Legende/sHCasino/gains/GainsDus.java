@@ -86,7 +86,10 @@ public final class GainsDus {
         FilPrincipal.verifier("création d'un gain dû");
         GainDu gain = new GainDu(Identifiants.prochain(), joueur, montant, raison, partie, this.horloge.getAsLong());
         this.lignes.put(gain.id(), new Ligne(gain));
-        ecrire(gain);
+        if (!ecrire(gain)) {
+            dire("gain dû " + gain.id() + " pas inscrit en base pour " + gain.joueur() + ", " + Prix.ecrire(gain.montant())
+                    + " pour " + gain.raison() + ", l'écriture est arrêtée : il n'existe qu'en mémoire et sera perdu à l'arrêt");
+        }
         return gain;
     }
 
@@ -112,7 +115,14 @@ public final class GainsDus {
         }
         ligne.etat = Etat.EN_COURS;
         try {
-            this.ecrivain.ajouter(new Operation.GainDuSolde(id), () -> verser(ligne, apres));
+            if (!this.ecrivain.ajouter(new Operation.GainDuSolde(id), () -> verser(ligne, apres))) {
+                // l'écriture est arrêtée : la suppression n'est pas partie, la ligne reste en base et le gain reste dû
+                ligne.etat = Etat.DU;
+                dire("gain dû " + id + " non payé à " + ligne.gain.joueur() + ", " + Prix.ecrire(ligne.gain.montant())
+                        + " pour " + ligne.gain.raison() + ", l'écriture est arrêtée : sa ligne reste en base, il sera payé à la"
+                        + " prochaine connexion après un redémarrage");
+                rappeler(apres, false);
+            }
         } catch (RuntimeException e) {
             // la suppression n'est pas partie : le gain est toujours dû, tel quel
             if (this.lignes.get(id) == ligne && ligne.etat == Etat.EN_COURS) {
@@ -195,20 +205,28 @@ public final class GainsDus {
                     + gain.raison());
         } else {
             ligne.etat = Etat.DU;
-            dire("gain dû " + gain.id() + " non versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
-                    + gain.raison() + cause + ", il reste dû jusqu'à la prochaine connexion");
+            String valeur = Prix.ecrire(gain.montant()) + " pour " + gain.raison() + cause;
             try {
-                ecrire(gain);
+                if (ecrire(gain)) {
+                    dire("gain dû " + gain.id() + " non versé à " + gain.joueur() + ", " + valeur
+                            + ", il reste dû jusqu'à la prochaine connexion");
+                } else {
+                    // la ligne a été supprimée en base et personne ne peut la réécrire : l'argent n'existe plus nulle part
+                    dire("gain dû " + gain.id() + " PERDU pour " + gain.joueur() + ", " + valeur
+                            + ", sa ligne est déjà supprimée en base et l'écriture est arrêtée : à rendre au joueur à la main");
+                }
             } catch (RuntimeException e) {
-                dire("gain dû " + gain.id() + " pas remis en base (" + e + "), gardé en mémoire jusqu'au prochain arrêt");
+                dire("gain dû " + gain.id() + " non versé à " + gain.joueur() + ", " + valeur + ", pas remis en base (" + e
+                        + "), gardé en mémoire jusqu'au prochain arrêt");
             }
         }
         rappeler(apres, verse);
     }
 
-    private void ecrire(GainDu gain) {
-        this.ecrivain.ajouter(new Operation.GainDuCree(gain.id(), gain.joueur(), gain.montant(), gain.raison(), gain.partie(),
-                gain.cree()));
+    /** Vrai si la ligne est partie dans la file d'écriture, faux si l'écriture est arrêtée (l'écrivain l'a alors journalisé). */
+    private boolean ecrire(GainDu gain) {
+        return this.ecrivain.ajouter(new Operation.GainDuCree(gain.id(), gain.joueur(), gain.montant(), gain.raison(),
+                gain.partie(), gain.cree()));
     }
 
     private void rappeler(Consumer<Boolean> apres, boolean verse) {

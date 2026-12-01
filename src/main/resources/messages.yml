@@ -2,7 +2,7 @@
 # SHCasino, textes
 #
 # Messages de chat rangés par type : le préfixe prend la couleur du type (succes, info, alerte, erreur).
-# Codes couleur avec &, variables entre accolades ({saisie}, {base}…).
+# Codes couleur avec &, variables entre accolades ({saisie}, {detail}…).
 # Une clé absente reprend le texte livré avec le plugin ; une chaîne vide rend le message muet.
 # ======================================================================== #
 
@@ -13,12 +13,22 @@ couleurs:
   alerte: '6'
   erreur: c
 
+succes:
+  recharge: "&7Configuration &arechargée&7."
+
 erreur:
   prix-vide: "&7Indiquez un &cmontant&7."
   prix-invalide: "&c{saisie} &7n'est pas un montant valable. Exemples acceptés &e250&7, &e1 000&7, &e12 500&7."
   prix-negatif: "&7Un montant ne peut pas être &cnégatif&7."
   prix-decimales: "&7Deux chiffres au plus après la virgule."
+  # {detail} nomme le fichier et le profil refusés
+  rechargement-refuse: "&7Rechargement &crefusé&7, la configuration en place reste active. &c{detail}"
 
 # Journal de la console
 console:
-  pret: "SHCasino prêt (base : {base})"
+  pret: "SHCasino prêt (base : oui, caisses : {caisses}, gains dus : {gains})"
+  pret-sans-base: "SHCasino prêt (base : non)"
+  base-impossible: "Base de données inutilisable, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
+  lecture-impossible: "Lecture des caisses et des gains dus impossible, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
+  economie: "Économie Vault trouvée."
+  economie-absente: "Aucune économie Vault au démarrage : les gains dus restent dus tant qu'elle n'est pas disponible."

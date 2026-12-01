@@ -114,7 +114,7 @@ class EcrivainTest {
         Ecrivain e = new Ecrivain(cible, serveur::add, m -> {});
         e.demarrer();
         AtomicBoolean rappele = new AtomicBoolean();
-        e.ajouter(g(1)); e.ajouter(g(2), () -> rappele.set(true)); e.ajouter(g(3));
+        assertTrue(e.ajouter(g(1))); e.ajouter(g(2), () -> rappele.set(true)); e.ajouter(g(3));
         e.vider(Duration.ofSeconds(5));
         assertEquals(List.of(g(1), g(2), g(3)), cible.tout());
         serveur.forEach(Runnable::run);
@@ -164,7 +164,7 @@ class EcrivainTest {
         e.demarrer();
         e.ajouter(g(1)); e.ajouter(g(2));
         attendre(() -> cible.echecsRestants == 0 || cible.tout().size() == 2, "essais en cours");
-        e.ajouter(g(3));
+        assertTrue(e.ajouter(g(3)));
         e.vider(Duration.ofSeconds(5));
         assertEquals(List.of(g(1), g(2), g(3)), cible.tout(), "rien perdu, rien en double, même ordre");
         assertEquals(0, e.enAttente());
@@ -288,7 +288,7 @@ class EcrivainTest {
         Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add);
         e.demarrer();
         e.vider(Duration.ofSeconds(5));
-        e.ajouter(g(8), () -> fail("pas de rappel pour une opération perdue"));
+        assertFalse(e.ajouter(g(8), () -> fail("pas de rappel pour une opération perdue")), "refusée : l'appelant le sait");
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=8]")));
         assertTrue(cible.tout().isEmpty());
         assertEquals(0, e.enAttente());
@@ -470,7 +470,7 @@ class EcrivainTest {
         assertEquals(0, e.enAttente());
         e.demarrer();
         e.vider(Duration.ofSeconds(1));
-        e.ajouter(g(3));
+        assertTrue(e.ajouter(g(3)));
         assertEquals(List.of(g(1), g(2), g(3)), base);
         assertFalse(base.isEmpty());
     }

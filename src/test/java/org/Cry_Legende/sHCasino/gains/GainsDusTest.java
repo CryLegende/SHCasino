@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -274,6 +276,94 @@ class GainsDusTest {
         assertEquals(List.of(300L), banque.depots, "l'argent part avant la fin de vider, jamais perdu");
         assertEquals(List.of(true), banque.ligneDejaSupprimee);
         assertEquals(0, gains.enAttente());
+    }
+
+    /** Écrit comme la base, mais le premier lot reste en route (sans réponse) jusqu'à {@link #libererDans}. */
+    static final class CibleBloquante implements Ecrivain.Cible {
+        final CountDownLatch enRoute = new CountDownLatch(1);
+        private final CountDownLatch liberation = new CountDownLatch(1);
+        private final AtomicInteger appels = new AtomicInteger();
+        final List<Operation> base;
+
+        CibleBloquante(List<Operation> base) {
+            this.base = base;
+        }
+
+        public void ecrire(List<Operation> lot) throws SQLException {
+            if (appels.getAndIncrement() == 0) {
+                enRoute.countDown();
+                try {
+                    liberation.await();
+                } catch (InterruptedException e) {
+                    throw new SQLException("interrompu", e);
+                }
+            }
+            base.addAll(lot);
+        }
+
+        void libererDans(long ms) {
+            Thread t = new Thread(() -> {
+                try {
+                    Thread.sleep(ms);
+                } catch (InterruptedException ignoree) {
+                    // rien
+                }
+                liberation.countDown();
+            });
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    /**
+     * La suppression de la ligne est validée après la fin du délai de {@code vider} : le versement tourne pendant l'arrêt,
+     * il est refusé, et la ligne ne peut plus être réécrite. Le gain est perdu, et le journal le dit comme tel.
+     */
+    @Test void versementRefuseQuandLEcritureEstDejaArreteeEstJournalisePerdu() throws Exception {
+        List<Operation> base = new CopyOnWriteArrayList<>();
+        CibleBloquante cible = new CibleBloquante(base);
+        List<String> journal = new CopyOnWriteArrayList<>();
+        Ecrivain ecrivain = new Ecrivain(cible, r -> {
+            throw new IllegalStateException("le planificateur refuse tout pendant l'arrêt");
+        }, m -> { });
+        Banque banque = new Banque(new ArrayList<>(), base);
+        banque.refuse = true;
+        GainsDus gains = new GainsDus(ecrivain, banque, () -> 1000L, journal::add);
+        ecrivain.demarrer();
+        gains.charger(List.of(new Lectures.GainDuLu(5L, J, 25_000, "partie", 41L, 900L)));
+        gains.connexion(J);
+        assertTrue(cible.enRoute.await(5, TimeUnit.SECONDS), "la suppression est en route vers la base");
+        cible.libererDans(300);
+        ecrivain.vider(Duration.ofMillis(100));
+
+        assertTrue(banque.depots.isEmpty());
+        assertEquals(List.of(new Operation.GainDuSolde(5L)), List.copyOf(base), "la ligne a bien été supprimée, rien ne l'a remise");
+        assertTrue(journal.stream().anyMatch(l -> l.contains("PERDU") && l.contains(" 5 ") && l.contains(J.toString())
+                && l.contains("250") && l.contains("à la main")), journal.toString());
+        assertTrue(journal.stream().noneMatch(l -> l.contains("reste dû")), "ne dit pas « reste dû » d'un gain perdu : " + journal);
+    }
+
+    @Test void ecritureArreteeLeGainResteDuEtLeRappelDitFaux() {
+        List<Operation> base = new CopyOnWriteArrayList<>();
+        List<String> journal = new CopyOnWriteArrayList<>();
+        Ecrivain ecrivain = new Ecrivain(base::addAll, r -> { }, m -> { });
+        ecrivain.vider(Duration.ofSeconds(1));
+        Banque banque = new Banque(new ArrayList<>(), base);
+        GainsDus gains = new GainsDus(ecrivain, banque, () -> 1000L, journal::add);
+        gains.charger(List.of(new Lectures.GainDuLu(5L, J, 300, "partie", null, 900L)));
+
+        List<Boolean> reponses = new ArrayList<>();
+        gains.solder(5L, reponses::add);
+        gains.solder(5L, reponses::add);
+        assertEquals(List.of(false, false), reponses, "ni payé, ni coincé « en cours » : le deuxième appel est rappelé aussi");
+        assertTrue(banque.depots.isEmpty());
+        assertTrue(base.isEmpty());
+        assertEquals(300, gains.totalDu(J));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("5") && l.contains("l'écriture est arrêtée") && l.contains("reste en base")),
+                journal.toString());
+
+        gains.creer(J, 700, "partie", 9L);
+        assertTrue(journal.stream().anyMatch(l -> l.contains("pas inscrit en base") && l.contains(J.toString())), journal.toString());
     }
 
     @Test void ecritureQuiEchoueSurLaSuppressionNeLaisseRienEnCours() {

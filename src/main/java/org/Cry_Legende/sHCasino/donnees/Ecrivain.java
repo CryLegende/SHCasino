@@ -132,16 +132,20 @@ public final class Ecrivain {
         }
     }
 
-    /** Met l'opération dans la file. */
-    public void ajouter(Operation op) {
-        ajouter(op, null);
+    /** Met l'opération dans la file. Rend faux si l'écriture est arrêtée : l'opération n'est alors pas gardée (voir {@link #ajouter(Operation, Runnable)}). */
+    public boolean ajouter(Operation op) {
+        return ajouter(op, null);
     }
 
     /**
      * Met l'opération dans la file ; {@code apresEcriture} tourne sur le fil du serveur une fois validé le lot qui la
      * contient (jamais avant, jamais deux fois).
+     *
+     * <p>Rend vrai quand l'opération est gardée, faux quand l'écriture est arrêtée ({@link #vider} a rendu la main ou son
+     * délai est écoulé) : l'opération est alors perdue et son rappel ne tournera jamais. L'écrivain le journalise, mais
+     * seul l'appelant sait ce que cette opération valait (un gain dû, par exemple) et doit le dire à son tour.
      */
-    public void ajouter(Operation op, Runnable apresEcriture) {
+    public boolean ajouter(Operation op, Runnable apresEcriture) {
         Objects.requireNonNull(op, "op");
         if (this.synchrone) {
             try {
@@ -152,7 +156,7 @@ public final class Ecrivain {
             if (apresEcriture != null) {
                 apresEcriture.run();
             }
-            return;
+            return true;
         }
         boolean perdue = false;
         synchronized (this.verrou) {
@@ -166,6 +170,7 @@ public final class Ecrivain {
         if (perdue) {
             dire("opération non écrite, l'écriture en base est arrêtée : " + op);
         }
+        return !perdue;
     }
 
     /** Le nombre d'opérations pas encore validées en base (le lot en cours d'écriture compte). */
@@ -205,7 +210,6 @@ public final class Ecrivain {
             }
         }
         // 1. écrire ce qui reste, en lançant ici les rappels des lots validés (qui peuvent ajouter des opérations)
-        boolean delaiEcoule = false;
         while (true) {
             List<Rappel> aFaire;
             synchronized (this.verrou) {
@@ -221,7 +225,6 @@ public final class Ecrivain {
                     long reste = limite - System.nanoTime();
                     if (reste <= 0 || attendre(reste)) {
                         // délai écoulé, ou serveur interrompu : plus de nouveau lot
-                        delaiEcoule = true;
                         aFaire = List.of();
                         break;
                     }
@@ -234,11 +237,13 @@ public final class Ecrivain {
                 executer(rappel);
             }
         }
-        // 2. délai écoulé : on attend le résultat du lot en route, sans en lancer d'autre, puis on trie ce qui reste
+        // 2. on ferme la porte, toujours : une opération arrivée depuis le dernier contrôle de la file vide est triée ici
+        // et journalisée au lieu d'être perdue en silence. Si le délai est écoulé, on attend d'abord le résultat du lot
+        // en route, sans en lancer d'autre.
         List<Entree> nonEcrites = new ArrayList<>();
         List<Entree> peutEtreEcrites = new ArrayList<>();
         synchronized (this.verrou) {
-            if (delaiEcoule && this.etat != Etat.ARRETE) {
+            if (this.etat != Etat.ARRETE) {
                 this.etat = Etat.ABANDON;
                 this.verrou.notifyAll();
                 long finGrace = System.nanoTime() + this.graceArret.toNanos();
@@ -278,7 +283,7 @@ public final class Ecrivain {
                     + entree.op());
         }
         for (Entree entree : nonEcrites) {
-            dire("opération non écrite à l'arrêt, la base n'a pas répondu à temps : " + entree.op());
+            dire("opération non écrite à l'arrêt, elle n'est pas partie avant la fin de l'attente : " + entree.op());
         }
     }
 

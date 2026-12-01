@@ -1,0 +1,85 @@
+package org.Cry_Legende.sHCasino;
+
+import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
+import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
+import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.io.File;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml et les deux
+ * fichiers de jeu. Rien n'est gardé à moitié : une erreur dans un seul fichier lève une exception et le plugin continue
+ * avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui n'échange la configuration qu'une fois tout lu).
+ *
+ * @param repos symboles montrés par une machine à sous au repos, de gauche à droite
+ */
+record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
+               Map<String, ProfilRoulette> profilsRoulette) {
+
+    /**
+     * Lit les quatre fichiers de {@code dossier}, la copie du jar de config.yml et de messages.yml servant de valeurs par
+     * défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
+     * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
+     * le profil ; les autres erreurs lèvent une exception qui nomme le fichier.
+     */
+    static Contenu lire(File dossier, Function<String, InputStream> ressource) throws Exception {
+        Settings settings;
+        try (InputStream copie = ressource.apply("config.yml")) {
+            YamlConfiguration config = new YamlConfiguration();
+            config.load(new File(dossier, "config.yml"));
+            if (copie != null) {
+                config.setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(copie, StandardCharsets.UTF_8)));
+            }
+            settings = Settings.lire(config);
+        } catch (Exception e) {
+            throw new Exception("lecture de config.yml impossible, " + e.getMessage(), e);
+        }
+        Messages messages;
+        try (InputStream copie = ressource.apply("messages.yml")) {
+            messages = Messages.charger(new File(dossier, "messages.yml"), copie);
+        } catch (Exception e) {
+            throw new Exception("lecture de messages.yml impossible, " + e.getMessage(), e);
+        }
+
+        YamlConfiguration fichierSous = fichierDeJeu(dossier, ChargeurSous.FICHIER);
+        Map<String, ProfilSous> profilsSous = ChargeurSous.charger(fichierSous, settings.retourMinimum(), settings.retourMaximum());
+        List<Symbole> repos = ChargeurSous.repos(fichierSous);
+        exiger(profilsSous.containsKey(settings.profilSousParDefaut()), ChargeurSous.FICHIER, settings.profilSousParDefaut(),
+                "machines.profil-machine-a-sous de config.yml le demande et le fichier ne l'écrit pas");
+
+        YamlConfiguration fichierRoulette = fichierDeJeu(dossier, ChargeurRoulette.FICHIER);
+        Map<String, ProfilRoulette> profilsRoulette = ChargeurRoulette.charger(fichierRoulette, settings.retourMinimum(),
+                settings.retourMaximum());
+        exiger(profilsRoulette.containsKey(settings.profilRouletteParDefaut()), ChargeurRoulette.FICHIER,
+                settings.profilRouletteParDefaut(), "machines.profil-roulette de config.yml le demande et le fichier ne l'écrit pas");
+
+        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette);
+    }
+
+    private static YamlConfiguration fichierDeJeu(File dossier, String nom) throws ProfilInvalide {
+        YamlConfiguration fichier = new YamlConfiguration();
+        try {
+            fichier.load(new File(dossier, nom));
+        } catch (Exception e) {
+            String cause = String.valueOf(e.getMessage()).lines().findFirst().orElse("").trim();
+            throw ProfilInvalide.duFichier(nom, "le fichier est illisible (" + cause + ")");
+        }
+        return fichier;
+    }
+
+    private static void exiger(boolean present, String fichier, String profil, String raison) throws ProfilInvalide {
+        if (!present) {
+            throw new ProfilInvalide(profil, raison).dansFichier(fichier);
+        }
+    }
+}

@@ -1,0 +1,112 @@
+package org.Cry_Legende.sHCasino;
+
+import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
+import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.File;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Les fichiers livrés dans le jar, copiés dans un dossier comme au premier démarrage, se lisent d'un seul coup. */
+class ContenuTest {
+
+    static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER);
+
+    private static InputStream jar(String nom) {
+        return ContenuTest.class.getResourceAsStream("/" + nom);
+    }
+
+    private static void copierLivres(File dossier) throws Exception {
+        for (String nom : FICHIERS) {
+            File cible = new File(dossier, nom);
+            cible.getParentFile().mkdirs();
+            try (InputStream source = jar(nom)) {
+                Files.write(cible.toPath(), source.readAllBytes());
+            }
+        }
+    }
+
+    private static void remplacer(File dossier, String nom, String avant, String apres) throws Exception {
+        File fichier = new File(dossier, nom);
+        String texte = Files.readString(fichier.toPath(), StandardCharsets.UTF_8);
+        assertTrue(texte.contains(avant), nom + " ne contient pas " + avant);
+        Files.writeString(fichier.toPath(), texte.replace(avant, apres), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void lesFichiersLivresSeLisentEnsemble(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
+        assertTrue(contenu.profilsSous().containsKey(contenu.settings().profilSousParDefaut()));
+        assertTrue(contenu.profilsRoulette().containsKey(contenu.settings().profilRouletteParDefaut()));
+        assertEquals(3, contenu.repos().size());
+        assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("caisses", "0", "gains", "0"))
+                .contains("base : oui, caisses : 0, gains dus : 0"));
+    }
+
+    @Test
+    void unProfilRefuseNommeLeFichierEtLeProfil(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, ChargeurSous.FICHIER, "diamant: 5", "diamant: 5000");
+        ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurSous.FICHIER, e.fichier());
+        assertEquals("classique", e.profil());
+        assertTrue(e.getMessage().contains(ChargeurSous.FICHIER) && e.getMessage().contains("classique"), e.getMessage());
+    }
+
+    @Test
+    void uneRouletteSurUnNumeroAbsentDeLaRoueNommeSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, ChargeurRoulette.FICHIER, "europeenne: \"0-36\"", "europeenne: \"0-35\"");
+        ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurRoulette.FICHIER, e.fichier());
+        assertEquals("europeenne", e.profil());
+    }
+
+    @Test
+    void unProfilParDefautQuiNExistePasEstRefuseAvecSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, "config.yml", "profil-machine-a-sous: classique", "profil-machine-a-sous: fantome");
+        ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurSous.FICHIER, e.fichier());
+        assertEquals("fantome", e.profil());
+        assertTrue(e.getMessage().contains("machines.profil-machine-a-sous"), e.getMessage());
+
+        copierLivres(dossier);
+        remplacer(dossier, "config.yml", "profil-roulette: europeenne", "profil-roulette: fantome");
+        e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurRoulette.FICHIER, e.fichier());
+        assertEquals("fantome", e.profil());
+    }
+
+    @Test
+    void unFichierDeJeuIllisibleOuAbsentNommeLeFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        Files.writeString(new File(dossier, ChargeurSous.FICHIER).toPath(), "symboles: [", StandardCharsets.UTF_8);
+        ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurSous.FICHIER, e.fichier());
+        assertTrue(e.getMessage().contains("illisible"), e.getMessage());
+
+        copierLivres(dossier);
+        assertTrue(new File(dossier, ChargeurRoulette.FICHIER).delete());
+        e = assertThrows(ProfilInvalide.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertEquals(ChargeurRoulette.FICHIER, e.fichier());
+    }
+
+    @Test
+    void uneConfigurationIllisibleNommeLeFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, "config.yml", "pourcent: 2", "pourcent: beaucoup");
+        Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertTrue(e.getMessage().contains("config.yml") && e.getMessage().contains("taxe.pourcent"), e.getMessage());
+    }
+}
