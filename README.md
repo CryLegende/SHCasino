@@ -4,30 +4,29 @@
 
 # SHCasino
 
-*Machines à sous et roulettes en décorations, jouées par les visiteurs des îles.*
+*Machines à sous, roulettes et Pile ou Face en décorations, jouées par les visiteurs des îles.*
 
 <img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale%20(pr%C3%A9vu)-3aa655?style=for-the-badge" alt="SkyHand Opale (prévu)">
-
-</div>
-
----
-
 ## Présentation
 
-Machines à sous et roulettes en décorations, jouées par les visiteurs des îles.
+Machines à sous, roulettes et Pile ou Face en décorations, jouées par les visiteurs des îles.
 
-Le propriétaire d'une île pose une machine à sous ou une roulette (des décorations de BlockDisplayCreator), l'ouvre aux
-visiteurs et l'alimente par la caisse de son île. Un visiteur clique sur la décoration, choisit sa mise et joue : les
-mises entrent dans la caisse, les gains en sortent, et la caisse couvre toujours le plus gros gain possible avant
-d'accepter une mise. Tout se joue sur la décoration, il n'y a aucune commande pour les joueurs.
+Cinq décorations de BlockDisplayCreator sont des jeux : deux machines à sous (Classique et Compacte), deux roulettes (une table de roulette et une roulette seule, roue européenne) et un Pile ou Face. Le propriétaire d'une île pose la décoration au sol, l'ouvre depuis son menu (clic dessus) et remplit la caisse de son île. Un visiteur clique sur la décoration, choisit sa mise et joue : les mises entrent dans la caisse, les gains en sortent, et la caisse doit toujours couvrir le plus gros gain possible avant d'accepter une mise. Une taxe de 2 % de chaque mise est prise sur la part du propriétaire.
+
+Le Pile ou Face est un duel entre deux visiteurs : chacun mise la même somme, le gagnant prend le pot moins la commission choisie par le propriétaire, qui va dans la caisse.
+
+Une permission de jeu se règle dans `config.yml` (`jouer.permission`), par exemple celle qu'un plugin de temps de jeu donne après quelques heures. Tout se joue sur les décorations, il n'y a aucune commande pour les joueurs.
 
 Prévu pour : **Opale** (pas encore installé).
 
 ## Dépendances
 
-- Optionnelles : `Vault` (argent des joueurs et des caisses), `SuperiorSkyblock2` (privilège et propriétaire d'île), `BlockDisplayCreator` (décorations des machines et des roulettes), `SHLogs` (journal des parties)
+- Nécessaires au jeu : `BlockDisplayCreator` 1.5.4.4 version SkyHand (avec ses événements de clic et de pose des blocs), `Vault` (argent des joueurs et des caisses), `SuperiorSkyblock2` (propriétaire d'île et privilège « Gérer le casino »)
+- Optionnelle : `SHLogs` (journal des parties et des caisses)
 
-HikariCP et le pilote MariaDB sont chargés par `libraries:` de `plugin.yml`.
+HikariCP et le pilote MariaDB sont chargés par `libraries:` de `plugin.yml` ; les tables vont dans une base MariaDB.
+
+plugin.yml`.
 
 ## Commandes
 
@@ -46,7 +45,7 @@ Les commandes du staff sont des sous-commandes de `/shcasino`, utilisables aussi
 
 | Permission | Description | Par défaut |
 |---|---|---|
-| `shcasino.play` | Jouer aux machines à sous et aux roulettes des îles. | `true` |
+| `shcasino.play` | Jouer aux machines à sous, aux roulettes et au Pile ou Face des îles. | `true` |
 | `shcasino.admin` | Toutes les sous-commandes de `/shcasino`. | `op` |
 | `shcasino.admin.reload` | `/shcasino reload`, recharge les fichiers de configuration. | `op` |
 | `shcasino.admin.info` | `/shcasino info`, fiche de la machine ou de la roulette visée. | `op` |
@@ -61,8 +60,17 @@ Fichiers par défaut, avec des valeurs d'exemple (le mot de passe de la base de 
 
 <pre>
 plugins/SHCasino/
-├── <a href="src/main/resources/config.yml">config.yml</a>     base de données, permission de jeu, mises, taxe, retour des profils, roulette, rendu, sons
-└── <a href="src/main/resources/messages.yml">messages.yml</a>   tous les textes
+├── <a href="src/main/resources/config.yml">config.yml</a>               base de données, permission de jeu, mises, taxe, retour des profils, roulette, Pile ou Face, rendu, sons
+├── <a href="src/main/resources/messages.yml">messages.yml</a>             tous les textes
+├── <a href="src/main/resources/modeles.yml">modeles.yml</a>              les décorations qui sont des jeux : rouleaux, roue, bille, pièce
+├── jeux/
+│   ├── <a href="src/main/resources/jeux/machine-a-sous.yml">machine-a-sous.yml</a>   symboles et profils de gains des machines à sous
+│   └── <a href="src/main/resources/jeux/roulette.yml">roulette.yml</a>         types de mise, profils et roues des roulettes
+└── menus/
+    ├── <a href="src/main/resources/menus/proprietaire.yml">proprietaire.yml</a>     menu d'une machine pour qui la gère
+    ├── <a href="src/main/resources/menus/tapis.yml">tapis.yml</a>            tapis de mise d'une roulette
+    ├── <a href="src/main/resources/menus/pile-ou-face.yml">pile-ou-face.yml</a>     les deux menus du Pile ou Face
+    └── <a href="src/main/resources/menus/gains.yml">gains.yml</a>            fiche des gains d'une machine
 </pre>
 
 Le nom du serveur (`serveur`) et la section `base-de-donnees` de `config.yml` demandent un redémarrage. Si la base ne répond pas au démarrage, le casino reste fermé et réessaie de démarrer tout seul, de plus en plus lentement (`base.reessai-secondes` et `base.reessai-plafond-secondes`). Un jeu de tables (préfixe) ne sert qu'à un seul serveur : un deuxième serveur sur les mêmes tables est refusé au démarrage.
@@ -71,10 +79,11 @@ Chaque partie (une ligne par joueur) va dans le fichier `parties` de SHLogs, cha
 
 ## Compilation
 
-Java 25 et Maven :
+Java 25 et Maven. Le jar de BlockDisplayCreator version SkyHand (branche `skyhand` du fork) doit d'abord être installé dans le dépôt Maven local :
 
 ```bash
-mvn clean package
+mvn install          # dans le fork BlockDisplayCreator
+mvn clean package    # ici
 ```
 
 Le jar est généré dans `target/`. Les tests unitaires sont lancés par la construction.
