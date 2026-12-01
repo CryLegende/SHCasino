@@ -63,7 +63,7 @@ class SettingsTest {
         assertEquals(15, s.reessaiBaseSecondes());
         assertEquals(300, s.reessaiBasePlafondSecondes());
         assertTrue(s.aveuglerPendantDialogues());
-        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
         assertEquals(new Settings.Roulette(8, new Settings.Bille("minecraft:snowball", 1.6, 4, 30, 20, 3, 0.8, 1),
                 new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16)), s.roulette());
         assertEquals(new Settings.PileOuFace(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), List.of(2, 5, 10), 5,
@@ -295,7 +295,7 @@ class SettingsTest {
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 1.0f, 1.0f), s.sons().get("refus"));
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), s.sons().get("gain"));
         assertEquals(32, s.distanceSymboles());
-        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
     }
 
     @Test

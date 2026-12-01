@@ -18,6 +18,8 @@ import org.bukkit.entity.Player;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 /**
@@ -91,16 +93,14 @@ public final class JeuMachineASous implements Jeu {
         return new ServiceParties.Suites() {
             @Override
             public void fin(ServiceParties.Fin fin) {
-                // le résultat sous le viseur, son son, et la fête d'un gros gain ; ne lève jamais
-                plugin.effets().resultat(fin, recordAvant);
-                Player joueur = plugin.getServer().getPlayer(fin.joueur());
-                if (fin.gain() == 0 && joueur != null) {
-                    plugin.messages().envoyer(joueur, "info.partie-perdue", variables(fin));
-                }
-                if (!fin.machine().retiree()) {
-                    // le record de la machine et la caisse de l'île, réglés au clic, ne se montrent qu'une fois les rouleaux posés
-                    plugin.caisseChangee(fin.machine().ile());
-                }
+                finir(fin, () -> {
+                    // le résultat sous le viseur, son son, et la fête d'un gros gain
+                    plugin.effets().resultat(fin, recordAvant);
+                    Player joueur = plugin.getServer().getPlayer(fin.joueur());
+                    if (fin.gain() == 0 && joueur != null) {
+                        plugin.messages().envoyer(joueur, "info.partie-perdue", variables(fin));
+                    }
+                }, ile -> plugin.caisseChangee(ile));
             }
 
             @Override
@@ -111,6 +111,21 @@ public final class JeuMachineASous implements Jeu {
                 }
             }
         };
+    }
+
+    /**
+     * La fin d'une partie : le retour au joueur, puis les étiquettes de l'île relues (le record de la machine et la caisse,
+     * réglés au clic, ne se montrent qu'une fois les rouleaux posés). L'île est relue même quand la machine a été retirée
+     * pendant sa partie, et même si le retour au joueur lève : c'était peut-être la dernière machine qui tournait sur l'île,
+     * et la couverture des autres resterait figée jusqu'à la fin d'une autre partie. La machine retirée n'est plus dans le
+     * registre de l'île et n'a plus de vue : rien ne se dessine pour elle.
+     */
+    static void finir(ServiceParties.Fin fin, Runnable retour, Consumer<UUID> relireIle) {
+        try {
+            retour.run();
+        } finally {
+            relireIle.accept(fin.machine().ile());
+        }
     }
 
     private static Map<String, String> variables(ServiceParties.Fin fin) {
