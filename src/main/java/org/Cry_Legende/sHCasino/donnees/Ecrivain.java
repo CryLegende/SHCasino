@@ -82,6 +82,8 @@ public final class Ecrivain {
     private final boolean synchrone;
 
     private final Object verrou = new Object();
+    /** Reçoit chaque opération d'un groupe accepté ou refusé, sur le fil de l'appelant, pour le journal ; ne change rien à l'écriture. */
+    private volatile Consumer<Operation> observateur = op -> { };
     /** Tout ce qui attend d'être écrit, y compris le lot en cours d'écriture (retiré seulement une fois validé). */
     private final ArrayDeque<Entree> file = new ArrayDeque<>();
     /** Le nombre d'opérations de la file, tous groupes confondus. */
@@ -137,6 +139,25 @@ public final class Ecrivain {
         return new Ecrivain(base::accept, Runnable::run, message -> { }, DELAI_RETENTE, GRACE_ARRET, true);
     }
 
+    /**
+     * Branche un observateur : il reçoit, sur le fil de celui qui ajoute, chaque opération de chaque groupe présenté, écrit
+     * ou non (le journal dit ce qui s'est joué). Ce qu'il lève est ignoré : un journal ne défait ni n'arrête une écriture.
+     */
+    public void observer(Consumer<Operation> observateur) {
+        this.observateur = Objects.requireNonNull(observateur, "observateur");
+    }
+
+    private void prevenir(List<Operation> ops) {
+        Consumer<Operation> observe = this.observateur;
+        for (Operation op : ops) {
+            try {
+                observe.accept(op);
+            } catch (RuntimeException ignoree) {
+                // un journal qui échoue ne change rien à l'écriture
+            }
+        }
+    }
+
     /** Lance le fil d'écriture (« SHCasino-ecriture »). Sans effet s'il tourne déjà ou si l'écrivain est arrêté. */
     public void demarrer() {
         synchronized (this.verrou) {
@@ -181,6 +202,7 @@ public final class Ecrivain {
             } catch (SQLException e) {
                 throw new IllegalStateException("écriture de test refusée : " + e.getMessage(), e);
             }
+            prevenir(ops);
             if (apresEcriture != null) {
                 apresEcriture.run();
             }
@@ -201,6 +223,7 @@ public final class Ecrivain {
                 dire("opération non écrite, l'écriture en base est arrêtée : " + op);
             }
         }
+        prevenir(ops);
         return !perdu;
     }
 

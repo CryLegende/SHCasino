@@ -50,6 +50,7 @@ final class Sql {
     final String plusGrosGainIle;
     final String plusGrosGainMachine;
     final String plusGrandNumero;
+    final String dernierJoueurCaisse;
 
     // verrou « un seul serveur par jeu de tables » (verrous nommés de MariaDB, tenus par une connexion)
     final String prendreVerrou = "SELECT GET_LOCK(?, 0)";
@@ -103,6 +104,9 @@ final class Sql {
         String ordre = " AND gain > 0 ORDER BY gain DESC, date DESC LIMIT 1";
         this.plusGrosGainIle = gros + "ile = ? AND date >= ?" + ordre;
         this.plusGrosGainMachine = gros + "machine = ? AND date >= ?" + ordre;
+        // le plus grand numéro de mouvement de chaque île qui a un joueur : les numéros ne font que monter
+        this.dernierJoueurCaisse = "SELECT ile, joueur FROM " + this.mouvements + " WHERE id IN (SELECT MAX(id) FROM "
+                + this.mouvements + " WHERE joueur IS NOT NULL GROUP BY ile)";
         this.plusGrandNumero = "SELECT GREATEST(" + plusGrand(this.machines) + ", " + plusGrand(this.parties) + ", "
                 + plusGrand(this.gainsDus) + ", " + plusGrand(this.mouvements) + ")";
     }

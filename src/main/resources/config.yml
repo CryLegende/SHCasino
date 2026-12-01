@@ -9,6 +9,9 @@
 # Pile ou Face : deux visiteurs misent la même somme sur Pile et sur Face, la pièce décide ; le gagnant reçoit les deux
 # mises moins la commission du propriétaire, qui va dans la caisse.
 #
+# Journal : chaque partie (une ligne par joueur) va dans le fichier « parties » de SHLogs, chaque mouvement de caisse (dépôt,
+# retrait, réglage du staff, île supprimée) dans le fichier « caisse » ; sans SHLogs, la console les montre.
+#
 # Administration (/shcasino, utilisable depuis la console) :
 #   reload                          Recharge config.yml, messages.yml et les fichiers de jeu.
 #                                   Un fichier illisible ne change rien et le message donne le fichier et l'erreur.
@@ -211,6 +214,14 @@ aveugler-pendant-dialogues: true
 gains-dus:
   # Attente après la connexion d'un joueur avant de lui verser ses gains dus, en ticks
   delai-connexion-ticks: 100
+
+suivi:
+  # Au démarrage, la caisse d'une île que SuperiorSkyblock2 ne connaît plus (supprimée sans que le casino l'ait su) est rendue
+  # une seule fois au dernier joueur qui a mis de l'argent dans cette caisse ou en a retiré. Une caisse qui n'a personne à qui
+  # revenir reste en base.
+  reconciliation: true
+  # Attente après la mise en route du casino avant cette remise en ordre, le temps que SuperiorSkyblock2 charge ses îles, en ticks
+  reconciliation-delai-ticks: 600
 
 # Sons, écrits « NOM;volume;hauteur ». NOM est un nom de son de Minecraft (ENTITY_VILLAGER_NO ou entity.villager.no),
 # la hauteur va de 0.5 à 2.

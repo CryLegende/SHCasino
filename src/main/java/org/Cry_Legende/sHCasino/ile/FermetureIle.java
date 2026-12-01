@@ -34,6 +34,8 @@ public final class FermetureIle {
 
     /** Raison du gain dû et du mouvement de caisse. */
     public static final String RAISON = "ile-supprimee";
+    /** Raison du gain dû et du mouvement quand la caisse d'une île qui n'existe plus est rendue au démarrage. */
+    public static final String RAISON_ORPHELINE = "caisse-orpheline";
 
     /** Ce que la fermeture a fait : machines retirées, et centimes rendus au chef. */
     public record Bilan(int machines, long rendu) {
@@ -73,6 +75,11 @@ public final class FermetureIle {
      * {@code avantRetrait}, avant cet appel.
      */
     public Bilan fermer(UUID ile, UUID chef) {
+        return fermer(ile, chef, RAISON);
+    }
+
+    /** Comme {@link #fermer(UUID, UUID)}, avec la raison qui s'écrit dans le gain dû et le mouvement (16 caractères au plus). */
+    public Bilan fermer(UUID ile, UUID chef, String raison) {
         FilPrincipal.verifier("île supprimée");
         List<Machine> machines = List.copyOf(this.registre.deLIle(ile));
         for (Machine m : machines) {
@@ -97,8 +104,8 @@ public final class FermetureIle {
         }
         Operation suppression = new Operation.IleSupprimee(ile);
         if (solde > 0 && chef != null) {
-            GainsDus.GainDu du = this.gains.creer(chef, solde, RAISON, null, List.of(
-                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, chef, -solde, 0, RAISON, this.horloge.getAsLong()),
+            GainsDus.GainDu du = this.gains.creer(chef, solde, raison, null, List.of(
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, chef, -solde, 0, raison, this.horloge.getAsLong()),
                     suppression));
             this.gains.solder(du.id(), verse -> { });
             return new Bilan(machines.size(), solde);
@@ -106,7 +113,7 @@ public final class FermetureIle {
         if (solde > 0) {
             this.journal.accept("île " + ile + " supprimée sans chef, sa caisse de " + Prix.ecrire(solde) + " n'a personne à qui revenir");
             this.ecrivain.ajouter(List.of(
-                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, null, -solde, 0, RAISON, this.horloge.getAsLong()),
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, null, -solde, 0, raison, this.horloge.getAsLong()),
                     suppression), null);
         } else {
             this.ecrivain.ajouter(suppression);

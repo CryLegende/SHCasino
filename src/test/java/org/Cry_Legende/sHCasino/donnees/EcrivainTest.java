@@ -736,6 +736,19 @@ class EcrivainTest {
         assertEquals(List.of(g(91), g(92)), ecrites, "le fil a continué");
     }
 
+    @Test void lObservateurVoitChaqueOperationDuGroupeEtNeChangeRienAUneEcritureQuiLeveSurLui() {
+        List<List<Operation>> lots = new ArrayList<>();
+        Ecrivain e = Ecrivain.synchronePourTests(lot -> lots.add(List.copyOf(lot)));
+        List<Operation> vues = new ArrayList<>();
+        e.observer(op -> {
+            vues.add(op);
+            throw new IllegalStateException("un journal qui échoue");
+        });
+        assertTrue(e.ajouter(List.of(g(1), g(2)), null));
+        assertEquals(List.of(g(1), g(2)), vues);
+        assertEquals(List.of(List.of(g(1), g(2))), lots);
+    }
+
     @Test void synchronePourTestsEcritUnGroupeDUnSeulCoup() {
         List<List<Operation>> lots = new ArrayList<>();
         Ecrivain e = Ecrivain.synchronePourTests(lot -> lots.add(List.copyOf(lot)));

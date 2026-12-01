@@ -196,7 +196,7 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         if (issue.ok()) {
             messages.envoyer(expediteur, ajout ? "succes.commande-caisse-ajoutee" : "succes.commande-caisse-retiree",
                     Map.of("joueur", nom, "montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
-            this.plugin.getLogger().info(messages.brut(ajout ? "journal.admin-ajout" : "journal.admin-retrait",
+            this.plugin.journal().caisse(messages.brut(ajout ? "journal.admin-ajout" : "journal.admin-retrait",
                     Map.of("qui", expediteur.getName(), "joueur", nom, "ile", id.toString(),
                             "montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse()))));
             return;

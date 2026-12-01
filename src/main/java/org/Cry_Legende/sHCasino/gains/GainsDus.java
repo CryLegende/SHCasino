@@ -95,6 +95,16 @@ public final class GainsDus {
     /** Les gains pas encore payés, du plus ancien numéro au plus récent (c'est l'ordre dans lequel on les paie). */
     private final Map<Long, Ligne> lignes = new TreeMap<>();
     private boolean charge;
+    /**
+     * Reçoit chaque gain dû qui vient d'être versé, pour le journal du casino. Sans cette sortie, la ligne de versement part
+     * dans {@code journal} avec les anomalies.
+     */
+    private volatile Consumer<GainDu> versements;
+
+    /** Branche la sortie des versements réussis (le journal du casino) : elle remplace la ligne de versement de la console. */
+    public void versements(Consumer<GainDu> sortie) {
+        this.versements = sortie;
+    }
 
     public GainsDus(Ecrivain ecrivain, Versement versement, LongSupplier horloge, Consumer<String> journal) {
         this(ecrivain, versement, horloge, journal, Identifiants::prochain);
@@ -389,8 +399,17 @@ public final class GainsDus {
         if (verse) {
             this.lignes.remove(gain.id());
             if (ligneSiVerse) {
-                dire("gain dû " + gain.id() + " versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
-                        + gain.raison());
+                Consumer<GainDu> sortie = this.versements;
+                if (sortie == null) {
+                    dire("gain dû " + gain.id() + " versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
+                            + gain.raison());
+                } else {
+                    try {
+                        sortie.accept(gain);
+                    } catch (RuntimeException ignoree) {
+                        // un journal qui échoue ne défait pas un paiement
+                    }
+                }
             }
         } else {
             ligne.etat = Etat.DU;

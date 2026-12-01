@@ -467,6 +467,15 @@ class BaseDeDonneesTest {
         assertThrows(UnsupportedOperationException.class, () -> lectures.gainsDus().clear());
     }
 
+    @Test void leDernierJoueurDeChaqueCaisseEstCeluiDuDernierMouvementQuiEnAUn() throws SQLException {
+        this.base.cible().ecrire(List.of(
+                new Operation.MouvementCaisse(1, ILE, JOUEUR, 500, 500, "depot", 1),
+                new Operation.MouvementCaisse(2, ILE, JOUEUSE, 300, 800, "depot", 2),
+                new Operation.MouvementCaisse(3, ILE, null, -800, 0, "ile-supprimee", 3),
+                new Operation.MouvementCaisse(4, AUTRE_ILE, null, 9, 9, "depot", 4)));
+        assertEquals(Map.of(ILE, JOUEUSE), new Lectures(this.base).derniersJoueursDeCaisse());
+    }
+
     @Test void lesStatistiquesDUneIleEtDUneMachine() throws SQLException {
         this.base.cible().ecrire(List.of(
                 partie(1, 7, ILE, JOUEUR, 100_000, 0, 1_000),

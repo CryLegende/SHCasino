@@ -58,7 +58,12 @@ import org.Cry_Legende.sHCasino.rendu.RenduRoulette;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
+import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
+import org.Cry_Legende.sHCasino.suivi.Journal;
+import org.Cry_Legende.sHCasino.suivi.Reconciliation;
+import org.Cry_Legende.sHCasino.suivi.ResumeConnexion;
+import org.Cry_Legende.sHCasino.suivi.Suivi;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.ConsoleCommandSender;
@@ -175,6 +180,8 @@ public final class SHCasino extends JavaPlugin {
     private volatile boolean pret;
     /** Vrai quand le staff a coupé toutes les parties (/shcasino pause) : rien de nouveau ne démarre, ce qui tourne se termine. */
     private final AtomicBoolean pause = new AtomicBoolean();
+    private Journal journal;
+    private Suivi suivi;
 
     public static SHCasino instance() {
         return instance;
@@ -453,6 +460,11 @@ public final class SHCasino extends JavaPlugin {
         return this.pret;
     }
 
+    /** Le journal des parties et de la caisse (SHLogs, ou la console sans lui) ; en place dès le démarrage, sur tout fil. */
+    public Journal journal() {
+        return this.journal;
+    }
+
     /** Vrai quand le staff a coupé les parties ; n'existe qu'en mémoire, un redémarrage rouvre. */
     public boolean enPause() {
         return this.pause.get();
@@ -500,6 +512,12 @@ public final class SHCasino extends JavaPlugin {
         // lus une fois : un rechargement ne change ni le nom du serveur, ni l'adresse de la base
         this.serveur = settings().serveur();
         this.configBase = settings().base();
+        this.journal = new Journal(Journal.shLogs(this), getLogger()::info);
+        this.suivi = new Suivi(this.journal, this::messages, id -> {
+            String nom = getServer().getOfflinePlayer(id).getName();
+            return nom == null ? id.toString() : nom;
+        });
+        getServer().getPluginManager().registerEvents(new ResumeConnexion(this), this);
         this.sons = new Sons(this::settings, (nom, cle) -> getLogger().warning(messages().brut("console.son-inconnu",
                 Map.of("nom", nom, "son", cle))));
         this.retours = new Retours(this::messages, this.sons, System::currentTimeMillis, () -> settings().refusIntervalleMs());
@@ -762,6 +780,7 @@ public final class SHCasino extends JavaPlugin {
                 });
         Ecrivain ecrire = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
                 getLogger()::warning);
+        ecrire.observer(this.suivi);
         BaseDeDonnees base = ouverte;
         VerrouTables verrou = pris;
         if (!this.allumages.pourLeCycle(cycle, () -> mettreEnPlace(cycle, base, verrou, sante, ecrire))) {
@@ -843,11 +862,13 @@ public final class SHCasino extends JavaPlugin {
         Map<UUID, Long> soldes;
         List<Lectures.GainDuLu> dus;
         List<Operation.MachineEcrite> machines;
+        Map<UUID, UUID> chefs;
         try {
             Identifiants.auDessusDe(lectures.plusGrandNumero());
             machines = lectures.machines(this.serveur);
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
+            chefs = lectures.derniersJoueursDeCaisse();
         } catch (SQLException | RuntimeException e) {
             this.allumages.pourLeCycle(cycle, () -> {
                 this.attente = Attente.FERME;
@@ -856,7 +877,7 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         try {
-            getServer().getScheduler().runTask(this, () -> appliquer(cycle, soldes, dus, machines));
+            getServer().getScheduler().runTask(this, () -> appliquer(cycle, soldes, dus, machines, chefs));
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête avant la fin de la lecture : il n'y a plus rien à mettre en place
         }
@@ -868,12 +889,14 @@ public final class SHCasino extends JavaPlugin {
      * Une lecture refusée ne met rien en place ; une machine illisible est ignorée, avec une ligne à la console. Rien pour
      * une lecture d'un cycle fini (le plugin s'est arrêté, ou a été rallumé depuis).
      */
-    private void appliquer(int cycle, Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines) {
+    private void appliquer(int cycle, Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines,
+                           Map<UUID, UUID> chefs) {
         if (!this.allumages.enCours(cycle)) {
             return;
         }
         Caisses lues = new Caisses();
         GainsDus aPayer = new GainsDus(this.ecrivain, this.argent, System::currentTimeMillis, getLogger()::info);
+        aPayer.versements(this.suivi::versement);
         try {
             lues.charger(soldes);
             aPayer.charger(dus);
@@ -915,6 +938,7 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         this.pret = true;
+        reconcilierPlusTard(cycle, chefs);
         getLogger().info(messages().brut("console.pret", Map.of("machines", String.valueOf(posees.toutes().size()),
                 "caisses", String.valueOf(lues.toutes().size()), "gains", String.valueOf(aPayer.enAttente()))));
         if (this.pont != null) {
@@ -939,6 +963,53 @@ public final class SHCasino extends JavaPlugin {
             this.renduPileOuFace.demarrer();
         } catch (RuntimeException e) {
             getLogger().log(Level.WARNING, "tables de Pile ou Face pas dessinées au démarrage", e);
+        }
+    }
+
+    /**
+     * Une fois SuperiorSkyblock2 sûrement prêt, les îles qu'il ne connaît plus rendent leur caisse
+     * ({@link Reconciliation}). Rien n'est fait sans SuperiorSkyblock2, tant qu'il n'a chargé aucune île (il charge encore :
+     * toutes les îles passeraient pour supprimées) ou si config.yml l'éteint. Un cycle fini ne fait rien.
+     */
+    private void reconcilierPlusTard(int cycle, Map<UUID, UUID> chefs) {
+        if (!settings().reconciliation() || !this.acces.disponible()) {
+            return;
+        }
+        try {
+            this.planificateur.apres(Math.max(0, settings().delaiReconciliationTicks()), () -> reconcilier(cycle, chefs));
+        } catch (IllegalPluginAccessException arret) {
+            // le plugin s'arrête : la prochaine mise en route recommence
+        }
+    }
+
+    private void reconcilier(int cycle, Map<UUID, UUID> chefs) {
+        if (!this.allumages.enCours(cycle) || !this.pret || this.acces.ilesConnues() == 0) {
+            return;
+        }
+        try {
+            Reconciliation.Bilan bilan = Reconciliation.lancer(this.caisses, this.registre, this.fermeture, this.acces::ileExiste,
+                    chefs, new Reconciliation.Rapport() {
+                        @Override
+                        public void rendue(UUID ile, UUID chef, int machines, long montant) {
+                            journal().caisse(messages().brut("journal.reconciliation", Map.of("ile", ile.toString(),
+                                    "chef", chef == null ? "personne" : chef.toString(), "machines", String.valueOf(machines),
+                                    "montant", Prix.ecrire(montant))));
+                        }
+
+                        @Override
+                        public void sansChef(UUID ile, long montant) {
+                            journal().caisse(messages().brut("journal.reconciliation-sans-chef",
+                                    Map.of("ile", ile.toString(), "montant", Prix.ecrire(montant))));
+                            getLogger().warning(messages().brut("journal.reconciliation-sans-chef",
+                                    Map.of("ile", ile.toString(), "montant", Prix.ecrire(montant))));
+                        }
+                    });
+            if (bilan.fermees() > 0 || bilan.sansChef() > 0) {
+                getLogger().info(messages().brut("console.reconciliation", Map.of("fermees", String.valueOf(bilan.fermees()),
+                        "sans-chef", String.valueOf(bilan.sansChef()), "montant", Prix.ecrire(bilan.rendu()))));
+            }
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, "remise en ordre des caisses des îles disparues interrompue", e);
         }
     }
 

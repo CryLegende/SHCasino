@@ -292,6 +292,16 @@ class GainsDusTest {
         assertEquals(0, b.gains.enAttente());
     }
 
+    @Test void leVersementReussiVaALaSortieDuJournalDuCasinoEtPlusALaConsole() {
+        Banc b = new Banc();
+        List<GainsDus.GainDu> versements = new ArrayList<>();
+        b.gains.versements(versements::add);
+        GainsDus.GainDu du = b.gains.creer(J, 750_000, "partie", 42L);
+        b.gains.solder(du.id(), ok -> { });
+        assertEquals(List.of(du), versements);
+        assertTrue(b.journal.isEmpty(), "la ligne de versement ne part plus avec les anomalies : " + b.journal);
+    }
+
     @Test void journalNeMontrePasLesCentimesBruts() {
         Banc b = new Banc();
         GainsDus.GainDu du = b.gains.creer(J, 750_000, "partie", 42L);

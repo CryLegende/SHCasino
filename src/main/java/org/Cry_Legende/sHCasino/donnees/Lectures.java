@@ -75,6 +75,21 @@ public final class Lectures {
         return Map.copyOf(caisses);
     }
 
+    /**
+     * Le dernier joueur à avoir mis de l'argent dans la caisse de chaque île, ou à en avoir retiré (ou dont le staff a réglé la
+     * caisse) ; une île dont aucun mouvement n'a de joueur n'y est pas. Sert à rendre une caisse dont l'île a disparu.
+     */
+    public Map<UUID, UUID> derniersJoueursDeCaisse() throws SQLException {
+        Map<UUID, UUID> derniers = new HashMap<>();
+        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.dernierJoueurCaisse);
+             ResultSet r = s.executeQuery()) {
+            while (r.next()) {
+                derniers.put(UUID.fromString(r.getString(1)), UUID.fromString(r.getString(2)));
+            }
+        }
+        return Map.copyOf(derniers);
+    }
+
     /** Les gains que les joueurs n'ont pas encore reçus, du plus ancien numéro au plus récent. */
     public List<GainDuLu> gainsDus() throws SQLException {
         List<GainDuLu> gains = new ArrayList<>();

@@ -59,7 +59,7 @@ public final class SuppressionIle implements Listener {
         }
         FermetureIle.Bilan b = this.plugin.fermeture().fermer(id, chef);
         if (b.machines() > 0 || b.rendu() > 0) {
-            this.plugin.getLogger().info(this.plugin.messages().brut("console.ile-supprimee", Map.of("ile", id.toString(),
+            this.plugin.journal().caisse(this.plugin.messages().brut("console.ile-supprimee", Map.of("ile", id.toString(),
                     "machines", String.valueOf(b.machines()), "montant", Prix.ecrire(b.rendu()), "chef", nomDuChef(chef))));
         }
     }

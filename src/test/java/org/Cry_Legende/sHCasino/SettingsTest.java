@@ -56,6 +56,8 @@ class SettingsTest {
         assertEquals(32, s.distanceSymboles());
         assertEquals(16, s.distanceEtiquette());
         assertEquals(100, s.delaiGainsDusTicks());
+        assertTrue(s.reconciliation());
+        assertEquals(600, s.delaiReconciliationTicks());
         assertEquals(10, s.refusBaseSecondes());
         assertEquals(60, s.verificationVerrouSecondes());
         assertEquals(15, s.reessaiBaseSecondes());

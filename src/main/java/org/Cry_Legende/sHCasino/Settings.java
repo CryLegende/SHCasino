@@ -42,6 +42,8 @@ import java.util.Set;
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
  * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
  * @param pileOuFace      les duels de Pile ou Face : mises, commissions, temps d'attente et vol de la pièce
+ * @param reconciliation  vrai quand le casino rend, au démarrage, la caisse des îles que SuperiorSkyblock2 ne connaît plus
+ * @param delaiReconciliationTicks attente après la mise en route avant cette remise en ordre, en ticks
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -51,7 +53,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
-                       Roulette roulette, PileOuFace pileOuFace) {
+                       Roulette roulette, PileOuFace pileOuFace, boolean reconciliation, int delaiReconciliationTicks) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -206,7 +208,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe));
+                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe),
+                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0));
     }
 
     private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe) {

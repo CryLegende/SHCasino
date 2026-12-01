@@ -57,6 +57,12 @@ succes:
   duel-gagne: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &a+{gain} Monnaie &7(/money)"
 
 info:
+  # À la connexion du chef d'une île (ou d'un membre qui gère le casino) quand des parties s'y sont jouées pendant son absence.
+  # {parties} = leur nombre, {montant} = ce que la caisse a gagné ou perdu
+  resume-connexion: "&7Pendant ton absence, &e{parties} &7parties sur ton casino, la caisse a &agagné {montant}&7."
+  resume-connexion-un: "&7Pendant ton absence, &e1 &7partie sur ton casino, la caisse a &agagné {montant}&7."
+  resume-connexion-perte: "&7Pendant ton absence, &e{parties} &7parties sur ton casino, la caisse a &cperdu {montant}&7."
+  resume-connexion-perte-un: "&7Pendant ton absence, &e1 &7partie sur ton casino, la caisse a &cperdu {montant}&7."
   # {liste} = les sous-commandes que tu peux employer
   commande-emploi: "&7Emploi &e/shcasino &7<&f{liste}&7>"
   commande-emploi-caisse: "&7Emploi &e/shcasino cashbox &7<joueur> [&fadd&7|&fremove &7<montant>]"
@@ -456,6 +462,8 @@ commande:
 
 # Journal de la console
 console:
+  # {fermees} = îles disparues fermées, {sans-chef} = caisses gardées faute de joueur, {montant} = ce qui a été rendu
+  reconciliation: "Îles disparues : {fermees} fermée(s), {montant} rendus, {sans-chef} caisse(s) gardée(s) faute de joueur connu."
   # {qui} = celui qui a tapé la commande
   pause: "Parties coupées par {qui}."
   reprise: "Parties rouvertes par {qui}."
@@ -499,8 +507,17 @@ console:
   # {objet} = roulette.bille.objet de config.yml
   bille-inconnue: "La bille des roulettes montre l'objet « {objet} », que ce serveur ne connaît pas, une boule de neige la remplace."
 
-# Lignes de journal de la console
+# Lignes du journal : fichiers « parties » et « caisse » de SHLogs, ou la console quand SHLogs est absent
 journal:
+  # Une ligne par partie et par joueur. {joueur}, {ile}, {machine} = son numéro, {jeu}, {mise}, {resultat}, {gain}
+  partie: "{joueur} sur l'île {ile}, machine {machine} ({jeu}), mise {mise}, résultat {resultat}, gain {gain}"
+  # Un dépôt, un retrait ou tout autre mouvement de caisse. {montant} est signé, {solde} = la caisse ensuite
+  mouvement: "Caisse de l'île {ile}, {raison} de {joueur}, {montant}, solde {solde}"
+  # Un gain dû versé. {id} = son numéro, {raison} = pourquoi il était dû
+  versement: "Gain dû {id} versé à {joueur}, {montant} pour {raison}"
+  # Une île que SuperiorSkyblock2 ne connaît plus rend sa caisse au démarrage. {chef} = le joueur à qui elle revient
+  reconciliation: "Île {ile} disparue, caisse de {montant} rendue à {chef}, {machines} machine(s) retirée(s)"
+  reconciliation-sans-chef: "Île {ile} disparue, caisse de {montant} gardée en base, aucun joueur connu à qui la rendre"
   # {qui} = le staff, {joueur} = le joueur dont on règle la caisse, {ile}, {montant}, {solde} = le solde ensuite
   admin-ajout: "Caisse de l'île {ile} ({joueur}) augmentée de {montant} par {qui}, solde {solde}."
   admin-retrait: "Caisse de l'île {ile} ({joueur}) diminuée de {montant} par {qui}, solde {solde}."
