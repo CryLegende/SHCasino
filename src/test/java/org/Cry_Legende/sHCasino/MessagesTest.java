@@ -303,6 +303,53 @@ class MessagesTest {
         }
     }
 
+    /**
+     * Les textes de la roulette (couleurs, fins de manche, jetons rendus, menu du propriétaire, tapis) sont livrés ; seule la
+     * manche perdue est muette. Les gains finissent au format du serveur, et le tapis ne dit jamais « label : texte ».
+     */
+    @Test
+    void lesTextesDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("numero", "17 noir", "gain", "25 000", "montant", "25 000");
+        for (String cle : List.of("noms.couleurs.rouge", "noms.couleurs.noir", "noms.couleurs.vert", "succes.manche-gagnee",
+                "info.jetons-rendus", "alerte.manche-gain-garde", "alerte.jetons-gardes", "menus.proprietaire.mise.nom-roulette",
+                "menus.proprietaire.caisse.couverture-roulette", "menus.proprietaire.caisse.couverture-roulette-manque",
+                "menus.tapis.titre", "menus.tapis.entete.nom-attente", "menus.tapis.entete.nom-mises", "menus.tapis.mise.nom",
+                "menus.tapis.refus-caisse", "menus.tapis.fermer.nom")) {
+            String texte = m.brut(cle, v);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
+        }
+        for (String cle : List.of("menus.proprietaire.mise.description-roulette", "menus.tapis.entete.description",
+                "menus.tapis.mise.description", "menus.tapis.mise.description-jetons")) {
+            assertFalse(m.liste(cle).isEmpty(), cle);
+        }
+        assertEquals("", m.brut("info.manche-perdue", v), "la manche perdue se lit sous le viseur, pas dans le chat");
+        assertTrue(m.brut("succes.manche-gagnee", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("succes.manche-gagnee", v));
+        assertTrue(m.brut("succes.manche-gagnee", v).contains("17 noir"));
+        assertTrue(m.brut("info.jetons-rendus", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("info.jetons-rendus", v));
+        assertTrue(m.brut("menus.proprietaire.mise.nom-roulette", Map.of("mise", "5 000")).contains("Jeton"));
+        String couverture = m.brut("menus.proprietaire.caisse.couverture-roulette", Map.of("couverture", "180 000", "type", "Zéro"));
+        assertTrue(couverture.contains("180 000") && couverture.contains("Zéro"), couverture);
+
+        YamlConfiguration livre = new YamlConfiguration();
+        livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
+        List<String> textes = new java.util.ArrayList<>();
+        for (String cle : livre.getConfigurationSection("menus.tapis").getKeys(true)) {
+            Object valeur = livre.get("menus.tapis." + cle);
+            if (valeur instanceof String texte) {
+                textes.add(texte);
+            } else if (valeur instanceof List<?> lignes) {
+                lignes.forEach(ligne -> textes.add(String.valueOf(ligne)));
+            }
+        }
+        assertTrue(textes.size() > 10, textes.toString());
+        for (String texte : textes) {
+            assertFalse(texte.contains(":"), "pas de « : » dans le tapis : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), texte);
+        }
+    }
+
     /** Le refus d'un clic maintenu ne se montre pas : il n'a pas de texte, il est ignoré. */
     @Test
     void seulLeClicMaintenuEstMuet() {

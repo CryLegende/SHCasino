@@ -208,6 +208,10 @@ class ToursRouletteTest {
         assertEquals(1, tour.totalJetons());
         assertEquals(78, tour.dureeTirageTicks());
         assertNull(tour.reglement());
+        assertEquals(1, tour.manche().jetons(A, "rouge"), "la manche se lit");
+        assertEquals(2 * J, tour.manche().pireCas());
+        assertTrue(java.util.Arrays.stream(tour.manche().getClass().getMethods()).map(java.lang.reflect.Method::getName)
+                .noneMatch(n -> n.equals("poser") || n.equals("retirer")), "rien ne change la manche hors de ToursRoulette");
     }
 
     @Test
@@ -861,7 +865,84 @@ class ToursRouletteTest {
         assertEquals(Refus.INDISPONIBLE, t.poser(A, table, "rouge", ouverture));
         assertEquals(10 * J, comptes.solde(A));
         assertEquals(0, caisse().reserve());
+        assertEquals(0, gains.enAttente());
         assertEquals(Tour.Phase.ATTENTE, t.de(table).orElseThrow().phase());
         assertEquals(Collections.emptyList(), suivi.mises);
+        // une manche jamais annoncée : le joueur ne lit que le refus, pas aussi « Manche annulée »
+        assertEquals(Collections.emptyList(), suivi.rendus);
+        assertEquals(0, suivi.attentes);
+        assertTrue(journal.stream().noneMatch(l -> l.contains("manche annulée")), journal.toString());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("pas ouverte") && l.contains("rendu")), journal.toString());
+    }
+
+    /** La fin de la bille ne peut pas se planifier (plugin en arrêt) : la manche est réglée, ses gains partent tout de suite. */
+    @Test
+    void uneBilleImpossibleAPlanifierPaieToutDeSuite() {
+        Planificateur sansBille = (ticks, action) -> {
+            if (ticks == 78) {
+                throw new IllegalStateException("plugin désactivé");
+            }
+            horloge.apres(ticks, action);
+        };
+        ToursRoulette t = new ToursRoulette(caisses, comptes, gains, sansBille, Tirage.suite(1), () -> 1000L, () -> true, "opale",
+                suivi, journal::add);
+        troisJoueurs(t);
+        secondes(20);
+        Tour tour = t.de(table).orElseThrow();
+        assertEquals(Tour.Phase.RESULTAT, tour.phase(), "la bille tombe aussitôt");
+        assertEquals(1, suivi.tirages);
+        assertEquals(1, suivi.resultats);
+        assertEquals(11 * J, comptes.solde(A));
+        assertEquals(12 * J, comptes.solde(C));
+        assertEquals(List.of(new Suivi.Versement(A, 4 * J, true), new Suivi.Versement(C, 3 * J, true)), suivi.versements);
+        assertEquals(0, gains.enAttente(), "chaque gain payé une fois");
+        horloge.toutFinir();
+        assertEquals(Tour.Phase.ATTENTE, tour.phase());
+        assertFalse(table.occupee());
+    }
+
+    /**
+     * Un invariant cassé (la caisse tient moins que la réserve de la manche) se voit avant que rien ne s'écrive : la manche est
+     * annulée et chaque jeton rendu, au lieu d'écrire en base un solde que la mémoire n'aurait pas.
+     */
+    @Test
+    void uneCaisseQuiNeTientPlusLaReserveAnnuleAvantToutEcrit() {
+        ToursRoulette t = tours(1);
+        caisses.de(ILE).deposer(100 * J);
+        comptes.soldes.put(A, 10 * J);
+        poser(t, A, "rouge");
+        caisse().liberer(J);
+        secondes(20);
+        Tour tour = t.de(table).orElseThrow();
+        assertEquals(Tour.Phase.ATTENTE, tour.phase());
+        assertTrue(ecrites(Operation.PartieJouee.class).isEmpty(), "rien d'écrit pour la manche");
+        assertTrue(ecrites(Operation.SoldeCaisse.class).isEmpty());
+        assertEquals(10 * J, comptes.solde(A), "le jeton revient");
+        assertEquals(100 * J, caisse().solde());
+        assertEquals(0, suivi.tirages);
+        assertFalse(table.occupee());
+        assertEquals(1, journal.stream().filter(l -> l.contains("tirage en panne")).count(), journal.toString());
+    }
+
+    /** Le dernier jeton repris puis un jeton reposé aussitôt : la seconde de l'ancienne manche, encore planifiée, ne compte pas. */
+    @Test
+    void uneMancheRouverteApresLeDernierJetonReprisNeDecompteQuUneFois() {
+        ToursRoulette t = tours(1);
+        caisses.de(ILE).deposer(100 * J);
+        comptes.soldes.put(A, 10 * J);
+        poser(t, A, "rouge");
+        assertTrue(t.reprendre(A, table, "rouge"));
+        poser(t, A, "noir");
+        Tour tour = t.de(table).orElseThrow();
+        assertEquals(Tour.Phase.MISES, tour.phase());
+        assertEquals(List.of(20, 20), horloge.delais, "l'ancienne seconde est encore planifiée");
+        secondes(1);
+        assertEquals(19, tour.secondesRestantes(), "une seule seconde comptée");
+        assertEquals(List.of(19), suivi.secondes);
+        secondes(19);
+        assertEquals(Tour.Phase.TIRAGE, tour.phase());
+        assertEquals(1, suivi.tirages);
+        assertEquals(1, ecrites(Operation.PartieJouee.class).size());
+        assertEquals(J, ecrites(Operation.PartieJouee.class).get(0).mise());
     }
 }

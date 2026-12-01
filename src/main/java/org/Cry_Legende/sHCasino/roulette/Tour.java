@@ -72,9 +72,9 @@ public final class Tour {
         return this.ouverture == null ? 0 : this.ouverture.jeton();
     }
 
-    /** Les mises de la manche ; null au repos. */
-    public Manche manche() {
-        return this.manche;
+    /** Les mises de la manche, en lecture seule (seul {@link ToursRoulette} les change) ; null au repos. */
+    public Manche.Lecture manche() {
+        return this.manche == null ? null : this.manche.lecture();
     }
 
     /** Ce que la caisse tient pour cette manche : le pire numéro pendant les mises, 0 sinon. */
@@ -121,6 +121,11 @@ public final class Tour {
 
     ToursRoulette.Ouverture ouverture() {
         return this.ouverture;
+    }
+
+    /** Les mises de la manche, à changer ; null au repos. */
+    Manche mancheEnCours() {
+        return this.manche;
     }
 
     int numero() {

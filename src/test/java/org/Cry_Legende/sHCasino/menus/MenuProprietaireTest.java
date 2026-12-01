@@ -5,12 +5,17 @@ import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.rendu.Etiquette;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.File;
 import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.UUID;
@@ -82,6 +87,27 @@ class MenuProprietaireTest {
         Messages messages = messages(dossier, "menus:\n  proprietaire:\n    caisse:\n      couverture: \"\"\n");
         assertNull(MenuProprietaire.couverture(messages, new Caisse(ILE, 2_500_000), 500_000, 500));
         assertTrue(rouge(MenuProprietaire.couverture(messages, new Caisse(ILE, 0), 500_000, 500)));
+    }
+
+    /**
+     * Pour une roulette : ce que la caisse doit avoir de disponible pour un jeton sur le type qui paie le plus (le zéro, ×36),
+     * en rouge un centime dessous, comme un jeton refusé faute de caisse.
+     */
+    @Test void laCouvertureDeLaRouletteDitLeTypeQuiPaieLePlus(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier, "{}\n");
+        YamlConfiguration jeu = new YamlConfiguration();
+        jeu.load(new InputStreamReader(MenuProprietaireTest.class.getResourceAsStream("/" + ChargeurRoulette.FICHIER), StandardCharsets.UTF_8));
+        ProfilRoulette europeenne = ChargeurRoulette.charger(jeu, new BigDecimal("85"), new BigDecimal("97.5")).get("europeenne");
+        long jeton = 500_000;
+
+        Component assez = MenuProprietaire.couvertureRoulette(messages, new Caisse(ILE, 36 * jeton), jeton, europeenne);
+        assertEquals("Il faut 180 000 en caisse pour un jeton sur Zéro", plat(assez));
+        assertFalse(rouge(assez), "au seuil, le jeton passe");
+
+        Component manque = MenuProprietaire.couvertureRoulette(messages, new Caisse(ILE, 36 * jeton - 1), jeton, europeenne);
+        assertEquals("Il faut 180 000 en caisse pour un jeton sur Zéro", plat(manque));
+        assertTrue(rouge(manque), "un centime dessous : rouge");
+        assertTrue(rouge(MenuProprietaire.couvertureRoulette(messages, null, jeton, europeenne)), "une île sans caisse : rouge");
     }
 
     private static boolean rouge(Component texte) {

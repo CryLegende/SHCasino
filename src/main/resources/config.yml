@@ -107,6 +107,35 @@ roulette:
   jetons-max-par-joueur: 10
   # Temps d'affichage du numéro sorti avant la manche suivante, en secondes
   resultat-secondes: 3
+  # Distance en blocs à laquelle un joueur lit le décompte d'une roulette au-dessus de sa barre d'objets
+  distance-barre: 8
+  bille:
+    # Objet que montre la bille (un objet de Minecraft), toujours tourné vers celui qui la regarde
+    objet: "minecraft:snowball"
+    # Taille de la bille, en multiple de bille.taille de modeles.yml
+    grossissement: 1.6
+    # Temps que met la bille à sortir de sa case pour monter sur la piste, en ticks
+    lancer-ticks: 4
+    # La bille roule encore ce nombre de ticks après l'arrêt de la roue, sa chute comprise
+    roulement-ticks: 30
+    # Durée de sa chute dans la case, à la fin du roulement, en ticks (jamais plus que roulement-ticks : elle ne tombe
+    # qu'une fois la roue arrêtée)
+    chute-ticks: 20
+    # Tours que fait la bille en plus du chemin jusqu'à sa case
+    tours: 3
+    # Hauteur du premier rebond dans la case, en pixels du modèle (le second fait la moitié)
+    rebond: 0.8
+    # La bille change de place tous les ce nombre de ticks (1 = 20 fois par seconde)
+    pas-ticks: 1
+  numero-sorti:
+    # Hauteur du numéro sorti au-dessus du centre de la roue, en blocs
+    hauteur: 0.9
+    # Taille du numéro sorti
+    taille: 2.5
+    # Fond du numéro sorti selon sa couleur, écrit #AARRGGBB
+    fond-rouge: "#C8B02E26"
+    fond-noir: "#C81D1D21"
+    fond-vert: "#C85E7C16"
 
 rendu:
   # Distance en blocs à laquelle un joueur voit tourner une machine ou une roulette et entend ses rouleaux

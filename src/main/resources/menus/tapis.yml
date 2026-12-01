@@ -1,0 +1,62 @@
+# ======================================================================== #
+# Tapis de mise d'une roulette : le menu qu'un visiteur ouvre d'un clic droit sur une table ouverte. Les textes sont dans
+# messages.yml (menus.tapis). Cases de 0 (en haut à gauche) à 44 (en bas à droite).
+# ======================================================================== #
+
+lignes: 5
+fond: GREEN_STAINED_GLASS_PANE
+
+boutons:
+  # Décompte de la manche, valeur d'un jeton et jetons posés
+  entete:
+    case: 4
+    objet: CLOCK
+  # Fermer le menu
+  fermer:
+    case: 40
+    objet: BARRIER
+
+# Une case et un objet par type de mise de jeux/roulette.yml
+mises:
+  zero:
+    case: 10
+    objet: LIME_WOOL
+  douzaine-1:
+    case: 12
+    objet: PAPER
+  douzaine-2:
+    case: 13
+    objet: PAPER
+  douzaine-3:
+    case: 14
+    objet: PAPER
+  manque:
+    case: 19
+    objet: PAPER
+  rouge:
+    case: 20
+    objet: RED_WOOL
+  pair:
+    case: 21
+    objet: WHITE_WOOL
+  impair:
+    case: 23
+    objet: LIGHT_GRAY_WOOL
+  noir:
+    case: 24
+    objet: BLACK_WOOL
+  passe:
+    case: 25
+    objet: PAPER
+
+# Un type de mise absent de mises prend la première de ces cases encore libre, avec objet-par-defaut ; quand il n'en
+# reste plus, il n'est pas montré
+cases-libres:
+  - 28
+  - 29
+  - 30
+  - 31
+  - 32
+  - 33
+  - 34
+objet-par-defaut: PAPER

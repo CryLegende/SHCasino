@@ -8,6 +8,8 @@ import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
 import org.Cry_Legende.sHCasino.ile.Role;
+import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.TypeMise;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
@@ -15,6 +17,7 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
@@ -32,9 +35,9 @@ import java.util.regex.Pattern;
 
 /**
  * Le menu d'une machine pour qui la gère (le chef de l'île, ou un membre qui a le droit d'île « Gérer le casino ») : son
- * ouverture, sa mise, et la caisse de l'île. Un réglage qui change redessine le menu sans le fermer. Chaque clic revérifie
- * que le casino est prêt, que la machine est toujours posée et que le joueur la gère encore ; sinon le menu se ferme et
- * le joueur lit pourquoi sous son viseur. Un réglage refusé dit sa raison sur le bouton cliqué, là où le joueur regarde ;
+ * ouverture, sa mise (la valeur d'un jeton pour une roulette), et la caisse de l'île. Un réglage qui change redessine le menu
+ * sans le fermer. Chaque clic revérifie que le casino est prêt, que la machine est toujours posée et que le joueur la gère
+ * encore ; sinon le menu se ferme et le joueur lit pourquoi sous son viseur. Un réglage refusé dit sa raison sur le bouton cliqué, là où le joueur regarde ;
  * un montant refusé rouvre la fenêtre de la caisse avec sa raison sous l'état de la caisse. Fil du serveur.
  */
 public final class MenuProprietaire extends Menu {
@@ -119,8 +122,10 @@ public final class MenuProprietaire extends Menu {
                 avecRaison("ouverture", t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
                         : "menus.proprietaire.ouverture.description-fermee", v))),
                 e -> basculer((Player) e.getWhoClicked()));
-        poser(c.caseDe("mise"), objetSimple(c.objet("mise", "objet"), t.texte("menus.proprietaire.mise.nom", v),
-                avecRaison("mise", t.lignes("menus.proprietaire.mise.description", v))),
+        // pour une roulette, la mise est la valeur d'un jeton
+        String mise = Modeles.ROULETTE.equals(jeu()) ? "-roulette" : "";
+        poser(c.caseDe("mise"), objetSimple(c.objet("mise", "objet"), t.texte("menus.proprietaire.mise.nom" + mise, v),
+                avecRaison("mise", t.lignes("menus.proprietaire.mise.description" + mise, v))),
                 e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
         poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
                 descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))), e -> caisse((Player) e.getWhoClicked()));
@@ -171,15 +176,34 @@ public final class MenuProprietaire extends Menu {
     }
 
     /**
+     * Le jeu de la machine : celui gardé sur elle, sinon celui que son modèle a dans modeles.yml (null : aucun), le même
+     * qui la fait jouer et la retire.
+     */
+    private String jeu() {
+        if (this.machine.jeu() != null) {
+            return this.machine.jeu();
+        }
+        Modele modele = this.plugin.modeles().get(this.machine.modele());
+        return modele == null ? null : modele.jeu();
+    }
+
+    /**
      * La description du bouton de la caisse, avec sous sa première ligne (« Disponible ») ce que la caisse doit avoir pour
-     * que cette machine à sous joue à sa mise ; rien pour une roulette.
+     * que cette machine à sous joue à sa mise, ou pour qu'un jeton se pose sur cette roulette.
      */
     private List<Component> descriptionCaisse(List<Component> lignes) {
-        Modele modele = this.plugin.modeles().get(this.machine.modele());
-        ProfilSous profil = modele == null || !Modeles.MACHINE_A_SOUS.equals(modele.jeu()) ? null
-                : JeuMachineASous.profil(this.plugin.profilsSous(), this.machine.profil(), this.plugin.settings().profilSousParDefaut());
-        Component couverture = profil == null ? null
-                : couverture(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        Component couverture = null;
+        String jeu = jeu();
+        if (Modeles.MACHINE_A_SOUS.equals(jeu)) {
+            ProfilSous profil = JeuMachineASous.profil(this.plugin.profilsSous(), this.machine.profil(),
+                    this.plugin.settings().profilSousParDefaut());
+            couverture = profil == null ? null
+                    : couverture(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        } else if (Modeles.ROULETTE.equals(jeu)) {
+            ProfilRoulette profil = JeuRoulette.profil(this.plugin.profilsRoulette(), this.plugin.modeles().get(this.machine.modele()),
+                    this.machine.profil(), this.plugin.settings().profilRouletteParDefaut());
+            couverture = profil == null ? null : couvertureRoulette(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil);
+        }
         if (couverture == null) {
             return lignes;
         }
@@ -198,6 +222,22 @@ public final class MenuProprietaire extends Menu {
                 : "menus.proprietaire.caisse.couverture-manque";
         Map<String, String> v = Map.of("couverture", Prix.ecrire(Etiquette.couverture(mise, multiplicateurMaxCentiemes)),
                 "mise", Prix.ecrire(mise));
+        return messages.brut(cle, v).isEmpty() ? null : messages.texte(cle, v);
+    }
+
+    /**
+     * « Il faut 180 000 en caisse pour un jeton sur Zéro » : ce que la caisse (null : l'île n'en a pas) doit avoir de
+     * disponible pour qu'un premier jeton se pose sur le type qui paie le plus, en rouge quand elle ne l'a pas (ce jeton est
+     * alors refusé). Null quand le staff a vidé le texte.
+     */
+    static Component couvertureRoulette(Messages messages, Caisse caisse, long jeton, ProfilRoulette profil) {
+        long couverture = Math.multiplyExact(jeton, (long) profil.multiplicateurMax());
+        boolean couverte = caisse != null && caisse.disponible() >= couverture;
+        String cle = couverte ? "menus.proprietaire.caisse.couverture-roulette"
+                : "menus.proprietaire.caisse.couverture-roulette-manque";
+        String type = profil.types().stream().filter(t -> t.multiplicateur() == profil.multiplicateurMax()).map(TypeMise::nom)
+                .findFirst().orElse("");
+        Map<String, String> v = Map.of("couverture", Prix.ecrire(couverture), "type", type);
         return messages.brut(cle, v).isEmpty() ? null : messages.texte(cle, v);
     }
 
@@ -241,9 +281,10 @@ public final class MenuProprietaire extends Menu {
         if (!gere(joueur)) {
             return;
         }
+        // le jeu gardé sur la machine, comme pour la jouer et la retirer ; son modèle doit encore être dans modeles.yml
         Modele modele = this.plugin.modeles().get(this.machine.modele());
         retour(joueur, "ouverture", this.plugin.reglages().basculer(this.machine, this.plugin.settings().maxOuvertesParIle(),
-                modele != null && this.plugin.jeux().de(modele.jeu()).isPresent()));
+                modele != null && this.plugin.jeux().du(this.machine, modele.jeu()).isPresent()));
     }
 
     private void changerMise(Player joueur, boolean precedente) {

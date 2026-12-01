@@ -35,18 +35,22 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.ConfigTapis;
 import org.Cry_Legende.sHCasino.menus.Menu;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.menus.MenuTapis;
 import org.Cry_Legende.sHCasino.menus.Menus;
 import org.Cry_Legende.sHCasino.parties.Aiguillage;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
 import org.Cry_Legende.sHCasino.rendu.Spectateurs;
+import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -70,7 +74,7 @@ public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
     private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt, avant d'attendre encore le lot en route
@@ -122,6 +126,9 @@ public final class SHCasino extends JavaPlugin {
     private volatile Verrous verrous;
     private volatile Confirmations confirmations;
     private volatile ServiceParties parties;
+    /** La roulette : son jeu (tapis, ce qui se montre d'une manche), créé au démarrage ; ses manches, créées par appliquer(). */
+    private volatile JeuRoulette jeuRoulette;
+    private volatile ToursRoulette tours;
     /** L'ouverture et la mise des machines, et le guichet de la caisse ; créés par appliquer() avec le reste, jamais avant. */
     private volatile Reglages reglages;
     private volatile Guichet guichet;
@@ -208,6 +215,11 @@ public final class SHCasino extends JavaPlugin {
     /** Disposition du menu d'une machine pour qui la gère (menus/proprietaire.yml) ; sans danger sur n'importe quel fil. */
     public ConfigMenu menuProprietaire() {
         return this.contenu.menuProprietaire();
+    }
+
+    /** Disposition du tapis de mise d'une roulette (menus/tapis.yml) ; sans danger sur n'importe quel fil. */
+    public ConfigTapis menuTapis() {
+        return this.contenu.tapis();
     }
 
     public Economie economie() {
@@ -308,6 +320,11 @@ public final class SHCasino extends JavaPlugin {
         return this.pret ? this.parties : null;
     }
 
+    /** Les manches de roulette de toutes les tables. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public ToursRoulette tours() {
+        return this.pret ? this.tours : null;
+    }
+
     /**
      * L'ouverture, la fermeture et la mise des machines d'un propriétaire. Valable seulement quand pret() est vrai, null
      * avant ; fil du serveur. Qui a le droit de les régler se vérifie avant de l'appeler.
@@ -365,7 +382,7 @@ public final class SHCasino extends JavaPlugin {
      * Vrai quand les caisses et les gains dus sont chargés et que les joueurs déjà en ligne ont été payés de ce qu'on leur
      * devait ; faux avant, sans base, si la lecture a échoué, et dès le début de l'arrêt. C'est le seul feu vert : une
      * partie ne démarre jamais avant, et base(), ecrivain(), caisses(), gains(), registre(), verrous(), confirmations(),
-     * parties(), reglages() et guichet() restent null tant qu'il est faux.
+     * parties(), tours(), reglages() et guichet() restent null tant qu'il est faux.
      */
     public boolean pret() {
         return this.pret;
@@ -428,6 +445,8 @@ public final class SHCasino extends JavaPlugin {
         getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
                 () -> settings().delaiGainsDusTicks(), getLogger()::warning), this);
         this.jeux.enregistrer(new JeuMachineASous(this));
+        this.jeuRoulette = new JeuRoulette(this);
+        this.jeux.enregistrer(this.jeuRoulette);
         this.aiguillage = new Aiguillage(this);
         getServer().getPluginManager().registerEvents(this.aiguillage, this);
         if (getServer().getPluginManager().isPluginEnabled("BlockDisplayCreator")) {
@@ -444,36 +463,47 @@ public final class SHCasino extends JavaPlugin {
         this.arrete.set(true);
         this.pret = false;
         try {
-            // aucun menu ne reste ouvert sans le plugin pour annuler les clics : ses objets ne se prendraient plus
-            fermerLesMenus();
+            // d'abord les manches de roulette en cours de mises : chaque jeton est rendu, la suppression de sa ligne part dans
+            // l'écrivain, qui l'écrit en se vidant plus bas puis verse l'argent sur ce fil (une manche déjà tirée garde ses
+            // gains dus en base, payés à la connexion)
+            ToursRoulette roulette = this.tours;
+            if (roulette != null) {
+                roulette.arreter();
+            }
         } finally {
             try {
-                // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres numéros
-                // (null si onEnable s'est arrêté avant de le créer)
-                if (this.affichage != null) {
-                    this.affichage.arreter();
-                }
+                // aucun menu ne reste ouvert sans le plugin pour annuler les clics : ses objets ne se prendraient plus
+                fermerLesMenus();
             } finally {
                 try {
-                    // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
-                    if (this.aveuglement != null) {
-                        this.aveuglement.shutdown();
+                    // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres
+                    // numéros (null si onEnable s'est arrêté avant de le créer)
+                    if (this.affichage != null) {
+                        this.affichage.arreter();
                     }
                 } finally {
                     try {
-                        Ecrivain ecrivain = this.ecrivain;
-                        if (ecrivain != null) {
-                            ecrivain.vider(ATTENTE_ARRET);
+                        // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant
+                        // de le créer)
+                        if (this.aveuglement != null) {
+                            this.aveuglement.shutdown();
                         }
                     } finally {
                         try {
-                            rendreLeVerrou();
+                            Ecrivain ecrivain = this.ecrivain;
+                            if (ecrivain != null) {
+                                ecrivain.vider(ATTENTE_ARRET);
+                            }
                         } finally {
                             try {
-                                fermerLaBase();
+                                rendreLeVerrou();
                             } finally {
-                                // la même instance rallumée réenregistre ses jeux comme au premier démarrage
-                                this.jeux.vider();
+                                try {
+                                    fermerLaBase();
+                                } finally {
+                                    // la même instance rallumée réenregistre ses jeux comme au premier démarrage
+                                    this.jeux.vider();
+                                }
                             }
                         }
                     }
@@ -715,13 +745,16 @@ public final class SHCasino extends JavaPlugin {
         Confirmations clics = new Confirmations(System::currentTimeMillis);
         ServiceParties service = new ServiceParties(lues, this.argent, aPayer, this.ecrivain, tours, clics, this.planificateur,
                 Tirage.securise(), System::currentTimeMillis, this::ecritureSaine, this.serveur, getLogger()::warning);
+        ToursRoulette manches = new ToursRoulette(lues, this.argent, aPayer, this.planificateur, Tirage.securise(),
+                System::currentTimeMillis, this::ecritureSaine, this.serveur, this.jeuRoulette, getLogger()::warning);
         this.caisses = lues;
         this.gains = aPayer;
         this.registre = posees;
         this.verrous = tours;
         this.confirmations = clics;
         this.parties = service;
-        this.reglages = new Reglages(posees, this.ecrivain, this.serveur, this.affichage::machineChangee);
+        this.tours = manches;
+        this.reglages = new Reglages(posees, this.ecrivain, this.serveur, this::apresReglage);
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
                 ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning);
         this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,
@@ -779,6 +812,23 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         return posees;
+    }
+
+    /**
+     * Fil du serveur, après chaque réglage fait (rappel de {@link Reglages}) : une table qui vient de fermer annule sa manche
+     * en cours de mises (chaque jeton rendu) et ferme ses tapis ; puis l'étiquette de la machine se relit. Pendant la bille et
+     * le numéro sorti, Reglages refuse déjà de la fermer.
+     */
+    private void apresReglage(Machine machine) {
+        try {
+            ToursRoulette manches = this.tours;
+            if (!machine.ouverte() && manches != null) {
+                manches.annuler(machine, ToursRoulette.FERMEE);
+                this.jeuRoulette.fermerTapis(machine);
+            }
+        } finally {
+            this.affichage.machineChangee(machine);
+        }
     }
 
     /** Le jeu de ce modèle dans modeles.yml, null quand le modèle n'y est pas. */

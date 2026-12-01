@@ -5,6 +5,7 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.menus.MenuTapis;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ContenuTest {
 
     static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER);
 
     private static InputStream jar(String nom) {
         return ContenuTest.class.getResourceAsStream("/" + nom);
@@ -55,6 +56,7 @@ class ContenuTest {
         assertEquals(3, contenu.repos().size());
         assertEquals(4, contenu.modeles().size());
         assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
+        assertEquals(40, contenu.tapis().menu().caseDe("fermer"));
         assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
                 .contains("base : oui, machines : 0, caisses : 0, gains dus : 0"));
     }
@@ -164,6 +166,14 @@ class ContenuTest {
         Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
         assertTrue(e.getMessage().contains(MenuProprietaire.FICHIER), e.getMessage());
         assertTrue(e.getMessage().contains("boutons.mise.case"), e.getMessage());
+    }
+
+    @Test
+    void unTapisIllisibleNommeSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, MenuTapis.FICHIER, "case: 24", "case: 20");
+        Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertTrue(e.getMessage().contains(MenuTapis.FICHIER) && e.getMessage().contains("mises.noir.case"), e.getMessage());
     }
 
     /** Le menu du serveur auquel il manque un bouton (écrit avant que le jar ne l'ajoute) le reprend de la copie livrée. */

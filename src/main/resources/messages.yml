@@ -23,6 +23,11 @@ noms:
   machine-a-sous: "Machine à sous"
   roulette: "Roulette"
   machine: "Machine"
+  # Couleur d'un numéro de la roulette dans les lignes de résultat
+  couleurs:
+    rouge: "rouge"
+    noir: "noir"
+    vert: "vert"
 
 succes:
   recharge: "&7Configuration &arechargée&7."
@@ -33,10 +38,16 @@ succes:
   # Fin d'une partie gagnée, une fois le gain versé. {symboles} = les trois symboles, {multiplicateur} = le multiple de la
   # mise, {gain} = ce qui est versé
   partie-gagnee: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  # Fin d'une manche de roulette gagnée, une fois le gain versé. {numero} = le numéro sorti et sa couleur, {gain} = ce qui est versé
+  manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
 
 info:
   # Fin d'une partie perdue. {symboles} = les trois symboles
   partie-perdue: "&7{symboles} &8• &7perdu"
+  # Fin d'une manche de roulette perdue (vide = rien dans le chat, le résultat se lit sous le viseur). {numero}
+  manche-perdue: ""
+  # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
+  jetons-rendus: "&7Manche annulée, tes jetons te sont rendus &8• &a+{montant} Monnaie &7(/money)"
 
 alerte:
   # La caisse n'avait pas assez et aucune partie n'en retient une part. {montant} = ce que la caisse a donné, moins que demandé
@@ -48,6 +59,10 @@ alerte:
   retrait-garde: "&7Retrait de &e{montant} &7gardé pour toi, versé à ta prochaine connexion."
   # Fin d'une partie gagnée dont le gain n'a pas pu être versé tout de suite. {symboles}, {gain}
   gain-garde: "&7{symboles} &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
+  # Gain de roulette pas versé tout de suite. {numero}, {gain}
+  manche-gain-garde: "&7Le &f{numero} &7sort &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
+  # Jetons rendus que l'économie n'a pas pu verser tout de suite. {montant}
+  jetons-gardes: "&e{montant} Monnaie &7de jetons gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
   prix-vide: "&7Indique un &cmontant&7."
@@ -139,6 +154,12 @@ menus:
         - "&7Ce que paie un visiteur pour une partie."
         - "&8Clic gauche pour la mise suivante"
         - "&8Clic droit pour la précédente"
+      # Pour une roulette, la mise est la valeur d'un jeton
+      nom-roulette: "&eJeton &6{mise}"
+      description-roulette:
+        - "&7Ce que vaut un jeton posé par un visiteur."
+        - "&8Clic gauche pour la valeur suivante"
+        - "&8Clic droit pour la précédente"
     caisse:
       nom: "&6Caisse &e{solde}"
       description:
@@ -150,6 +171,37 @@ menus:
       # « Caisse vide » sur la machine
       couverture: "&7Il faut &e{couverture} &7en caisse pour une mise de &e{mise}"
       couverture-manque: "&cIl faut {couverture} en caisse pour une mise de {mise}"
+      # Roulette : ce que la caisse doit avoir pour un jeton sur le type qui paie le plus. {couverture}, {type}. En rouge
+      # (couverture-roulette-manque) quand elle ne l'a pas : un tel jeton est alors refusé
+      couverture-roulette: "&7Il faut &e{couverture} &7en caisse pour un jeton sur &f{type}"
+      couverture-roulette-manque: "&cIl faut {couverture} en caisse pour un jeton sur {type}"
+    fermer:
+      nom: "&cFermer le menu"
+  # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
+  # {max} = le plus de jetons permis, {jetons-table} = jetons de tous les joueurs, {type} = type de mise,
+  # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent tes jetons si un numéro du type sort
+  tapis:
+    titre: "&8{nom}"
+    entete:
+      nom-attente: "&6Pose un jeton pour lancer la manche"
+      nom-mises: "&6Mises ouvertes &e{secondes} s"
+      description:
+        - "&7Jeton &e{jeton}"
+        - "&7Tes jetons &e{jetons}&7/&e{max}"
+        - "&7Sur la table &e{jetons-table} &7jetons"
+        - "&8À 0, rien ne va plus et la bille part"
+    mise:
+      nom: "&f{type} &8· &a×{multiplicateur}"
+      description:
+        - "&7Paie &a×{multiplicateur} &7le jeton, jeton compris"
+        - "&8Clic gauche pour poser un jeton"
+      description-jetons:
+        - "&7Paie &a×{multiplicateur} &7le jeton, jeton compris"
+        - "&7Tes jetons &e{jetons} &8· &7si ça sort &a+{gain}"
+        - "&8Clic gauche pour poser un jeton"
+        - "&8Clic droit pour le reprendre"
+    # Écrit sur le bouton cliqué quand la caisse ne couvre pas ce jeton
+    refus-caisse: "&cLa caisse ne couvre pas un jeton de plus ici"
     fermer:
       nom: "&cFermer le menu"
 

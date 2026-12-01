@@ -40,6 +40,7 @@ import java.util.Set;
  *                         affichages, qui ne coûte aucun paquet)
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
+ * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -48,7 +49,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
-                       int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux) {
+                       int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
+                       Roulette roulette) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -75,6 +77,42 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         public Rouleaux {
             arretsTicks = List.copyOf(arretsTicks);
         }
+    }
+
+    /**
+     * Ce qui se voit d'une roulette (section roulette de config.yml, en dehors des règles de la manche).
+     *
+     * @param distanceBarre distance en blocs à laquelle un joueur lit le décompte au-dessus de sa barre d'objets
+     */
+    public record Roulette(int distanceBarre, Bille bille, NumeroSorti numeroSorti) {
+    }
+
+    /**
+     * La bille que SHCasino fait rouler (section roulette.bille).
+     *
+     * @param objet          l'objet de Minecraft qu'elle montre
+     * @param grossissement  sa taille, en multiple de bille.taille de modeles.yml, de plus de 0 à 10
+     * @param lancerTicks    temps pour sortir de sa case et monter sur la piste
+     * @param roulementTicks temps qu'elle roule encore après l'arrêt de la roue, sa chute comprise
+     * @param chuteTicks     durée de sa chute dans la case, à la fin du roulement (jamais plus que {@code roulementTicks})
+     * @param tours          tours qu'elle fait en plus du chemin jusqu'à sa case
+     * @param rebond         hauteur du premier rebond dans la case, en pixels du modèle, de 0 à 4
+     * @param pasTicks       elle change de place tous les ce nombre de ticks
+     */
+    public record Bille(String objet, double grossissement, int lancerTicks, int roulementTicks, int chuteTicks, int tours,
+                        double rebond, int pasTicks) {
+    }
+
+    /**
+     * Le numéro sorti, montré en grand (section roulette.numero-sorti).
+     *
+     * @param hauteur  hauteur au-dessus du centre de la roue, en blocs, de 0 à 4
+     * @param taille   taille du texte, de plus de 0 à 10
+     * @param fondRouge fond d'un numéro rouge, en ARGB (#AARRGGBB dans le fichier)
+     * @param fondNoir  fond d'un numéro noir, en ARGB
+     * @param fondVert  fond du zéro, en ARGB
+     */
+    public record NumeroSorti(double hauteur, double taille, int fondRouge, int fondNoir, int fondVert) {
     }
 
     private static final BigDecimal CENT = BigDecimal.valueOf(100);
@@ -131,7 +169,24 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c));
+                sons(c), rouleaux(c), roulette(c));
+    }
+
+    private static Roulette roulette(ConfigurationSection c) {
+        String bille = "roulette.bille.";
+        int roulement = entier(c, bille + "roulement-ticks", 1);
+        int chute = entier(c, bille + "chute-ticks", 1);
+        if (chute > roulement) {
+            throw new IllegalArgumentException(bille + "chute-ticks (" + chute + ") ne peut pas dépasser " + bille
+                    + "roulement-ticks (" + roulement + "), la bille ne tombe qu'une fois la roue arrêtée");
+        }
+        Bille b = new Bille(nonVide(c, bille + "objet"), plusQueZero(c, bille + "grossissement", 10),
+                entier(c, bille + "lancer-ticks", 0), roulement, chute, entier(c, bille + "tours", 1),
+                decimal(c, bille + "rebond", 0, 4), entier(c, bille + "pas-ticks", 1));
+        String numero = "roulette.numero-sorti.";
+        NumeroSorti n = new NumeroSorti(decimal(c, numero + "hauteur", 0, 4), plusQueZero(c, numero + "taille", 10),
+                couleur(c, numero + "fond-rouge"), couleur(c, numero + "fond-noir"), couleur(c, numero + "fond-vert"));
+        return new Roulette(entier(c, "roulette.distance-barre", 1), b, n);
     }
 
     private static Rouleaux rouleaux(ConfigurationSection c) {
@@ -325,6 +380,24 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             throw new IllegalArgumentException(cle + " doit aller de " + ecrit(min) + " à " + ecrit(max) + " (" + valeur + " lu)");
         }
         return nombre;
+    }
+
+    /** Un nombre décimal de plus de 0 à {@code max}, borne haute comprise. */
+    private static double plusQueZero(ConfigurationSection c, String cle, double max) {
+        double nombre = decimal(c, cle, 0, max);
+        if (nombre <= 0) {
+            throw new IllegalArgumentException(cle + " doit être plus grand que 0 (" + ecrit(nombre) + " lu)");
+        }
+        return nombre;
+    }
+
+    /** Une couleur écrite #AARRGGBB (opacité, rouge, vert, bleu), rendue en ARGB. */
+    private static int couleur(ConfigurationSection c, String cle) {
+        String valeur = texte(c, cle).trim();
+        if (!valeur.matches("#[0-9A-Fa-f]{8}")) {
+            throw new IllegalArgumentException(cle + " s'écrit #AARRGGBB, un # et huit chiffres hexadécimaux (« " + valeur + " » lu)");
+        }
+        return (int) Long.parseLong(valeur.substring(1), 16);
     }
 
     /** Un nombre tel qu'on l'écrit dans config.yml : 0 et non 0.0. */

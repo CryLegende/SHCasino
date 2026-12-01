@@ -62,6 +62,31 @@ class SettingsTest {
         assertEquals(300, s.reessaiBasePlafondSecondes());
         assertTrue(s.aveuglerPendantDialogues());
         assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+        assertEquals(new Settings.Roulette(8, new Settings.Bille("minecraft:snowball", 1.6, 4, 30, 20, 3, 0.8, 1),
+                new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16)), s.roulette());
+    }
+
+    /** Chaque réglage du rendu de la roulette hors de ses bornes est refusé, en nommant sa clé. */
+    @Test
+    void laRouletteSeVerifie() throws Exception {
+        YamlConfiguration chuteLongue = jar();
+        chuteLongue.set("roulette.bille.chute-ticks", 31);
+        String refus = refus(chuteLongue);
+        assertTrue(refus.contains("roulette.bille.chute-ticks") && refus.contains("roulette.bille.roulement-ticks"), refus);
+        chuteLongue.set("roulette.bille.chute-ticks", 30);
+        assertEquals(30, Settings.lire(chuteLongue).roulette().bille().chuteTicks());
+        for (var valeur : List.of(new Object[]{"bille.tours", 0}, new Object[]{"bille.pas-ticks", 0},
+                new Object[]{"bille.grossissement", 0}, new Object[]{"distance-barre", 0},
+                new Object[]{"numero-sorti.fond-rouge", "rouge"}, new Object[]{"bille.grossissement", 11},
+                new Object[]{"bille.roulement-ticks", 0}, new Object[]{"bille.chute-ticks", 0}, new Object[]{"bille.lancer-ticks", -1},
+                new Object[]{"bille.rebond", 4.5}, new Object[]{"bille.objet", " "}, new Object[]{"numero-sorti.hauteur", 5},
+                new Object[]{"numero-sorti.taille", 0}, new Object[]{"numero-sorti.fond-vert", "#C85E7C"},
+                new Object[]{"numero-sorti.fond-noir", "#C81D1D2G"})) {
+            YamlConfiguration c = jar();
+            String cle = "roulette." + valeur[0];
+            c.set(cle, valeur[1]);
+            assertTrue(refus(c).contains(cle), cle + " = " + valeur[1]);
+        }
     }
 
     /** Chaque réglage des rouleaux hors de ses bornes est refusé, en nommant sa clé. */

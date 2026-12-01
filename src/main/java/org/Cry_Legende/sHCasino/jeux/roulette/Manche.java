@@ -28,6 +28,7 @@ public final class Manche {
     /** Jetons posés par tous les joueurs sur chaque type de mise. */
     private final int[] parType;
     private long totalJetons;
+    private final Lecture lecture = new Lecture();
 
     /** Une manche vide ; {@code jeton} est la valeur d'un jeton, en centimes, et doit être positive. */
     public Manche(ProfilRoulette profil, long jeton) {
@@ -147,6 +148,58 @@ public final class Manche {
     /** La valeur d'un jeton, en centimes. */
     public long jeton() {
         return jeton;
+    }
+
+    /** Cette manche en lecture seule, pour qui la montre (menus, rendu) : la vue suit la manche, rien ne la change par elle. */
+    public Lecture lecture() {
+        return lecture;
+    }
+
+    /** Une manche vue sans pouvoir la changer : ses jetons, ses mises et ce qu'elle peut coûter. */
+    public final class Lecture {
+
+        private Lecture() {
+        }
+
+        /** Tous les jetons du joueur. */
+        public int jetons(UUID joueur) {
+            return Manche.this.jetons(joueur);
+        }
+
+        /** Les jetons du joueur sur ce type de mise ; IllegalArgumentException si le profil n'a pas ce type. */
+        public int jetons(UUID joueur, String typeId) {
+            return Manche.this.jetons(joueur, typeId);
+        }
+
+        /** Tout ce qui est misé, tous joueurs ensemble. */
+        public long totalMises() {
+            return Manche.this.totalMises();
+        }
+
+        /** Le plus que la manche puisse verser, ce que la caisse tient en réserve. */
+        public long pireCas() {
+            return Manche.this.pireCas();
+        }
+
+        /** Ce que chaque joueur reçoit quand ce numéro sort, mise comprise. */
+        public Map<UUID, Long> gains(String numero) {
+            return Manche.this.gains(numero);
+        }
+
+        /** Ce que chaque joueur a misé. */
+        public Map<UUID, Long> mises() {
+            return Manche.this.mises();
+        }
+
+        /** Vrai quand personne n'a posé de jeton. */
+        public boolean vide() {
+            return Manche.this.vide();
+        }
+
+        /** La valeur d'un jeton, en centimes. */
+        public long jeton() {
+            return Manche.this.jeton();
+        }
     }
 
     private long pire(int typeEnPlus) {

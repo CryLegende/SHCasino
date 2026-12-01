@@ -61,6 +61,8 @@ public final class ToursRoulette {
     public static final String RAISON_JETON = "jeton";
     /** Pourquoi une manche en cours de mises est annulée (lignes de console). */
     public static final String FERMEE = "table fermée", RETIREE = "table retirée", ARRET = "plugin arrêté", PANNE = "tirage en panne";
+    /** Le décompte d'une manche n'a pas pu se planifier (le serveur ne planifie plus rien : plugin en arrêt). */
+    private static final String PLANIFICATION = "décompte impossible à planifier";
     /** Les derniers numéros sortis gardés par table. */
     public static final int DERNIERS = 8;
 
@@ -223,7 +225,7 @@ public final class ToursRoulette {
             return Refus.INDISPONIBLE;
         }
         // au repos, la manche est préparée ici ; elle ne devient celle de la table qu'une fois le jeton tenu
-        Manche manche = ouvre ? new Manche(ouvertureTour.profil(), ouvertureTour.jeton()) : tour.manche();
+        Manche manche = ouvre ? new Manche(ouvertureTour.profil(), ouvertureTour.jeton()) : tour.mancheEnCours();
         if (manche.jetons(joueur) >= ouvertureTour.regles().jetonsMax()) {
             return Refus.JETONS_MAX;
         }
@@ -260,8 +262,9 @@ public final class ToursRoulette {
             tour.ouvrir(manche, ouvertureTour);
             int numero = tour.numero();
             if (!planifier(TICKS_PAR_SECONDE, () -> seconde(tour, numero), tour)) {
-                // plus rien ne se planifie (plugin en arrêt) : la manche qui vient de s'ouvrir rend son jeton tout de suite
-                annuler(tour, ARRET);
+                // plus rien ne se planifie (plugin en arrêt) : la manche qui vient de s'ouvrir rend son jeton tout de suite ;
+                // jamais annoncée, elle part sans rien montrer, le joueur ne lit que le refus de son jeton
+                annuler(tour, PLANIFICATION, false);
                 return Refus.INDISPONIBLE;
             }
         }
@@ -279,15 +282,16 @@ public final class ToursRoulette {
             return false;
         }
         Tour tour = this.tours.get(table.id());
-        if (tour == null || tour.phase() != Tour.Phase.MISES || !tour.aLeType(typeId) || !tour.manche().retirer(joueur, typeId)) {
+        if (tour == null || tour.phase() != Tour.Phase.MISES || !tour.aLeType(typeId)
+                || !tour.mancheEnCours().retirer(joueur, typeId)) {
             return false;
         }
         Long id = tour.reprendre(joueur);
         long jeton = tour.jeton();
-        long pire = tour.manche().pireCas();
+        long pire = tour.mancheEnCours().pireCas();
         liberer(table, tour.reserve() - pire);
         tour.reserve(pire);
-        boolean vide = tour.manche().vide();
+        boolean vide = tour.mancheEnCours().vide();
         if (vide) {
             // la seconde déjà planifiée meurt avec la manche
             tour.oublierLaManche();
@@ -365,7 +369,7 @@ public final class ToursRoulette {
         }
         if (tour.decompter() > 0) {
             if (!planifier(TICKS_PAR_SECONDE, () -> seconde(tour, numero), tour)) {
-                annuler(tour, ARRET);
+                annuler(tour, PLANIFICATION);
                 return;
             }
             prevenir(tour, "seconde", () -> this.suites.seconde(tour));
@@ -454,8 +458,10 @@ public final class ToursRoulette {
                         + table.id() + ", " + Prix.ecrire(chiffres.soldeApres()) + " écrit en base");
             }
         } catch (RuntimeException e) {
+            // chiffres a vérifié la réserve et les montants avant que rien ne s'écrive : ceci ne devrait jamais arriver
             dire("caisse de l'île " + table.ile() + " pas réglée en mémoire après la manche de la table " + table.id() + " (" + e
-                    + ") : la base a son solde de " + Prix.ecrire(chiffres.soldeApres()) + ", repris au redémarrage");
+                    + ") : la base a reçu un solde de " + Prix.ecrire(chiffres.soldeApres()) + " que la mémoire n'a pas, la"
+                    + " prochaine écriture de cette caisse le remplacera");
         }
         Map<UUID, Long> aVerser = new LinkedHashMap<>();
         for (int i = 0; i < gagnants.size(); i++) {
@@ -473,14 +479,21 @@ public final class ToursRoulette {
         }
     }
 
-    /** Les montants de la manche au numéro tiré ; lève, sans rien changer, si quelque chose ne tient pas. */
+    /**
+     * Les montants de la manche au numéro tiré ; lève, sans rien changer, si quelque chose ne tient pas : la caisse doit
+     * encore tenir toute la réserve de la manche, qui couvre ses gains, pour que son solde en mémoire suive celui écrit.
+     */
     private Chiffres chiffres(Tour tour, String numero) {
         Machine table = tour.table();
         Caisse caisse = this.caisses.existante(table.ile())
                 .orElseThrow(() -> new IllegalStateException("l'île " + table.ile() + " n'a plus de caisse"));
+        if (caisse.reserve() < tour.reserve()) {
+            throw new IllegalStateException("la caisse de l'île " + table.ile() + " ne réserve plus que " + caisse.reserve()
+                    + " pour les " + tour.reserve() + " de la manche");
+        }
         Roue.Couleur couleur = tour.profil().roue().couleur(numero);
-        Map<UUID, Long> gains = tour.manche().gains(numero);
-        Map<UUID, Long> mises = tour.manche().mises();
+        Map<UUID, Long> gains = tour.mancheEnCours().gains(numero);
+        Map<UUID, Long> mises = tour.mancheEnCours().mises();
         Map<UUID, Long> taxes = new LinkedHashMap<>();
         long sommeGains = 0;
         long sommeNettes = 0;
@@ -547,12 +560,17 @@ public final class ToursRoulette {
 
     // --- annulation ----------------------------------------------------------------------------------------------------
 
+    private boolean annuler(Tour tour, String raison) {
+        return annuler(tour, raison, true);
+    }
+
     /**
      * Pendant les mises : la manche est oubliée (ce qui était planifié pour elle ne fait plus rien), la réserve revient à la
      * caisse, chaque jeton tenu est rendu une fois, puis une ligne de console et le retour au repos. Faux dans toute autre
-     * phase, sans rien faire.
+     * phase, sans rien faire. {@code annoncee} faux pour une manche que les suites n'ont jamais vue s'ouvrir (son premier
+     * jeton n'a pas pu planifier le décompte) : rien ne se montre, le jeton revient quand même.
      */
-    private boolean annuler(Tour tour, String raison) {
+    private boolean annuler(Tour tour, String raison, boolean annoncee) {
         if (tour.phase() != Tour.Phase.MISES) {
             return false;
         }
@@ -564,11 +582,15 @@ public final class ToursRoulette {
         liberer(table, reserve);
         int rendus = 0;
         for (Map.Entry<UUID, List<Long>> siens : tenus.entrySet()) {
-            Retour retour = new Retour(tour, siens.getKey(), jeton, siens.getValue().size());
+            Consumer<Boolean> retour = annoncee ? new Retour(tour, siens.getKey(), jeton, siens.getValue().size()) : verse -> { };
             for (long id : siens.getValue()) {
                 rendre(table, id, retour);
                 rendus++;
             }
+        }
+        if (!annoncee) {
+            dire("manche de la table " + table.id() + " pas ouverte (" + raison + "), " + rendus + " jeton rendu");
+            return true;
         }
         dire("manche annulée sur la table " + table.id() + " (" + raison + "), " + rendus + " jetons rendus");
         prevenir(tour, "attente", () -> this.suites.attente(tour));
