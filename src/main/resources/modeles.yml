@@ -74,7 +74,7 @@ casino_table_roulette:
   jeu: roulette
   animation: clic
   duree-animation-ticks: 48
-  etiquette-hauteur: 1.4
+  etiquette-hauteur: 2.4
   roue:
     # Centre du dessus de la roue, là où les cases sont peintes
     centre:
@@ -120,7 +120,7 @@ casino_roulette_seule:
   jeu: roulette
   animation: clic
   duree-animation-ticks: 48
-  etiquette-hauteur: 1.75
+  etiquette-hauteur: 2.5
   roue:
     centre:
       x: 0
