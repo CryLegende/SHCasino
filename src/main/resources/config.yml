@@ -109,10 +109,33 @@ roulette:
   resultat-secondes: 3
 
 rendu:
-  # Distance en blocs à laquelle un joueur voit tourner une machine ou une roulette
+  # Distance en blocs à laquelle un joueur voit tourner une machine ou une roulette et entend ses rouleaux
   distance: 24
+  # Distance en blocs à laquelle les symboles d'une machine au repos s'affichent (32 = la distance d'affichage des modèles
+  # BlockDisplayCreator : les fenêtres ne sont jamais vides là où la machine se voit)
+  distance-symboles: 32
   # Distance en blocs à laquelle l'étiquette d'une machine s'affiche
   distance-etiquette: 16
+
+animation:
+  rouleaux:
+    # Distance entre la façade de la machine et ses symboles, en blocs (les symboles ne se mélangent pas à la façade)
+    decollement: 0.02
+    # Part de la fenêtre que remplit un symbole, de plus de 0 à 1
+    remplissage: 0.9
+    # Un rouleau qui tourne change de symbole tous les ce nombre de ticks
+    pas-ticks: 2
+    # Tick où s'arrête chaque rouleau, de gauche à droite, compté depuis le clic
+    arrets-ticks:
+      - 30
+      - 40
+      - 50
+    # Attente de plus avant l'arrêt du troisième rouleau quand les deux premiers montrent le même symbole, en ticks
+    suspense-ticks: 12
+    # Temps que met un symbole arrêté à se poser au milieu de sa fenêtre, en ticks
+    fixation-ticks: 3
+    # Glissement vertical d'un symbole qui tourne, en part de la hauteur de sa fenêtre (0 = aucun)
+    decalage: 0.15
 
 # Aveugler le joueur pendant qu'une fenêtre de dialogue est affichée (le texte se lit sur fond noir)
 aveugler-pendant-dialogues: true

@@ -24,6 +24,14 @@ public final class Reperes {
         return new Vecteur(x * cos + z * sin, y, -x * sin + z * cos);
     }
 
+    /**
+     * La direction, longueur 1 en blocs, que regarde la façade d'une machine tournée de {@code yaw} degrés : le repère
+     * (0, 0, -16) de modeles.yml, dont la façade est vers -z, passé au monde.
+     */
+    public static Vecteur devant(double yaw) {
+        return versMonde(new Vecteur(0, 0, -16), yaw);
+    }
+
     /** Point de la roue, en pixels : à {@code angleDegres} de l'angle 0, à {@code rayon} du centre, à {@code hauteur} au-dessus du dessus. */
     public static Vecteur surLaRoue(Modele.RoueDessinee roue, double angleDegres, double rayon, double hauteur) {
         double t = Math.toRadians(angleDegres);

@@ -35,22 +35,46 @@ import java.util.Set;
  *                                   {@code reessaiBaseSecondes})
  * @param aveuglerPendantDialogues vrai pour aveugler le joueur tant qu'une fenêtre de dialogue est affichée (le texte se lit
  *                                 sur fond noir)
+ * @param distanceRendu   distance en blocs à laquelle un joueur voit tourner une machine et entend ses rouleaux
+ * @param distanceSymboles distance en blocs à laquelle les symboles d'une machine au repos s'affichent (la portée de leurs
+ *                         affichages, qui ne coûte aucun paquet)
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
+ * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
                        String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
-                       int distanceRendu, int distanceEtiquette, int delaiGainsDusTicks, int refusBaseSecondes,
-                       int verificationVerrouSecondes, int reessaiBaseSecondes, int reessaiBasePlafondSecondes,
-                       boolean aveuglerPendantDialogues, Map<String, Son> sons) {
+                       int distanceRendu, int distanceSymboles, int distanceEtiquette, int delaiGainsDusTicks,
+                       int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
+                       int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
 
     /** Un son écrit « NOM;volume;hauteur ». */
     public record Son(String cle, float volume, float hauteur) {
+    }
+
+    /**
+     * Les rouleaux des machines à sous (section animation.rouleaux).
+     *
+     * @param decollement   distance entre la façade et ses symboles, en blocs
+     * @param remplissage   part de sa fenêtre que remplit un symbole, de plus de 0 à 1
+     * @param pasTicks      un rouleau qui tourne change de symbole tous les ce nombre de ticks
+     * @param arretsTicks   tick de l'arrêt de chaque rouleau, de gauche à droite, compté depuis le clic ; trois nombres qui
+     *                      montent, le premier jamais avant {@code pasTicks}
+     * @param suspenseTicks attente de plus avant l'arrêt du troisième rouleau quand les deux premiers sont pareils
+     * @param fixationTicks temps que met un symbole arrêté à se poser au milieu de sa fenêtre
+     * @param decalage      glissement vertical d'un symbole qui tourne, en part de la hauteur de sa fenêtre
+     */
+    public record Rouleaux(double decollement, double remplissage, int pasTicks, List<Integer> arretsTicks, int suspenseTicks,
+                           int fixationTicks, double decalage) {
+
+        public Rouleaux {
+            arretsTicks = List.copyOf(arretsTicks);
+        }
     }
 
     private static final BigDecimal CENT = BigDecimal.valueOf(100);
@@ -100,13 +124,57 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "roulette.jetons-max-par-joueur", 1),
                 entier(c, "roulette.resultat-secondes", 1),
                 entier(c, "rendu.distance", 1),
+                entier(c, "rendu.distance-symboles", 1),
                 entier(c, "rendu.distance-etiquette", 1),
                 entier(c, "gains-dus.delai-connexion-ticks", 0),
                 entier(c, "base.refus-apres-secondes", 1),
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c));
+                sons(c), rouleaux(c));
+    }
+
+    private static Rouleaux rouleaux(ConfigurationSection c) {
+        String section = "animation.rouleaux.";
+        double decollement = decimal(c, section + "decollement", 0, 0.2);
+        double remplissage = decimal(c, section + "remplissage", 0, 1);
+        if (remplissage <= 0) {
+            throw new IllegalArgumentException(section + "remplissage doit être plus grand que 0 (" + ecrit(remplissage) + " lu)");
+        }
+        int pas = entier(c, section + "pas-ticks", 1);
+        List<Integer> arrets = arrets(c, section + "arrets-ticks");
+        if (arrets.getFirst() < pas) {
+            throw new IllegalArgumentException(section + "arrets-ticks ne peut pas arrêter le premier rouleau (" + arrets.getFirst()
+                    + ") avant son premier pas, " + section + "pas-ticks (" + pas + ")");
+        }
+        return new Rouleaux(decollement, remplissage, pas, arrets, entier(c, section + "suspense-ticks", 0),
+                entier(c, section + "fixation-ticks", 0), decimal(c, section + "decalage", 0, 0.5));
+    }
+
+    /** Trois nombres entiers de 0 ou plus, qui montent strictement. */
+    private static List<Integer> arrets(ConfigurationSection c, String cle) {
+        List<?> ecrits = c.getList(cle);
+        if (ecrits == null) {
+            throw new IllegalArgumentException(cle + " est absente");
+        }
+        String attendu = cle + " veut trois nombres entiers qui montent, un par rouleau de gauche à droite (" + ecrits + " lu)";
+        if (ecrits.size() != 3) {
+            throw new IllegalArgumentException(attendu);
+        }
+        List<Integer> arrets = new ArrayList<>(3);
+        for (Object ecrit : ecrits) {
+            int tick;
+            try {
+                tick = Integer.parseInt(String.valueOf(ecrit).trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(attendu);
+            }
+            if (tick < 0 || (!arrets.isEmpty() && tick <= arrets.getLast())) {
+                throw new IllegalArgumentException(attendu);
+            }
+            arrets.add(tick);
+        }
+        return List.copyOf(arrets);
     }
 
     private static BaseConfig base(ConfigurationSection c) {
@@ -242,6 +310,26 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                     : cle + " doit être plus grand que " + (minimum - 1) + " (" + nombre + " lu)");
         }
         return nombre;
+    }
+
+    /** Un nombre décimal de {@code min} à {@code max}, bornes comprises. */
+    private static double decimal(ConfigurationSection c, String cle, double min, double max) {
+        String valeur = texte(c, cle).trim();
+        double nombre;
+        try {
+            nombre = Double.parseDouble(valeur);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(cle + " doit être un nombre (« " + valeur + " » lu)");
+        }
+        if (!(nombre >= min && nombre <= max)) {
+            throw new IllegalArgumentException(cle + " doit aller de " + ecrit(min) + " à " + ecrit(max) + " (" + valeur + " lu)");
+        }
+        return nombre;
+    }
+
+    /** Un nombre tel qu'on l'écrit dans config.yml : 0 et non 0.0. */
+    private static String ecrit(double nombre) {
+        return BigDecimal.valueOf(nombre).stripTrailingZeros().toPlainString();
     }
 
     /** Un nombre décimal gardé tel qu'il est écrit : 2 reste 2, 97.5 reste 97.5. */

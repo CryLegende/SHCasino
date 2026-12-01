@@ -42,8 +42,10 @@ import org.Cry_Legende.sHCasino.parties.Confirmations;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
+import org.Cry_Legende.sHCasino.rendu.Affichage;
 import org.Cry_Legende.sHCasino.rendu.Retours;
 import org.Cry_Legende.sHCasino.rendu.Sons;
+import org.Cry_Legende.sHCasino.rendu.Spectateurs;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -129,6 +131,9 @@ public final class SHCasino extends JavaPlugin {
     /** Sons, textes sous le viseur et fenêtres de dialogue, créés au démarrage une fois la configuration lue, avant la base. */
     private volatile Sons sons;
     private volatile Retours retours;
+    /** Qui voit une machine, et ce qu'il en voit par paquets (ses symboles) ; créés au démarrage avec les retours. */
+    private volatile Spectateurs spectateurs;
+    private volatile Affichage affichage;
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
     /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
@@ -204,6 +209,16 @@ public final class SHCasino extends JavaPlugin {
     /** Ce que le joueur voit sous son viseur et entend après un clic sur une machine ; toujours disponible. Fil du serveur. */
     public Retours retours() {
         return this.retours;
+    }
+
+    /** Les joueurs qui voient une machine ; toujours disponible. Fil du serveur. */
+    public Spectateurs spectateurs() {
+        return this.spectateurs;
+    }
+
+    /** Les symboles des machines, montrés par paquets ; toujours disponible. Fil du serveur, sauf ses écouteurs. */
+    public Affichage affichage() {
+        return this.affichage;
     }
 
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
@@ -377,6 +392,9 @@ public final class SHCasino extends JavaPlugin {
         this.sons = new Sons(this::settings, (nom, cle) -> getLogger().warning(messages().brut("console.son-inconnu",
                 Map.of("nom", nom, "son", cle))));
         this.retours = new Retours(this::messages, this.sons, System::currentTimeMillis, () -> settings().refusIntervalleMs());
+        this.spectateurs = new Spectateurs(getServer());
+        this.affichage = new Affichage(this, this.spectateurs);
+        getServer().getPluginManager().registerEvents(this.affichage, this);
         // l'aveuglement enregistre lui-même ses écouteurs
         this.aveuglement = new DialogBlindness(this, settings().aveuglerPendantDialogues());
         this.dialogueMontant = new DialogueMontant(this.aveuglement, this::messages, this::surLeFilDuServeur);
@@ -413,21 +431,29 @@ public final class SHCasino extends JavaPlugin {
             fermerLesMenus();
         } finally {
             try {
-                // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
-                if (this.aveuglement != null) {
-                    this.aveuglement.shutdown();
+                // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres numéros
+                // (null si onEnable s'est arrêté avant de le créer)
+                if (this.affichage != null) {
+                    this.affichage.arreter();
                 }
             } finally {
                 try {
-                    Ecrivain ecrivain = this.ecrivain;
-                    if (ecrivain != null) {
-                        ecrivain.vider(ATTENTE_ARRET);
+                    // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
+                    if (this.aveuglement != null) {
+                        this.aveuglement.shutdown();
                     }
                 } finally {
                     try {
-                        rendreLeVerrou();
+                        Ecrivain ecrivain = this.ecrivain;
+                        if (ecrivain != null) {
+                            ecrivain.vider(ATTENTE_ARRET);
+                        }
                     } finally {
-                        fermerLaBase();
+                        try {
+                            rendreLeVerrou();
+                        } finally {
+                            fermerLaBase();
+                        }
                     }
                 }
             }
@@ -695,6 +721,11 @@ public final class SHCasino extends JavaPlugin {
                 getLogger().log(Level.WARNING, "machines des chunks déjà chargés pas vérifiées au démarrage", e);
             }
         }
+        try {
+            this.affichage.demarrer();
+        } catch (RuntimeException e) {
+            getLogger().log(Level.WARNING, "symboles des machines pas dessinés au démarrage", e);
+        }
     }
 
     /**
@@ -747,8 +778,12 @@ public final class SHCasino extends JavaPlugin {
         }
     }
 
-    /** Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; le jeu qui l'anime s'y arrête aussi. */
+    /**
+     * Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; ses symboles partent de chez les joueurs
+     * et le jeu qui l'anime s'y arrête aussi.
+     */
     void avantRetrait(Machine machine) {
+        this.affichage.retirer(machine);
         this.confirmations.oublierMachine(machine.id());
         Modele modele = modeles().get(machine.modele());
         if (modele != null) {

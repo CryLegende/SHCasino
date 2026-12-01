@@ -53,6 +53,7 @@ class SettingsTest {
         assertEquals(10, s.jetonsMaxParJoueur());
         assertEquals(3, s.resultatRouletteSecondes());
         assertEquals(24, s.distanceRendu());
+        assertEquals(32, s.distanceSymboles());
         assertEquals(16, s.distanceEtiquette());
         assertEquals(100, s.delaiGainsDusTicks());
         assertEquals(10, s.refusBaseSecondes());
@@ -60,6 +61,46 @@ class SettingsTest {
         assertEquals(15, s.reessaiBaseSecondes());
         assertEquals(300, s.reessaiBasePlafondSecondes());
         assertTrue(s.aveuglerPendantDialogues());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
+    }
+
+    /** Chaque réglage des rouleaux hors de ses bornes est refusé, en nommant sa clé. */
+    @Test
+    void lesRouleauxSeVerifient() throws Exception {
+        YamlConfiguration desordre = jar();
+        desordre.set("animation.rouleaux.arrets-ticks", List.of(40, 30, 50));
+        assertTrue(refus(desordre).contains("animation.rouleaux.arrets-ticks"));
+        YamlConfiguration deux = jar();
+        deux.set("animation.rouleaux.arrets-ticks", List.of(30, 40));
+        assertTrue(refus(deux).contains("animation.rouleaux.arrets-ticks"));
+        YamlConfiguration egaux = jar();
+        egaux.set("animation.rouleaux.arrets-ticks", List.of(30, 30, 50));
+        assertTrue(refus(egaux).contains("animation.rouleaux.arrets-ticks"));
+        YamlConfiguration illisible = jar();
+        illisible.set("animation.rouleaux.arrets-ticks", List.of(30, "bientôt", 50));
+        assertTrue(refus(illisible).contains("animation.rouleaux.arrets-ticks"));
+        YamlConfiguration tropTot = jar();
+        tropTot.set("animation.rouleaux.pas-ticks", 4);
+        tropTot.set("animation.rouleaux.arrets-ticks", List.of(3, 40, 50));
+        String refus = refus(tropTot);
+        assertTrue(refus.contains("animation.rouleaux.arrets-ticks") && refus.contains("animation.rouleaux.pas-ticks"), refus);
+        tropTot.set("animation.rouleaux.arrets-ticks", List.of(4, 40, 50));
+        assertEquals(List.of(4, 40, 50), Settings.lire(tropTot).rouleaux().arretsTicks());
+        for (var valeur : List.of(new Object[]{"pas-ticks", 0}, new Object[]{"remplissage", 1.5}, new Object[]{"remplissage", 0},
+                new Object[]{"decalage", 0.6}, new Object[]{"decollement", -0.1}, new Object[]{"decollement", 0.3},
+                new Object[]{"suspense-ticks", -1}, new Object[]{"fixation-ticks", -1}, new Object[]{"decalage", "beaucoup"})) {
+            YamlConfiguration c = jar();
+            String cle = "animation.rouleaux." + valeur[0];
+            c.set(cle, valeur[1]);
+            assertTrue(refus(c).contains(cle), cle + " = " + valeur[1]);
+        }
+        YamlConfiguration bornes = jar();
+        bornes.set("animation.rouleaux.decollement", 0);
+        bornes.set("animation.rouleaux.remplissage", 1);
+        bornes.set("animation.rouleaux.decalage", 0.5);
+        bornes.set("animation.rouleaux.suspense-ticks", 0);
+        bornes.set("animation.rouleaux.fixation-ticks", 0);
+        assertEquals(new Settings.Rouleaux(0, 1, 2, List.of(30, 40, 50), 0, 0, 0.5), Settings.lire(bornes).rouleaux());
     }
 
     @Test
@@ -161,7 +202,8 @@ class SettingsTest {
     void valeursIncoherentesNommentLaCle() throws Exception {
         for (String cle : List.of("base-de-donnees.port", "jouer.confirmation-secondes", "machines.max-ouvertes-par-ile",
                 "gros-gain.multiplicateur", "roulette.decompte-secondes", "roulette.jetons-max-par-joueur",
-                "roulette.resultat-secondes", "rendu.distance", "rendu.distance-etiquette", "base.refus-apres-secondes",
+                "roulette.resultat-secondes", "rendu.distance", "rendu.distance-symboles", "rendu.distance-etiquette",
+                "base.refus-apres-secondes",
                 "base.verification-verrou-secondes", "base.reessai-secondes", "base.reessai-plafond-secondes")) {
             YamlConfiguration c = jar();
             c.set(cle, 0);
@@ -218,6 +260,8 @@ class SettingsTest {
         assertEquals(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), s.mises());
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 1.0f, 1.0f), s.sons().get("refus"));
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), s.sons().get("gain"));
+        assertEquals(32, s.distanceSymboles());
+        assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.15), s.rouleaux());
     }
 
     @Test

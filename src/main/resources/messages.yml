@@ -175,3 +175,7 @@ console:
   # {modele} = le modèle BDC
   animation-sans-bloc: "Une machine du modèle {modele} n'est pas dessinée par BlockDisplayCreator (rendu par paquets éteint ou bloc pas dessiné), sa partie s'est jouée sans animation."
   bdc-absent: "BlockDisplayCreator n'est pas là, aucune décoration ne devient une machine."
+  # {detail} = la pièce du serveur qui manque
+  rendu-absent: "Les symboles et les étiquettes des machines ne se dessinent pas, le serveur n'a pas les paquets attendus ({detail}). Les parties se jouent quand même."
+  # {symbole} = le symbole de jeux/machine-a-sous.yml, {objet} = l'objet qu'il montre
+  symbole-inconnu: "Le symbole {symbole} montre l'objet « {objet} », que ce serveur ne connaît pas, une barrière le remplace dans les fenêtres."

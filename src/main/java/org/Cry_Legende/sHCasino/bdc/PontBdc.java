@@ -32,6 +32,7 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
 
@@ -148,6 +149,7 @@ public final class PontBdc implements Listener {
         if (!this.plugin.registre().ajouter(m)) {
             return Optional.empty();
         }
+        this.plugin.affichage().afficher(m);
         if (!this.plugin.ecrivain().ajouter(m.instantane(this.plugin.serveur()))) {
             this.plugin.getLogger().warning("machine " + m.id() + " posée en " + bloc.monde() + " " + bloc.x() + " " + bloc.y() + " "
                     + bloc.z() + " sans être écrite en base, l'écriture est arrêtée : elle redevient une décoration au"
@@ -243,6 +245,27 @@ public final class PontBdc implements Listener {
             chunks.add(m.bloc().chunk());
         }
         chunks.forEach(this::verifier);
+    }
+
+    /**
+     * Fil du serveur : le lacet que BDC donne au modèle posé sur ce bloc (sa direction ramenée au plus proche de ses côtés,
+     * comme BDC le dessine). Vide quand BDC n'est pas allumé, que le chunk n'est pas chargé (il ne se charge jamais ici),
+     * qu'aucun modèle n'est posé là ou qu'il n'a pas de rotation.
+     */
+    public OptionalDouble lacet(CleBloc bloc) {
+        FilPrincipal.verifier("lecture du lacet d'une machine");
+        World monde = this.plugin.getServer().getWorld(bloc.monde());
+        CustomBlockService service = service();
+        if (monde == null || service == null || !monde.isChunkLoaded(bloc.x() >> 4, bloc.z() >> 4)) {
+            return OptionalDouble.empty();
+        }
+        CustomBlock modele = service.getCustomBlock(lieu(monde, bloc));
+        CustomBlockRotation rotation = modele == null ? null : modele.getRotation();
+        if (rotation == null) {
+            return OptionalDouble.empty();
+        }
+        // un modèle sans côtés se lit comme BDC le lit (au moins un côté)
+        return OptionalDouble.of(Reperes.yaw((short) Math.max(1, modele.getSidesCount()), rotation.getDirection()));
     }
 
     /**

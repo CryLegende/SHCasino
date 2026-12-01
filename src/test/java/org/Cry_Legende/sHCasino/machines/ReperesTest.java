@@ -47,6 +47,18 @@ class ReperesTest {
         proche(new Vecteur(0, 0, -1), Reperes.versMonde(new Vecteur(0, 0, -16), 180));
     }
 
+    /** La direction que regarde la façade, en blocs : celle du repère (0, 0, -16) de modeles.yml, tournée comme lui. */
+    @Test
+    void devantSuitLeLacet() {
+        proche(new Vecteur(0, 0, 1), Reperes.devant(0));
+        proche(new Vecteur(-1, 0, 0), Reperes.devant(90));
+        proche(new Vecteur(0, 0, -1), Reperes.devant(180));
+        proche(new Vecteur(1, 0, 0), Reperes.devant(270));
+        Vecteur v = Reperes.devant(37);
+        assertEquals(1.0, v.longueur(), 1e-12);
+        assertEquals(0.0, v.y(), 1e-12);
+    }
+
     @Test
     void yawCommeBdc() {
         assertEquals(93f, Reperes.yaw((short) 360, 93.4f));

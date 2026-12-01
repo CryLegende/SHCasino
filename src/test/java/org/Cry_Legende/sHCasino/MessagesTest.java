@@ -91,6 +91,23 @@ class MessagesTest {
         assertTrue(occupee.contains("casino_mc_casino_Opale") && occupee.contains("42") && occupee.contains("mc_casino_Opale"), occupee);
     }
 
+    /** Les deux lignes du dessin des machines (paquets absents, symbole dont l'objet n'existe pas) sont livrées, variables remplacées. */
+    @Test
+    void lesLignesDeConsoleDuRenduSontLivrees(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        Map<String, String> valeurs = Map.of("detail", "ClientboundBundlePacket introuvable", "symbole", "etoile",
+                "objet", "minecraft:etoile_filante");
+        for (String cle : List.of("console.rendu-absent", "console.symbole-inconnu")) {
+            String texte = messages.brut(cle, valeurs);
+            assertFalse(texte.isEmpty(), cle);
+            assertFalse(texte.contains("{"), cle + " : " + texte);
+        }
+        String absent = messages.brut("console.rendu-absent", valeurs);
+        assertTrue(absent.contains("ClientboundBundlePacket introuvable"), absent);
+        String inconnu = messages.brut("console.symbole-inconnu", valeurs);
+        assertTrue(inconnu.contains("etoile") && inconnu.contains("minecraft:etoile_filante"), inconnu);
+    }
+
     /** Les deux lignes qu'une île supprimée écrit à la console sont livrées, variables remplacées. */
     @Test
     void lesLignesDeConsoleDUneIleSupprimeeSontLivrees(@TempDir File dossier) throws Exception {
