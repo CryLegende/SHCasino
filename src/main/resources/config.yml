@@ -223,8 +223,8 @@ gains-dus:
 
 suivi:
   # Au démarrage, la caisse d'une île que SuperiorSkyblock2 ne connaît plus (supprimée sans que le casino l'ait su) est rendue
-  # une seule fois au dernier joueur qui a mis de l'argent dans cette caisse ou en a retiré. Une caisse qui n'a personne à qui
-  # revenir reste en base.
+  # une seule fois au chef de l'île que le dernier mouvement de sa caisse a écrit (le chef du moment, pas le joueur du mouvement).
+  # Une caisse dont aucun mouvement n'a de chef écrit reste en base, la console le dit à chaque démarrage.
   reconciliation: true
   # Attente après la mise en route du casino avant cette remise en ordre, le temps que SuperiorSkyblock2 charge ses îles, en ticks
   reconciliation-delai-ticks: 600

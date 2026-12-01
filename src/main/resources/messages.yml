@@ -566,8 +566,8 @@ commande:
 
 # Journal de la console
 console:
-  # {fermees} = îles disparues fermées, {sans-chef} = caisses gardées faute de joueur, {montant} = ce qui a été rendu
-  reconciliation: "Îles disparues : {fermees} fermée(s), {montant} rendus, {sans-chef} caisse(s) gardée(s) faute de joueur connu."
+  # {fermees} = îles disparues fermées, {sans-chef} = caisses gardées faute de chef, {montant} = ce qui a été rendu
+  reconciliation: "Îles disparues : {fermees} fermée(s), {montant} rendus, {sans-chef} caisse(s) gardée(s) faute de chef connu."
   # {qui} = celui qui a tapé la commande
   pause: "Parties coupées par {qui}."
   reprise: "Parties rouvertes par {qui}."
@@ -619,9 +619,9 @@ journal:
   mouvement: "Caisse de l'île {ile}, {raison} de {joueur}, {montant}, solde {solde}"
   # Un gain dû versé. {id} = son numéro, {raison} = pourquoi il était dû
   versement: "Gain dû {id} versé à {joueur}, {montant} pour {raison}"
-  # Une île que SuperiorSkyblock2 ne connaît plus rend sa caisse au démarrage. {chef} = le joueur à qui elle revient
+  # Une île que SuperiorSkyblock2 ne connaît plus rend sa caisse au démarrage. {chef} = le chef de l'île, à qui elle revient
   reconciliation: "Île {ile} disparue, caisse de {montant} rendue à {chef}, {machines} machine(s) retirée(s)"
-  reconciliation-sans-chef: "Île {ile} disparue, caisse de {montant} gardée en base, aucun joueur connu à qui la rendre"
+  reconciliation-sans-chef: "Île {ile} disparue, caisse de {montant} gardée en base, aucun chef connu à qui la rendre"
   # {qui} = le staff, {joueur} = le joueur dont on règle la caisse, {ile}, {montant}, {solde} = le solde ensuite
   admin-ajout: "Caisse de l'île {ile} ({joueur}) augmentée de {montant} par {qui}, solde {solde}."
   admin-retrait: "Caisse de l'île {ile} ({joueur}) diminuée de {montant} par {qui}, solde {solde}."

@@ -66,7 +66,7 @@ class FermetureIleTest {
         assertEquals("ile-supprimee", du.raison());
         assertEquals(CHEF, du.joueur());
         Operation.MouvementCaisse mvt = (Operation.MouvementCaisse) groupe.get(1);
-        assertEquals(new Operation.MouvementCaisse(mvt.id(), ILE, CHEF, -1_000_000, 0, "ile-supprimee", 9L), mvt);
+        assertEquals(new Operation.MouvementCaisse(mvt.id(), ILE, CHEF, -1_000_000, 0, "ile-supprimee", 9L, CHEF), mvt);
         assertEquals(new Operation.IleSupprimee(ILE), groupe.get(2));
         assertInstanceOf(Operation.GainDuSolde.class, lots.get(1).get(0));
         gains.connexion(CHEF);

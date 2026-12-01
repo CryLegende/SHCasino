@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
@@ -103,6 +104,7 @@ public final class Guichet {
     private final BooleanSupplier ecritureSaine;
     private final Predicate<UUID> ileAvecMachines;
     private final Consumer<String> journal;
+    private final Function<UUID, UUID> chefDe;
 
     /** Sans journal : voir {@link #Guichet(Caisses, PorteMonnaie, GainsDus, Ecrivain, LongSupplier, BooleanSupplier, Predicate, Consumer)}. */
     public Guichet(Caisses caisses, PorteMonnaie argent, GainsDus gains, Ecrivain ecrivain, LongSupplier horloge,
@@ -119,6 +121,17 @@ public final class Guichet {
      */
     public Guichet(Caisses caisses, PorteMonnaie argent, GainsDus gains, Ecrivain ecrivain, LongSupplier horloge,
                    BooleanSupplier ecritureSaine, Predicate<UUID> ileAvecMachines, Consumer<String> journal) {
+        this(caisses, argent, gains, ecrivain, horloge, ecritureSaine, ileAvecMachines, journal, ile -> null);
+    }
+
+    /**
+     * @param chefDe          le chef que l'île a maintenant (null quand elle n'en a pas ou qu'on ne le sait pas) : écrit sur chaque
+     *                        mouvement de caisse, c'est à lui que reviendra la caisse d'une île qui disparaît sans que le casino
+     *                        l'ait vu. Lu sur le fil du serveur
+     */
+    public Guichet(Caisses caisses, PorteMonnaie argent, GainsDus gains, Ecrivain ecrivain, LongSupplier horloge,
+                   BooleanSupplier ecritureSaine, Predicate<UUID> ileAvecMachines, Consumer<String> journal,
+                   Function<UUID, UUID> chefDe) {
         this.caisses = Objects.requireNonNull(caisses, "caisses");
         this.argent = Objects.requireNonNull(argent, "argent");
         this.gains = Objects.requireNonNull(gains, "gains");
@@ -127,6 +140,7 @@ public final class Guichet {
         this.ecritureSaine = Objects.requireNonNull(ecritureSaine, "ecritureSaine");
         this.ileAvecMachines = Objects.requireNonNull(ileAvecMachines, "ileAvecMachines");
         this.journal = Objects.requireNonNull(journal, "journal");
+        this.chefDe = Objects.requireNonNull(chefDe, "chefDe");
     }
 
     /**
@@ -162,7 +176,8 @@ public final class Guichet {
         String depot = "dépôt de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile;
         try {
             if (!this.ecrivain.ajouter(List.of(
-                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, montant, caisse.solde(), RAISON_DEPOT, date),
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, montant, caisse.solde(), RAISON_DEPOT, date,
+                            chef(ile)),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)), null)) {
                 dire(depot + " pas écrit, l'écriture est arrêtée : la caisse ne l'a qu'en mémoire, perdu à l'arrêt du serveur si"
                         + " aucun autre mouvement de cette caisse ne s'écrit avant, à rendre au joueur à la main");
@@ -208,7 +223,7 @@ public final class Guichet {
         try {
             du = this.gains.creer(joueur, montant, RAISON_RETRAIT, null, List.of(
                     new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, -montant, caisse.solde(), RAISON_RETRAIT,
-                            date),
+                            date, chef(ile)),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)));
         } catch (Throwable e) {
             return gainNonInscrit(e, joueur, ile, caisse, montant, reserve, dusAvant, rappel);
@@ -260,7 +275,7 @@ public final class Guichet {
         try {
             ecrit = this.ecrivain.ajouter(List.of(
                     new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, signe, caisse.solde(),
-                            ajout ? RAISON_ADMIN_AJOUT : RAISON_ADMIN_RETRAIT, date),
+                            ajout ? RAISON_ADMIN_AJOUT : RAISON_ADMIN_RETRAIT, date, chef(ile)),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)), null);
         } catch (RuntimeException e) {
             dire("réglage du staff de " + Prix.ecrire(signe) + " sur la caisse de l'île " + ile + " pas écrit (" + e + "), annulé");
@@ -329,6 +344,15 @@ public final class Guichet {
                             + e + ")");
                 }
             }
+        }
+    }
+
+    /** Le chef que l'île a maintenant, pour l'écrire sur le mouvement ; null quand on ne le sait pas (la recherche qui échoue ne défait rien). */
+    private UUID chef(UUID ile) {
+        try {
+            return this.chefDe.apply(ile);
+        } catch (RuntimeException inconnu) {
+            return null;
         }
     }
 

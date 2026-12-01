@@ -50,7 +50,7 @@ final class Sql {
     final String plusGrosGainIle;
     final String plusGrosGainMachine;
     final String plusGrandNumero;
-    final String dernierJoueurCaisse;
+    final String dernierChefCaisse;
 
     // verrou « un seul serveur par jeu de tables » (verrous nommés de MariaDB, tenus par une connexion)
     final String prendreVerrou = "SELECT GET_LOCK(?, 0)";
@@ -88,9 +88,10 @@ final class Sql {
                 + "ON DUPLICATE KEY UPDATE joueur = VALUES(joueur), montant = VALUES(montant), raison = VALUES(raison), "
                 + "partie = VALUES(partie), cree = VALUES(cree)";
         this.supprimerGainDu = "DELETE FROM " + this.gainsDus + " WHERE id = ?";
-        this.ecrireMouvement = "INSERT INTO " + this.mouvements + " (id, ile, joueur, montant, solde_apres, raison, date) "
-                + "VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ile = VALUES(ile), joueur = VALUES(joueur), "
-                + "montant = VALUES(montant), solde_apres = VALUES(solde_apres), raison = VALUES(raison), date = VALUES(date)";
+        this.ecrireMouvement = "INSERT INTO " + this.mouvements + " (id, ile, joueur, montant, solde_apres, raison, date, chef) "
+                + "VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ile = VALUES(ile), joueur = VALUES(joueur), "
+                + "montant = VALUES(montant), solde_apres = VALUES(solde_apres), raison = VALUES(raison), date = VALUES(date), "
+                + "chef = VALUES(chef)";
 
         this.lireMachines = "SELECT id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, record_gain, "
                 + "record_joueur, record_date, pose, mises FROM " + this.machines + " WHERE serveur = ? ORDER BY id";
@@ -104,9 +105,9 @@ final class Sql {
         String ordre = " AND gain > 0 ORDER BY gain DESC, date DESC LIMIT 1";
         this.plusGrosGainIle = gros + "ile = ? AND date >= ?" + ordre;
         this.plusGrosGainMachine = gros + "machine = ? AND date >= ?" + ordre;
-        // le plus grand numéro de mouvement de chaque île qui a un joueur : les numéros ne font que monter
-        this.dernierJoueurCaisse = "SELECT ile, joueur FROM " + this.mouvements + " WHERE id IN (SELECT MAX(id) FROM "
-                + this.mouvements + " WHERE joueur IS NOT NULL GROUP BY ile)";
+        // le plus grand numéro de mouvement de chaque île qui a un chef écrit : les numéros ne font que monter
+        this.dernierChefCaisse = "SELECT ile, chef FROM " + this.mouvements + " WHERE id IN (SELECT MAX(id) FROM "
+                + this.mouvements + " WHERE chef IS NOT NULL GROUP BY ile)";
         this.plusGrandNumero = "SELECT GREATEST(" + plusGrand(this.machines) + ", " + plusGrand(this.parties) + ", "
                 + plusGrand(this.gainsDus) + ", " + plusGrand(this.mouvements) + ")";
     }
@@ -120,7 +121,8 @@ final class Sql {
      * encore. Chaque requête se rejoue sans danger.
      */
     List<String> miseAJour() {
-        return List.of("ALTER TABLE " + this.machines + " ADD COLUMN IF NOT EXISTS mises VARCHAR(" + LARGEUR_MISES + ") NULL");
+        return List.of("ALTER TABLE " + this.machines + " ADD COLUMN IF NOT EXISTS mises VARCHAR(" + LARGEUR_MISES + ") NULL",
+                "ALTER TABLE " + this.mouvements + " ADD COLUMN IF NOT EXISTS chef CHAR(36) NULL");
     }
 
     /** Les cinq tables du plugin, dans l'ordre où elles se créent. */
@@ -145,6 +147,6 @@ final class Sql {
                         + "cree BIGINT NOT NULL, KEY par_joueur (joueur))" + OPTIONS_TABLE,
                 "CREATE TABLE IF NOT EXISTS " + this.mouvements + " (id BIGINT PRIMARY KEY, ile CHAR(36) NOT NULL, "
                         + "joueur CHAR(36) NULL, montant BIGINT NOT NULL, solde_apres BIGINT NOT NULL, raison VARCHAR("
-                        + LARGEUR_RAISON + ") NOT NULL, date BIGINT NOT NULL, KEY par_ile (ile, date))" + OPTIONS_TABLE);
+                        + LARGEUR_RAISON + ") NOT NULL, date BIGINT NOT NULL, chef CHAR(36) NULL, KEY par_ile (ile, date))" + OPTIONS_TABLE);
     }
 }

@@ -89,6 +89,11 @@ public final class AccesIle {
         return this.superiorSkyblock ? Ssb.ileDe(joueur) : Optional.empty();
     }
 
+    /** Le chef que cette île a maintenant ; vide sans SuperiorSkyblock2, quand l'île n'existe plus ou quand elle n'a pas de chef. */
+    public Optional<UUID> chefDe(UUID ile) {
+        return this.superiorSkyblock ? Ssb.chefDe(ile) : Optional.empty();
+    }
+
     /**
      * Vrai quand SuperiorSkyblock2 connaît cette île. Faux aussi bien pour une île supprimée que pour un SuperiorSkyblock2
      * qui n'a pas fini de charger : à n'employer qu'avec {@link #ilesConnues()}.
@@ -133,6 +138,12 @@ public final class AccesIle {
             }
             SuperiorPlayer chef = ile.getOwner();
             return Optional.of(new Ile(ile.getUniqueId(), chef == null ? null : chef.getUniqueId()));
+        }
+
+        static Optional<UUID> chefDe(UUID id) {
+            Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+            SuperiorPlayer chef = ile == null ? null : ile.getOwner();
+            return chef == null ? Optional.empty() : Optional.of(chef.getUniqueId());
         }
 
         static boolean existe(UUID id) {

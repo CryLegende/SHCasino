@@ -105,7 +105,8 @@ public final class FermetureIle {
         Operation suppression = new Operation.IleSupprimee(ile);
         if (solde > 0 && chef != null) {
             GainsDus.GainDu du = this.gains.creer(chef, solde, raison, null, List.of(
-                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, chef, -solde, 0, raison, this.horloge.getAsLong()),
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, chef, -solde, 0, raison, this.horloge.getAsLong(),
+                            chef),
                     suppression));
             this.gains.solder(du.id(), verse -> { });
             return new Bilan(machines.size(), solde);

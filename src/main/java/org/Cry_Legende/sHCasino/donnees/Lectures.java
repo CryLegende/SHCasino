@@ -76,12 +76,12 @@ public final class Lectures {
     }
 
     /**
-     * Le dernier joueur à avoir mis de l'argent dans la caisse de chaque île, ou à en avoir retiré (ou dont le staff a réglé la
-     * caisse) ; une île dont aucun mouvement n'a de joueur n'y est pas. Sert à rendre une caisse dont l'île a disparu.
+     * Le chef de chaque île tel que son dernier mouvement de caisse l'a écrit (le chef du moment, pas le joueur du mouvement) ;
+     * une île dont aucun mouvement n'a de chef écrit n'y est pas. Sert à rendre une caisse dont l'île a disparu.
      */
-    public Map<UUID, UUID> derniersJoueursDeCaisse() throws SQLException {
+    public Map<UUID, UUID> derniersChefsDeCaisse() throws SQLException {
         Map<UUID, UUID> derniers = new HashMap<>();
-        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.dernierJoueurCaisse);
+        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.dernierChefCaisse);
              ResultSet r = s.executeQuery()) {
             while (r.next()) {
                 derniers.put(UUID.fromString(r.getString(1)), UUID.fromString(r.getString(2)));

@@ -894,7 +894,7 @@ public final class SHCasino extends JavaPlugin {
             machines = lectures.machines(this.serveur);
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
-            chefs = lectures.derniersJoueursDeCaisse();
+            chefs = lectures.derniersChefsDeCaisse();
         } catch (SQLException | RuntimeException e) {
             this.allumages.pourLeCycle(cycle, () -> {
                 this.attente = Attente.FERME;
@@ -953,7 +953,8 @@ public final class SHCasino extends JavaPlugin {
         this.duels = paires;
         this.reglages = new Reglages(posees, this.ecrivain, this.serveur, this::apresReglage);
         this.guichet = new Guichet(lues, this.argent, aPayer, this.ecrivain, System::currentTimeMillis, this::ecritureSaine,
-                ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning);
+                ile -> !posees.deLIle(ile).isEmpty(), getLogger()::warning,
+                ile -> this.acces.chefDe(ile).orElse(null));
         this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,
                 getLogger()::warning);
         for (Player joueur : getServer().getOnlinePlayers()) {

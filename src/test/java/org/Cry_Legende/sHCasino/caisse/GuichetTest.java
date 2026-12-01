@@ -18,6 +18,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -51,6 +52,35 @@ class GuichetTest {
         Operation.MouvementCaisse mvt = (Operation.MouvementCaisse) lots.get(0).get(0);
         assertEquals(new Operation.MouvementCaisse(mvt.id(), ILE, CHEF, 4_000_000, 4_000_000, "depot", 7L), mvt);
         assertEquals(new Operation.SoldeCaisse(ILE, 4_000_000, 7L), lots.get(0).get(1));
+    }
+
+    /** Chaque mouvement de caisse écrit le chef de l'île du moment, pas le joueur qui a déposé, retiré ou réglé : un membre qui dépose ne devient pas celui à qui la caisse reviendra. */
+    @Test void chaqueMouvementEcritLeChefDeLIleEtNonLeJoueur() {
+        UUID membre = new UUID(3, 2);
+        Guichet duChef = new Guichet(caisses, comptes, gains, Ecrivain.synchronePourTests(lots::add), () -> 7L, () -> ecritureSaine,
+                ilesAvecMachines::contains, l -> { }, ile -> ile.equals(ILE) ? CHEF : null);
+        comptes.soldes.put(membre, 10_000_000L);
+        assertTrue(duChef.deposer(membre, ILE, 4_000_000).ok());
+        assertTrue(duChef.retirer(membre, ILE, 1_000_000, verse -> { }).ok());
+        assertTrue(duChef.ajuster(membre, ILE, 250_000, true).ok());
+        List<Operation.MouvementCaisse> mouvements = lots.stream().flatMap(List::stream).filter(Operation.MouvementCaisse.class::isInstance)
+                .map(Operation.MouvementCaisse.class::cast).toList();
+        assertEquals(3, mouvements.size(), lots.toString());
+        for (Operation.MouvementCaisse m : mouvements) {
+            assertEquals(membre, m.joueur());
+            assertEquals(CHEF, m.chef(), m.raison());
+        }
+    }
+
+    /** Un chef qu'on ne sait pas lire n'empêche pas le mouvement : il s'écrit sans chef. */
+    @Test void unChefIntrouvableNeBloquePasLeMouvement() {
+        Guichet panne = new Guichet(caisses, comptes, gains, Ecrivain.synchronePourTests(lots::add), () -> 7L, () -> ecritureSaine,
+                ilesAvecMachines::contains, l -> { }, ile -> {
+                    throw new IllegalStateException("SuperiorSkyblock2 ne répond pas");
+                });
+        comptes.soldes.put(CHEF, 10_000_000L);
+        assertTrue(panne.deposer(CHEF, ILE, 4_000_000).ok());
+        assertNull(((Operation.MouvementCaisse) lots.get(0).get(0)).chef());
     }
 
     @Test void depotSansLArgentNeCreeRien() {

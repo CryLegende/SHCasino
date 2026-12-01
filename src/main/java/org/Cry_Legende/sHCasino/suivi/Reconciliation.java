@@ -16,9 +16,9 @@ import java.util.function.Predicate;
 /**
  * Au démarrage : les îles que SuperiorSkyblock2 ne connaît plus (supprimées sans que le casino ait vu l'évènement : arrêt,
  * base absente, plugin retiré) rendent leur caisse. La caisse de chacune est rendue une seule fois, par la même fermeture
- * que celle d'une île supprimée ({@link FermetureIle}) : un gain dû au dernier joueur qui a mis ou retiré de l'argent de
- * cette caisse, écrit dans le même groupe que la suppression de la caisse. Relancée après un redémarrage, elle ne trouve
- * plus rien à rendre. Une caisse qui a de l'argent mais aucun joueur connu reste telle quelle (rien n'est jeté), la console
+ * que celle d'une île supprimée ({@link FermetureIle}) : un gain dû au chef de l'île, celui que le dernier mouvement de
+ * sa caisse a écrit (jamais le joueur du mouvement), écrit dans le même groupe que la suppression de la caisse. Relancée après un redémarrage, elle ne trouve
+ * plus rien à rendre. Une caisse qui a de l'argent mais aucun chef écrit reste telle quelle (rien n'est jeté), la console
  * le dit à chaque démarrage. Fil du serveur.
  */
 public final class Reconciliation {
@@ -41,7 +41,7 @@ public final class Reconciliation {
 
     /**
      * @param ileExiste vrai quand SuperiorSkyblock2 connaît l'île ; à n'appeler qu'une fois ses îles chargées
-     * @param chefs     le dernier joueur de chaque caisse, lu en base (jamais modifié)
+     * @param chefs     le dernier chef écrit sur les mouvements de chaque caisse, lu en base (jamais modifié)
      */
     public static Bilan lancer(Caisses caisses, Registre registre, FermetureIle fermeture, Predicate<UUID> ileExiste,
                                Map<UUID, UUID> chefs, Rapport rapport) {

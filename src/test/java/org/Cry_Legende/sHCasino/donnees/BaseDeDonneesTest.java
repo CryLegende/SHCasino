@@ -153,19 +153,23 @@ class BaseDeDonneesTest {
         Sql sql = new Sql("casino_");
         List<String> vieux = schemaPourH2().stream()
                 .map(r -> r.startsWith("CREATE TABLE IF NOT EXISTS casino_machines")
-                        ? r.replace("mises VARCHAR(255) NULL, ", "") : r).toList();
+                        ? r.replace("mises VARCHAR(255) NULL, ", "")
+                        : r.startsWith("CREATE TABLE IF NOT EXISTS casino_mouvements") ? r.replace("chef CHAR(36) NULL, ", "") : r).toList();
         assertFalse(vieux.get(0).contains("mises"));
+        assertFalse(String.join(" ", vieux).contains("chef"), "la base d'avant n'a pas la colonne du chef");
         ancienne.executer(vieux);
         ancienne.executer(List.of("INSERT INTO casino_machines (id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, "
                 + "record_gain, record_joueur, record_date, pose) VALUES (1, 'opale', 'ile_monde', 10, 64, -12, "
                 + "'casino_machine_classique', '" + ILE + "', TRUE, 500000, 'classique', 'La Rouge', 12500000, '" + JOUEUR
                 + "', 1700000000000, 1699000000000)"));
-        assertEquals(1, sql.miseAJour().size());
+        assertEquals(2, sql.miseAJour().size());
         ancienne.executer(sql.miseAJour());
         ancienne.executer(sql.miseAJour());
         Operation.MachineEcrite avec = new Operation.MachineEcrite(2, "opale", "ile_monde", 11, 64, 0, "casino_pile_ou_face", ILE,
                 true, 500_000, "5", null, 0, null, null, 1L, "100000,2500000");
         ancienne.cible().ecrire(List.of(avec));
+        ancienne.cible().ecrire(List.of(new Operation.MouvementCaisse(1, ILE, JOUEUSE, 5, 5, "depot", 1, JOUEUR)));
+        assertEquals(Map.of(ILE, JOUEUR), new Lectures(ancienne).derniersChefsDeCaisse(), "la colonne du chef est ajoutée aux mouvements");
         List<Operation.MachineEcrite> lues = new Lectures(ancienne).machines("opale");
         assertEquals(List.of(machine(1, 10, ILE), avec), lues);
         ancienne.close();
@@ -467,13 +471,19 @@ class BaseDeDonneesTest {
         assertThrows(UnsupportedOperationException.class, () -> lectures.gainsDus().clear());
     }
 
-    @Test void leDernierJoueurDeChaqueCaisseEstCeluiDuDernierMouvementQuiEnAUn() throws SQLException {
+    /**
+     * La caisse d'une île disparue revient au chef écrit sur son dernier mouvement qui en a un, jamais au joueur du mouvement :
+     * un membre qui dépose ne devient pas celui à qui la caisse reviendra, et une ligne sans chef (écrite avant la colonne, ou
+     * île sans chef) ne l'efface pas.
+     */
+    @Test void leDernierChefDeChaqueCaisseEstCeluiDuDernierMouvementQuiEnEcritUn() throws SQLException {
         this.base.cible().ecrire(List.of(
-                new Operation.MouvementCaisse(1, ILE, JOUEUR, 500, 500, "depot", 1),
-                new Operation.MouvementCaisse(2, ILE, JOUEUSE, 300, 800, "depot", 2),
-                new Operation.MouvementCaisse(3, ILE, null, -800, 0, "ile-supprimee", 3),
-                new Operation.MouvementCaisse(4, AUTRE_ILE, null, 9, 9, "depot", 4)));
-        assertEquals(Map.of(ILE, JOUEUSE), new Lectures(this.base).derniersJoueursDeCaisse());
+                new Operation.MouvementCaisse(1, ILE, JOUEUR, 500, 500, "depot", 1, JOUEUR),
+                new Operation.MouvementCaisse(2, ILE, JOUEUSE, 300, 800, "depot", 2, JOUEUR),
+                new Operation.MouvementCaisse(3, ILE, JOUEUSE, 100, 900, "depot", 3),
+                new Operation.MouvementCaisse(4, AUTRE_ILE, JOUEUR, 9, 9, "depot", 4)));
+        assertEquals(Map.of(ILE, JOUEUR), new Lectures(this.base).derniersChefsDeCaisse(),
+                "le chef écrit, pas JOUEUSE qui a déposé en dernier ; AUTRE_ILE n'a aucun chef écrit : elle n'y est pas");
     }
 
     @Test void lesStatistiquesDUneMachineSurSeptJoursEtDepuisSaPose() throws SQLException {

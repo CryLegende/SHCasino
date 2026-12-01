@@ -44,12 +44,21 @@ public sealed interface Operation {
     record GainDuSolde(long id) implements Operation {
     }
 
-    /** Un mouvement de la caisse d'une île (dépôt, retrait, gain, mise), avec le solde qu'il laisse. */
-    record MouvementCaisse(long id, UUID ile, UUID joueur, long montant, long soldeApres, String raison,
-                           long date) implements Operation {
+    /**
+     * Un mouvement de la caisse d'une île (dépôt, retrait, réglage du staff, île fermée), avec le solde qu'il laisse. {@code chef} :
+     * le chef de l'île au moment où la ligne s'écrit, null quand il n'est pas connu ; c'est à lui que revient la caisse d'une île
+     * qui disparaît sans que le casino l'ait vu.
+     */
+    record MouvementCaisse(long id, UUID ile, UUID joueur, long montant, long soldeApres, String raison, long date,
+                           UUID chef) implements Operation {
         public MouvementCaisse {
             Objects.requireNonNull(ile, "ile");
             Objects.requireNonNull(raison, "raison");
+        }
+
+        /** Sans chef connu. */
+        public MouvementCaisse(long id, UUID ile, UUID joueur, long montant, long soldeApres, String raison, long date) {
+            this(id, ile, joueur, montant, soldeApres, raison, date, null);
         }
     }
 

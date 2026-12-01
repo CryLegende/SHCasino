@@ -240,6 +240,7 @@ public final class BaseDeDonnees implements AutoCloseable {
                     s.setLong(5, m.soldeApres());
                     s.setString(6, couper(m.raison(), Sql.LARGEUR_RAISON));
                     s.setLong(7, m.date());
+                    uuidOuNul(s, 8, m.chef());
                     s.executeUpdate();
                 }
                 case Operation.MachineEcrite m -> {
