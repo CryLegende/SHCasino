@@ -80,6 +80,31 @@ class GuichetTest {
         assertEquals(80_000, mvt.soldeApres());
         assertEquals(new Operation.SoldeCaisse(ILE, 80_000, 7L), groupe.get(2));
         assertInstanceOf(Operation.GainDuSolde.class, lots.get(1).get(0));
+        assertEquals(80_000, i.reserve(), "le résultat dit ce que les parties en cours retiennent");
+        assertEquals(Guichet.Plafond.RESERVE, i.plafond(50_000));
+    }
+
+    /** Rien n'est en cours : si la caisse donne moins que demandé, c'est qu'elle n'avait pas plus, pas qu'une partie le tient. */
+    @Test void retraitPlafonneParLeSoldeSansPartieEnCours() {
+        caisses.de(ILE).deposer(10_000);
+        Guichet.Issue i = guichet.retirer(CHEF, ILE, 50_000, ok -> { });
+        assertTrue(i.ok());
+        assertEquals(10_000, i.montant());
+        assertEquals(0, i.reserve());
+        assertEquals(Guichet.Plafond.SOLDE, i.plafond(50_000));
+    }
+
+    /** Un retrait qui donne tout ce qui est demandé n'est pas plafonné, avec ou sans réserve. */
+    @Test void unRetraitCompletNEstPasPlafonne() {
+        Caisse c = caisses.de(ILE);
+        c.deposer(100_000);
+        c.reserver(30_000);
+        Guichet.Issue i = guichet.retirer(CHEF, ILE, 40_000, ok -> { });
+        assertEquals(40_000, i.montant());
+        assertEquals(30_000, i.reserve());
+        assertEquals(Guichet.Plafond.AUCUN, i.plafond(40_000));
+        assertEquals(Guichet.Plafond.AUCUN, new Guichet.Issue(Guichet.Echec.CAISSE_VIDE, 0, 0).plafond(10),
+                "un refus n'est pas un plafond : il a son propre message");
     }
 
     @Test void retraitDUnJoueurPartiEstPayeUneFoisALaConnexion() {

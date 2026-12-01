@@ -10,6 +10,7 @@ import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.sql.Types;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,9 @@ import java.util.function.Consumer;
  * {@link Ecrivain}, jamais sur celui du serveur.
  */
 public final class BaseDeDonnees implements AutoCloseable {
+
+    /** Temps laissé à l'arrêt pour fermer le pool ; au-delà, la fermeture finit seule en arrière-plan. */
+    public static final Duration DELAI_FERMETURE = Duration.ofSeconds(3);
 
     private final DataSource source;
     private final AutoCloseable fermeture;
@@ -68,6 +72,11 @@ public final class BaseDeDonnees implements AutoCloseable {
     /** Comme {@link #surSource(DataSource, String)}, avec ce qui sort une connexion du pool (les tests le regardent). */
     static BaseDeDonnees surSource(DataSource source, String prefixe, Consumer<Connection> jeter) {
         return new BaseDeDonnees(source, () -> { }, jeter, prefixe);
+    }
+
+    /** Comme le précédent, avec ce qui ferme le pool (les tests en font un qui ne revient pas). */
+    static BaseDeDonnees surSource(DataSource source, String prefixe, Consumer<Connection> jeter, AutoCloseable fermeture) {
+        return new BaseDeDonnees(source, fermeture, jeter, prefixe);
     }
 
     /** Adresse de la base ; une requête bloquée (disque plein…) finit en erreur après 30 s au lieu d'attendre toujours. */
@@ -120,6 +129,15 @@ public final class BaseDeDonnees implements AutoCloseable {
         } catch (Exception ignoree) {
             // un pool qui ne se ferme pas bien n'a plus rien à nous dire
         }
+    }
+
+    /**
+     * Ferme le pool sans attendre plus de {@code delai} : quand MariaDB ne répond plus, la fermeture d'un pool peut attendre
+     * ses connexions pendant des dizaines de secondes, et l'arrêt du serveur est compté. Rend faux si elle n'est pas finie à
+     * temps ; elle continue alors seule, sur un fil à part qui ne retient pas la machine virtuelle.
+     */
+    public boolean fermer(Duration delai) {
+        return TravailBorne.executer("SHCasino-fermeture-base", delai, this::close);
     }
 
     private final class EcritureSql implements Ecrivain.Cible {

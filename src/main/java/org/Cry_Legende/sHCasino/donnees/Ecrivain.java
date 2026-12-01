@@ -56,7 +56,7 @@ public final class Ecrivain {
     static final int LOT_MAX = 500;
 
     /** Combien de temps {@link #vider} attend encore le résultat du lot en route une fois son délai écoulé (un peu plus que le socketTimeout de 30 s). */
-    static final Duration GRACE_ARRET = Duration.ofSeconds(35);
+    public static final Duration GRACE_ARRET = Duration.ofSeconds(35);
 
     /** ABANDON : le délai de {@link #vider} est écoulé, plus aucun lot ne part, on attend seulement celui qui est en route. */
     private enum Etat { NOUVEAU, EN_MARCHE, VIDAGE, ABANDON, ARRETE }

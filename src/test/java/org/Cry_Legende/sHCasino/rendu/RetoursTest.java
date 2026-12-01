@@ -135,6 +135,23 @@ class RetoursTest {
     }
 
     /**
+     * Un refus, puis un avertissement du pont (« Attends la fin de la partie »), puis le même refus dans l'intervalle : le
+     * deuxième refus se montre, car l'écran dit autre chose depuis. Le pont montre ses textes par {@code avertir}, qui note
+     * ce que le joueur lit, comme les refus.
+     */
+    @Test void unRefusApresUnAvertissementDuPontSeMontreDeNouveau(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.CAISSE, Map.of());
+        f.ms()[0] += 100;
+        f.retours().avertir(f.joueur().joueur, "sous-titres.casse-en-cours", Map.of());
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.CAISSE, Map.of());
+        assertEquals(3, f.joueur().titres.size());
+        assertEquals("Attends la fin de la partie", texte(f.joueur().titres.get(1)));
+        assertEquals("Caisse vide, la machine ne peut plus payer", texte(f.joueur().titres.get(2)));
+    }
+
+    /**
      * Même raison, autre mise, 100 ms plus tard : c'est un autre texte, il se montre (le joueur doit lire la mise du moment,
      * par exemple quand le propriétaire vient de la changer ou d'une machine à l'autre).
      */

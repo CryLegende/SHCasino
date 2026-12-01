@@ -5,6 +5,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -23,6 +24,9 @@ import java.util.function.Consumer;
  * et un autre serveur pourrait le prendre : {@link #toujoursTenu()} le voit, {@link #reprendre()} le reprend si personne
  * ne l'a pris entre-temps. Ces deux appels font des requêtes : jamais sur le fil du serveur ({@link SanteVerrou} les lance
  * ailleurs).
+ *
+ * <p>À l'arrêt, rendre le verrou ne retient pas le serveur : si MariaDB ne répond plus, au bout de {@link #DELAI_RENDU} la
+ * connexion est coupée et MariaDB rend le verrou à la fin de la session.
  */
 public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
 
@@ -31,6 +35,9 @@ public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
 
     /** Temps laissé à la connexion du verrou pour dire qu'elle est vivante, et à MariaDB pour dire qui tient le verrou. */
     private static final int DELAI_CONTROLE_SECONDES = 2;
+
+    /** Temps laissé à l'arrêt pour que MariaDB rende le verrou ; au-delà, la connexion est coupée sans attendre sa réponse. */
+    public static final Duration DELAI_RENDU = Duration.ofSeconds(2);
 
     /** D'où vient une connexion neuve (le pool de la base). */
     @FunctionalInterface
@@ -64,8 +71,11 @@ public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
     private final String nom;
     private final Consumer<Connection> jeter;
     private final AtomicBoolean ferme = new AtomicBoolean();
-    /** La connexion qui tient le verrou et son numéro MariaDB ; changent seulement quand le verrou est repris. */
-    private Connection connexion;
+    /**
+     * La connexion qui tient le verrou et son numéro MariaDB ; changent seulement quand le verrou est repris. La connexion se
+     * lit aussi sans le moniteur, par l'arrêt, qui ne fait pas la queue derrière un contrôle en cours.
+     */
+    private volatile Connection connexion;
     private long numero;
 
     private VerrouTables(Connexions connexions, Connection connexion, long numero, Sql sql, String nom,
@@ -189,25 +199,61 @@ public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
         } catch (SQLException | Occupe | RuntimeException e) {
             return false;
         }
+        if (this.ferme.get()) {
+            // l'arrêt est passé pendant la reprise : il a déjà rendu l'ancienne connexion, la neuve ne reste pas tenue
+            jeterEtFermer(neuve, this.jeter);
+            return false;
+        }
         Connection ancienne = this.connexion;
         this.connexion = neuve;
         this.numero = numeroNeuf;
         jeterEtFermer(ancienne, this.jeter);
+        if (this.ferme.get()) {
+            // l'arrêt est passé entre ce contrôle et l'échange : il a pu ne voir que l'ancienne connexion
+            jeterEtFermer(neuve, this.jeter);
+            return false;
+        }
         return true;
     }
 
-    /** Rend le verrou et ferme sa connexion ; un deuxième appel ne fait rien. Attend la fin d'un contrôle en cours. */
+    /** Rend le verrou et ferme sa connexion, sans attendre plus de {@link #DELAI_RENDU} ; un deuxième appel ne fait rien. */
     @Override
-    public synchronized void close() {
+    public void close() {
+        fermer(DELAI_RENDU);
+    }
+
+    /**
+     * Rend le verrou et ferme sa connexion, sans attendre plus de {@code delai} la réponse de MariaDB, et sans faire la
+     * queue derrière un contrôle ou une reprise en cours (ils s'arrêtent avec la connexion). Quand MariaDB ne répond pas à
+     * temps, la connexion est coupée : MariaDB rend le verrou à la fin de la session. Rend vrai si le verrou a été rendu à
+     * temps, faux s'il a fallu couper ; un deuxième appel ne fait rien et rend vrai.
+     */
+    public boolean fermer(Duration delai) {
         if (!this.ferme.compareAndSet(false, true)) {
-            return;
+            return true;
         }
+        Connection tenante = this.connexion;
+        boolean rendu = TravailBorne.executer("SHCasino-verrou-rendu", delai, () -> {
+            try {
+                nombre(tenante, this.sql.libererVerrou, this.nom, 0);
+            } catch (SQLException | RuntimeException ignoree) {
+                // la connexion fermée juste après rend le verrou de toute façon
+            } finally {
+                jeterEtFermer(tenante, this.jeter);
+            }
+        });
+        if (!rendu) {
+            couper(tenante);
+        }
+        return rendu;
+    }
+
+    /** Coupe la connexion sans attendre ce qu'elle fait : un fil bloqué en lecture sur elle repart en erreur. */
+    private void couper(Connection tenante) {
         try {
-            nombre(this.connexion, this.sql.libererVerrou, this.nom, 0);
-        } catch (SQLException | RuntimeException ignoree) {
-            // la connexion fermée juste après rend le verrou de toute façon
-        } finally {
-            jeterEtFermer(this.connexion, this.jeter);
+            tenante.abort(Runnable::run);
+        } catch (SQLException | RuntimeException e) {
+            jeterEtFermer(tenante, this.jeter);
         }
     }
 

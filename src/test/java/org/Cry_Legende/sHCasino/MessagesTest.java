@@ -77,11 +77,12 @@ class MessagesTest {
     @Test
     void lesLignesDeConsoleDuDemarrageSontLivrees(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
-        Map<String, String> valeurs = Map.of("machines", "3", "caisses", "2", "gains", "1", "detail", "refus", "tables", "casino_",
-                "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42", "id", "7");
-        for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-occupee",
-                "console.lecture-impossible", "console.economie", "console.economie-absente", "console.machine-illisible",
-                "console.verrou-perdu", "console.verrou-repris")) {
+        Map<String, String> valeurs = new java.util.HashMap<>(Map.of("machines", "3", "caisses", "2", "gains", "1", "detail", "refus",
+                "tables", "casino_", "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42", "id", "7"));
+        valeurs.putAll(Map.of("secondes", "30", "essai", "2", "essais", "3"));
+        for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-toujours-impossible",
+                "console.base-revenue", "console.base-occupee", "console.lecture-impossible", "console.economie",
+                "console.economie-absente", "console.machine-illisible", "console.verrou-perdu", "console.verrou-repris")) {
             String texte = messages.brut(cle, valeurs);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains("{"), cle + " : " + texte);
@@ -113,12 +114,14 @@ class MessagesTest {
     void lesTextesDuMenuEtDuDialogueSontLivres(@TempDir File dossier) throws Exception {
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("nom", "Machine à sous", "jeu", "Machine à sous", "mise", "5 000", "solde", "12 500",
-                "disponible", "10 000", "ouvertes", "3", "max", "12", "montant", "1 000", "son", "ENTITY_VILLAGER_NO");
+                "disponible", "10 000", "ouvertes", "3", "max", "12", "montant", "1 000", "son", "ENTITY_VILLAGER_NO",
+                "reserve", "4 000");
         for (String cle : List.of("noms.machine-a-sous", "noms.roulette", "noms.machine", "menus.proprietaire.titre",
                 "menus.proprietaire.infos.nom", "menus.proprietaire.ouverture.nom-ouverte", "menus.proprietaire.ouverture.nom-fermee",
                 "menus.proprietaire.mise.nom", "menus.proprietaire.caisse.nom", "menus.proprietaire.fermer.nom",
                 "dialogue.caisse.champ", "dialogue.caisse.deposer", "dialogue.caisse.retirer", "dialogue.caisse.annuler",
-                "succes.depot", "succes.retrait", "alerte.retrait-plafonne", "alerte.retrait-garde", "erreur.max-ouvertes",
+                "succes.depot", "succes.retrait", "alerte.retrait-plafonne", "alerte.retrait-plafonne-reserve", "alerte.retrait-garde",
+                "erreur.max-ouvertes",
                 "erreur.partie-en-cours", "erreur.jeu-indisponible", "erreur.solde-joueur", "erreur.caisse-vide",
                 "erreur.montant-nul", "erreur.base", "console.son-inconnu")) {
             String texte = m.brut(cle, v);
@@ -139,13 +142,52 @@ class MessagesTest {
         }
     }
 
+    /**
+     * Un retrait qui donne moins que demandé dit la vraie raison : « parties en cours » seulement quand une réserve en tient
+     * (sinon rien ne tourne, et le texte serait faux).
+     */
+    @Test
+    void leRetraitPlafonneNeParleDesPartiesEnCoursQuAvecUneReserve(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        Map<String, String> v = Map.of("montant", "10 000", "reserve", "4 000");
+        String parLeSolde = m.brut("alerte.retrait-plafonne", v);
+        assertTrue(parLeSolde.contains("10 000"), parLeSolde);
+        assertFalse(parLeSolde.contains("en cours") || parLeSolde.contains("reste") || parLeSolde.contains("réserve"), parLeSolde);
+        String parLaReserve = m.brut("alerte.retrait-plafonne-reserve", v);
+        assertTrue(parLaReserve.contains("10 000") && parLaReserve.contains("4 000") && parLaReserve.contains("parties en cours"),
+                parLaReserve);
+    }
+
+    /**
+     * Quand la base est injoignable, la pose refusée le dit (« indisponible », « injoignable ») au lieu de promettre un
+     * démarrage « dans un instant » ; les lignes de la console sur les essais de démarrage nomment la cause, l'essai et l'attente.
+     */
+    @Test
+    void laPoseSansBaseDitLaVeriteEtLaConsoleDitLesEssais(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        String sansBase = m.brut("sous-titres.pose-impossible-sans-base", Map.of());
+        assertTrue(sansBase.contains("indisponible") && sansBase.contains("injoignable"), sansBase);
+        assertFalse(sansBase.contains("instant"), sansBase);
+        assertTrue(m.brut("sous-titres.pose-impossible", Map.of()).contains("instant"), "le démarrage ordinaire reste « dans un instant »");
+        Map<String, String> v = Map.of("detail", "Connection refused", "essai", "3", "secondes", "60", "essais", "4");
+        String premier = m.brut("console.base-impossible", v);
+        assertTrue(premier.contains("Connection refused") && premier.contains("60 s"), premier);
+        assertFalse(premier.contains("prochain démarrage"), "un nouvel essai est prévu : « prochain démarrage » serait faux : " + premier);
+        String suivant = m.brut("console.base-toujours-impossible", v);
+        assertTrue(suivant.contains("Connection refused") && suivant.contains("essai 3") && suivant.contains("60 s"), suivant);
+        String revenue = m.brut("console.base-revenue", v);
+        assertTrue(revenue.contains("4 essais"), revenue);
+        assertFalse(suivant.contains("{") || revenue.contains("{") || premier.contains("{"));
+    }
+
     /** Les retours de la pose et de la casse d'une machine, et les lignes de console du pont avec BlockDisplayCreator. */
     @Test
     void lesTextesDuPontAvecBlockDisplayCreatorSontLivres(@TempDir File dossier) throws Exception {
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("id", "42", "modele", "casino_machine_classique", "monde", "SuperiorWorld", "x", "10",
                 "y", "65", "z", "-3", "animation", "partie");
-        for (String cle : List.of("sous-titres.pose-impossible", "sous-titres.casse-en-cours", "console.machine-retiree",
+        for (String cle : List.of("sous-titres.pose-impossible", "sous-titres.pose-impossible-sans-base",
+                "sous-titres.casse-en-cours", "console.machine-retiree",
                 "console.animation-absente", "console.bdc-absent")) {
             String texte = m.brut(cle, v);
             assertFalse(texte.isEmpty(), cle);

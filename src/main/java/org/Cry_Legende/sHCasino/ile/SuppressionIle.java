@@ -37,8 +37,12 @@ public final class SuppressionIle implements Listener {
         }
     }
 
+    /**
+     * Le casino ne peut pas dire si cette île avait des machines ou une caisse (pas de base, ou plugin qui s'arrête) : une
+     * seule ligne d'information, pas un avertissement pour chaque île supprimée.
+     */
     private void sansBase(UUID id, UUID chef) {
-        this.plugin.getLogger().warning(this.plugin.messages().brut("console.ile-supprimee-sans-base",
+        this.plugin.getLogger().info(this.plugin.messages().brut("console.ile-supprimee-sans-base",
                 Map.of("ile", id.toString(), "chef", nomDuChef(chef))));
     }
 

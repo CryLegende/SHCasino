@@ -26,8 +26,9 @@ import java.util.function.LongSupplier;
  * <p>Une île sans chef n'a personne à qui rendre sa caisse : la sortie de la caisse s'écrit quand même, sans joueur, dans le
  * même groupe que la suppression de l'île, pour que l'historique des mouvements reste complet.
  *
- * <p>Rejouer la fermeture d'une île déjà fermée ne rend rien de plus : ses machines et sa caisse n'existent plus. Ne sert
- * que sur le fil du serveur.
+ * <p>Rejouer la fermeture d'une île déjà fermée ne rend rien de plus : ses machines et sa caisse n'existent plus. Une île
+ * qui n'a jamais eu ni machine ni caisse (la plupart des îles supprimées) n'écrit rien non plus : la base n'a rien à effacer.
+ * Ne sert que sur le fil du serveur.
  */
 public final class FermetureIle {
 
@@ -65,10 +66,11 @@ public final class FermetureIle {
 
     /**
      * Retire les machines de l'île, rend sa caisse à son chef et écrit la suppression de l'île en base (ses machines et sa
-     * caisse y disparaissent, l'historique des parties reste). Sans chef, la caisse n'a personne à qui revenir : elle part
-     * avec l'île, la console le dit. Le versement attend la connexion du chef s'il est hors ligne. Une caisse qui tient encore
-     * une réserve (une partie de roulette en cours) est rendue en entier avec le reste, et la console le dit : un jeu qui
-     * garde des mises doit les rendre à ses joueurs dans {@code avantRetrait}, avant cet appel.
+     * caisse y disparaissent, l'historique des parties reste) ; une île sans machine ni caisse n'écrit rien. Sans chef, la
+     * caisse n'a personne à qui revenir : elle part avec l'île, la console le dit. Le versement attend la connexion du chef
+     * s'il est hors ligne. Une caisse qui tient encore une réserve (une partie de roulette en cours) est rendue en entier
+     * avec le reste, et la console le dit : un jeu qui garde des mises doit les rendre à ses joueurs dans
+     * {@code avantRetrait}, avant cet appel.
      */
     public Bilan fermer(UUID ile, UUID chef) {
         FilPrincipal.verifier("île supprimée");
@@ -82,6 +84,10 @@ public final class FermetureIle {
             this.registre.retirer(m);
         }
         Caisse caisse = this.caisses.retirerIle(ile);
+        if (machines.isEmpty() && caisse == null) {
+            // aucune trace de casino sur cette île, ni en mémoire ni donc en base : rien à effacer, rien à écrire
+            return new Bilan(0, 0);
+        }
         long solde = caisse == null ? 0 : caisse.solde();
         long reserve = caisse == null ? 0 : caisse.reserve();
         if (reserve > 0) {

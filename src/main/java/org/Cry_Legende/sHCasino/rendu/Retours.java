@@ -50,8 +50,11 @@ public final class Retours {
         this.intervalleMs = intervalleMs;
     }
 
-    /** Montre le texte de messages.yml à cette clé sous le viseur du joueur. */
-    public void sousTitre(Player joueur, String cle, Map<String, String> variables) {
+    /**
+     * Montre le texte de messages.yml à cette clé sous le viseur du joueur, sans rien noter. Seuls {@link #refus} et
+     * {@link #avertir} s'en servent : ils notent ce que le joueur lit, pour ne pas le remontrer ni cacher le suivant.
+     */
+    void sousTitre(Player joueur, String cle, Map<String, String> variables) {
         joueur.showTitle(Title.title(Component.empty(), this.messages.get().texte(cle, variables), RAPIDE));
     }
 

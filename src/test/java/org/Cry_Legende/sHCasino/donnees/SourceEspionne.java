@@ -11,6 +11,9 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 /**
@@ -29,6 +32,13 @@ final class SourceEspionne implements DataSource {
     volatile boolean connexionsMortes;
     /** Vrai : plus aucune connexion ne s'ouvre, comme quand MariaDB ne répond plus. */
     volatile boolean baseInjoignable;
+    /**
+     * Non nul : la requête préparée dont le texte contient {@link #blocageSur} (ou {@code isValid} si c'est « isValid »)
+     * attend ici, comme devant une base qui ne répond plus. Couper la connexion qui attend ({@code abort} ou {@code close})
+     * la libère en erreur, comme un socket fermé sous un fil bloqué en lecture ; {@link #debloquer()} la laisse continuer.
+     */
+    volatile CountDownLatch blocage;
+    volatile String blocageSur;
     final List<String> appels = new CopyOnWriteArrayList<>();
 
     SourceEspionne(DataSource vraie) {
@@ -42,6 +52,7 @@ final class SourceEspionne implements DataSource {
         }
         Connection c = this.vraie.getConnection();
         boolean neeApresLaPanne = this.connexionsMortes;
+        AtomicBoolean coupee = new AtomicBoolean();
         return (Connection) Proxy.newProxyInstance(SourceEspionne.class.getClassLoader(), new Class<?>[]{Connection.class},
                 (proxy, m, args) -> {
                     switch (m.getName()) {
@@ -57,6 +68,9 @@ final class SourceEspionne implements DataSource {
                             this.appels.add("rollback");
                         }
                         case "isValid" -> {
+                            if ("isValid".equals(this.blocageSur)) {
+                                attendreLaBase("isValid", coupee);
+                            }
                             // une connexion ouverte avant la panne meurt avec elle ; celles d'après sont neuves
                             if (this.connexionsMortes && !neeApresLaPanne) {
                                 return false;
@@ -64,7 +78,22 @@ final class SourceEspionne implements DataSource {
                         }
                         case "setAutoCommit" -> this.appels.add("setAutoCommit(" + args[0] + ")");
                         case "commit" -> this.appels.add("commit");
-                        case "close" -> this.appels.add("close");
+                        case "close" -> {
+                            this.appels.add("close");
+                            coupee.set(true);
+                        }
+                        case "abort" -> {
+                            // coupe tout de suite, sans toucher à la vraie connexion
+                            this.appels.add("abort");
+                            coupee.set(true);
+                            return null;
+                        }
+                        case "prepareStatement" -> {
+                            if (args != null && args[0] instanceof String sql && this.blocageSur != null
+                                    && !"isValid".equals(this.blocageSur) && sql.contains(this.blocageSur)) {
+                                attendreLaBase("requête " + sql, coupee);
+                            }
+                        }
                         case "createStatement" -> {
                             if (args == null) {
                                 return instruction(c.createStatement());
@@ -75,6 +104,51 @@ final class SourceEspionne implements DataSource {
                     }
                     return appeler(m, c, args);
                 });
+    }
+
+    /** Prépare un blocage : la prochaine requête (ou {@code isValid}) qui contient ce texte attend la coupure de sa connexion. */
+    void bloquer(String sur) {
+        this.blocage = new CountDownLatch(1);
+        this.blocageSur = sur;
+    }
+
+    /** La base répond enfin : les appels qui attendent continuent normalement (sauf ceux dont la connexion est coupée). */
+    void debloquer() {
+        this.blocage.countDown();
+    }
+
+    /** Attend, au plus 10 s, qu'un appel bloqué soit noté : vrai s'il l'est. */
+    boolean attendreUnAppelBloque() throws InterruptedException {
+        long fin = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (System.nanoTime() < fin) {
+            if (this.appels.stream().anyMatch(a -> a.startsWith("bloqué "))) {
+                return true;
+            }
+            Thread.sleep(5);
+        }
+        return false;
+    }
+
+    private void attendreLaBase(String quoi, AtomicBoolean coupee) throws SQLException {
+        CountDownLatch l = this.blocage;
+        if (l == null) {
+            return;
+        }
+        this.appels.add("bloqué " + quoi);
+        try {
+            // sécurité du test : jamais plus de 20 s, même si personne ne coupe ni ne débloque
+            long fin = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (!l.await(5, TimeUnit.MILLISECONDS) && System.nanoTime() < fin) {
+                if (coupee.get()) {
+                    break;
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        if (coupee.get()) {
+            throw new SQLException("connexion coupée pendant l'attente de la base", "08S01");
+        }
     }
 
     /** Une instruction qui note les {@code SET SESSION} au lieu de les envoyer à H2. */

@@ -62,6 +62,21 @@ class ReperesTest {
         assertFalse(Reperes.auSol(BlockFace.NORTH));
     }
 
+    /**
+     * Un modèle cliqué par qui gère l'île, sans que BDC donne sa face : il est pris pour posé au sol et devient une machine,
+     * sans le « Pose-la au sol » d'un modèle au mur. À la pose, la même face absente n'est pas le sol.
+     */
+    @Test
+    void uneFaceAbsenteCompteCommeLeSolPourAdopterUnModele() {
+        assertEquals(BlockFace.UP, Reperes.faceDAdoption(null));
+        assertTrue(Reperes.auSol(Reperes.faceDAdoption(null)), "adopté : posé au sol");
+        assertEquals(BlockFace.NORTH, Reperes.faceDAdoption(BlockFace.NORTH));
+        assertFalse(Reperes.auSol(Reperes.faceDAdoption(BlockFace.NORTH)), "au mur : toujours « Pose-la au sol »");
+        assertFalse(Reperes.auSol(Reperes.faceDAdoption(BlockFace.DOWN)), "au plafond aussi");
+        assertTrue(Reperes.auSol(Reperes.faceDAdoption(BlockFace.UP)));
+        assertFalse(Reperes.auSol(null), "à la pose, une face absente n'est pas le sol");
+    }
+
     @Test
     void pointsSurLaTable() {
         Modele.RoueDessinee r = new Modele.RoueDessinee(new Vecteur(13.6, 14.7, 0), new Vecteur(0, 1, 0),

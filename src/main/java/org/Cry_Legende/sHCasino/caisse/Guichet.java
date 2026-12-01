@@ -53,14 +53,41 @@ public final class Guichet {
         ILE_FERMEE
     }
 
+    /** Pourquoi un retrait a donné moins que demandé : la caisse n'avait pas plus, ou des parties en cours en retiennent une part. */
+    public enum Plafond {
+        /** Il a donné tout ce qui était demandé (ou ce n'est pas un retrait fait). */
+        AUCUN,
+        /** La caisse n'avait pas plus, et aucune partie n'en retient. */
+        SOLDE,
+        /** Une réserve de parties en cours retient une part de la caisse. */
+        RESERVE
+    }
+
     /**
      * Le résultat : {@code echec} est null quand c'est fait. {@code montant} est ce qui a vraiment bougé (un retrait peut
-     * être plus petit que demandé), {@code soldeCaisse} le solde de la caisse après (ou avant, pour un refus de caisse vide).
+     * être plus petit que demandé), {@code soldeCaisse} le solde de la caisse après (ou avant, pour un refus de caisse vide),
+     * {@code reserve} ce que les parties en cours retenaient dans la caisse au moment du retrait (0 quand rien ne tourne).
      */
-    public record Issue(Echec echec, long montant, long soldeCaisse) {
+    public record Issue(Echec echec, long montant, long soldeCaisse, long reserve) {
+
+        public Issue(Echec echec, long montant, long soldeCaisse) {
+            this(echec, montant, soldeCaisse, 0);
+        }
 
         public boolean ok() {
             return this.echec == null;
+        }
+
+        /**
+         * Pourquoi ce retrait, fait, a donné moins que les {@code demande} demandés : {@link Plafond#RESERVE} si une réserve
+         * retenait de l'argent, {@link Plafond#SOLDE} si la caisse n'avait simplement pas assez, {@link Plafond#AUCUN} s'il a
+         * tout donné ou s'il a été refusé.
+         */
+        public Plafond plafond(long demande) {
+            if (!ok() || this.montant >= demande) {
+                return Plafond.AUCUN;
+            }
+            return this.reserve > 0 ? Plafond.RESERVE : Plafond.SOLDE;
         }
     }
 
@@ -169,6 +196,7 @@ public final class Guichet {
         if (montant <= 0 || !caisse.retirer(montant)) {
             return new Issue(Echec.CAISSE_VIDE, 0, caisse == null ? 0 : caisse.solde());
         }
+        long reserve = caisse.reserve();
         long date = this.horloge.getAsLong();
         Rappel rappel = new Rappel(apresVersement);
         int dusAvant = this.gains.enAttente();
@@ -179,7 +207,7 @@ public final class Guichet {
                             date),
                     new Operation.SoldeCaisse(ile, caisse.solde(), date)));
         } catch (Throwable e) {
-            return gainNonInscrit(e, joueur, ile, caisse, montant, dusAvant, rappel);
+            return gainNonInscrit(e, joueur, ile, caisse, montant, reserve, dusAvant, rappel);
         }
         try {
             this.gains.solder(du.id(), rappel);
@@ -191,7 +219,7 @@ public final class Guichet {
             rappel.accept(false);
             relancerSiErreur(e);
         }
-        return new Issue(null, montant, caisse.solde());
+        return new Issue(null, montant, caisse.solde(), reserve);
     }
 
     /**
@@ -200,7 +228,7 @@ public final class Guichet {
      * revient avant l'arrêt du serveur, perdu à l'arrêt, donc à rendre à la main. Sinon rien n'est dû à personne : la caisse
      * reprend son argent et le retrait est refusé. Une {@link Error} repart après cela, telle quelle.
      */
-    private Issue gainNonInscrit(Throwable e, UUID joueur, UUID ile, Caisse caisse, long montant, int dusAvant,
+    private Issue gainNonInscrit(Throwable e, UUID joueur, UUID ile, Caisse caisse, long montant, long reserve, int dusAvant,
                                  Rappel rappel) {
         String retrait = "retrait de " + Prix.ecrire(montant) + " de " + joueur + " dans la caisse de l'île " + ile;
         if (this.gains.enAttente() > dusAvant) {
@@ -209,7 +237,7 @@ public final class Guichet {
                     + " à la main");
             rappel.accept(false);
             relancerSiErreur(e);
-            return new Issue(null, montant, caisse.solde());
+            return new Issue(null, montant, caisse.solde(), reserve);
         }
         caisse.deposer(montant);
         dire(retrait + " annulé, le gain dû n'a pas pu s'inscrire (" + e + ") : l'argent est revenu dans la caisse");

@@ -57,6 +57,8 @@ class SettingsTest {
         assertEquals(100, s.delaiGainsDusTicks());
         assertEquals(10, s.refusBaseSecondes());
         assertEquals(60, s.verificationVerrouSecondes());
+        assertEquals(15, s.reessaiBaseSecondes());
+        assertEquals(300, s.reessaiBasePlafondSecondes());
         assertTrue(s.aveuglerPendantDialogues());
     }
 
@@ -160,7 +162,7 @@ class SettingsTest {
         for (String cle : List.of("base-de-donnees.port", "jouer.confirmation-secondes", "machines.max-ouvertes-par-ile",
                 "gros-gain.multiplicateur", "roulette.decompte-secondes", "roulette.jetons-max-par-joueur",
                 "roulette.resultat-secondes", "rendu.distance", "rendu.distance-etiquette", "base.refus-apres-secondes",
-                "base.verification-verrou-secondes")) {
+                "base.verification-verrou-secondes", "base.reessai-secondes", "base.reessai-plafond-secondes")) {
             YamlConfiguration c = jar();
             c.set(cle, 0);
             assertTrue(refus(c).contains(cle), cle);
@@ -174,6 +176,18 @@ class SettingsTest {
         YamlConfiguration profil = jar();
         profil.set("machines.profil-roulette", " ");
         assertTrue(refus(profil).contains("machines.profil-roulette"));
+    }
+
+    /** Le plafond des essais de démarrage ne descend jamais sous le premier délai. */
+    @Test
+    void lePlafondDesEssaisDeDemarrageNeDescendPasSousLePremierDelai() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("base.reessai-secondes", 60);
+        c.set("base.reessai-plafond-secondes", 30);
+        String refus = refus(c);
+        assertTrue(refus.contains("base.reessai-plafond-secondes") && refus.contains("base.reessai-secondes"), refus);
+        c.set("base.reessai-plafond-secondes", 60);
+        assertEquals(60, Settings.lire(c).reessaiBasePlafondSecondes());
     }
 
     /** Le clic maintenu peut se couper (0) ; le temps de relâche ne descend jamais sous lui. */

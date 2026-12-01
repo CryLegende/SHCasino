@@ -6,18 +6,18 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 
 /**
  * Fait suivre les clics vers les menus du plugin ; aucun objet ne bouge jamais dans un menu. Un bouton ne réagit qu'à
  * un clic simple (gauche, droit, avec ou sans Maj), et pas deux fois en 250 ms : un double clic n'achète ni n'améliore deux fois.
+ * Le départ d'un joueur oublie son dernier clic.
  */
 public final class Menus implements Listener {
 
     private static final long ECART_MS = 250;
-    private record Clic(int caseMenu, long quand) {
-    }
 
-    private final java.util.Map<java.util.UUID, Clic> derniers = new java.util.concurrent.ConcurrentHashMap<>();
+    private final GardeDoubleClic garde = new GardeDoubleClic(ECART_MS);
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void clic(InventoryClickEvent evenement) {
@@ -33,9 +33,7 @@ public final class Menus implements Listener {
             return;
         }
         // même bouton recliqué trop vite : un double clic ; deux boutons différents passent tous les deux
-        long maintenant = System.currentTimeMillis();
-        Clic precedent = this.derniers.put(evenement.getWhoClicked().getUniqueId(), new Clic(evenement.getRawSlot(), maintenant));
-        if (precedent != null && precedent.caseMenu() == evenement.getRawSlot() && maintenant - precedent.quand() < ECART_MS) {
+        if (!this.garde.laisserPasser(evenement.getWhoClicked().getUniqueId(), evenement.getRawSlot(), System.currentTimeMillis())) {
             return;
         }
         if (evenement.getClickedInventory() == evenement.getView().getTopInventory()) {
@@ -43,6 +41,12 @@ public final class Menus implements Listener {
         } else {
             menu.clicEnBas(evenement);
         }
+    }
+
+    /** Le joueur s'en va : la garde oublie son dernier clic (sinon elle garderait une ligne par joueur venu cliquer un menu). */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void depart(PlayerQuitEvent evenement) {
+        this.garde.oublier(evenement.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)

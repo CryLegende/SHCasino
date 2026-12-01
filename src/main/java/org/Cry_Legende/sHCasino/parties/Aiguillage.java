@@ -90,7 +90,7 @@ public final class Aiguillage implements Listener {
             return null;
         }
         // BDC ne donne pas toujours la face : sans elle, le modèle est pris pour posé au sol
-        BlockFace face = clic.face() == null ? BlockFace.UP : clic.face();
+        BlockFace face = Reperes.faceDAdoption(clic.face());
         if (!Reperes.auSol(face)) {
             this.plugin.retours().avertir(joueur, "sous-titres.pas-au-sol", Map.of());
             return null;

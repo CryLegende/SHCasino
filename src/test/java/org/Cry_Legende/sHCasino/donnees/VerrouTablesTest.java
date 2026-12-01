@@ -9,6 +9,7 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -202,6 +203,76 @@ public class VerrouTablesTest {
         this.source.baseInjoignable = false;
         assertTrue(verrou.reprendre(), "la base revient : repris");
         verrou.close();
+    }
+
+    // --- l'arrêt quand MariaDB ne répond plus (le temps de l'arrêt est compté) --------------------------------------
+
+    /**
+     * MariaDB ne répond plus au moment de rendre le verrou (disque plein, verrou de métadonnées) : la requête ne revient pas.
+     * L'arrêt n'attend que son délai, puis coupe la connexion ; MariaDB rend le verrou à la fin de la session.
+     */
+    @Test void unMariaDbQuiNeRepondPlusNeRetientPasLArret() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        this.source.bloquer("RELEASE_LOCK");
+        long debut = System.nanoTime();
+        boolean rendu = verrou.fermer(Duration.ofMillis(300));
+        long ms = Duration.ofNanos(System.nanoTime() - debut).toMillis();
+        assertFalse(rendu, "le verrou n'a pas pu être rendu dans le délai");
+        assertTrue(ms < 3_000, "l'arrêt n'attend pas la base : " + ms + " ms");
+        assertTrue(this.source.appels.contains("abort"), "la connexion est coupée : " + this.source.appels);
+        assertFalse(verrou.toujoursTenu());
+        assertFalse(verrou.reprendre());
+    }
+
+    /** Une base qui répond rend le verrou tout de suite, sans coupure : le chemin ordinaire ne change pas. */
+    @Test void uneBaseQuiRepondRendLeVerrouSansCoupure() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        assertTrue(verrou.fermer(Duration.ofSeconds(5)));
+        assertNull(TENUS.get("casino_minecraft"));
+        assertFalse(this.source.appels.contains("abort"));
+        assertEquals(1, this.jetees.size());
+    }
+
+    /**
+     * Un contrôle du verrou est en route et attend la base : l'arrêt ne fait pas la queue derrière lui. La connexion coupée
+     * le libère aussi.
+     */
+    @Test void unControleBloqueNeRetientPasLArret() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        this.source.bloquer("isValid");
+        boolean[] tenu = {true};
+        Thread controle = new Thread(() -> tenu[0] = verrou.toujoursTenu(), "controle-test");
+        controle.start();
+        assertTrue(this.source.attendreUnAppelBloque(), "le contrôle attend la base");
+        long debut = System.nanoTime();
+        verrou.fermer(Duration.ofMillis(500));
+        long ms = Duration.ofNanos(System.nanoTime() - debut).toMillis();
+        assertTrue(ms < 3_000, "l'arrêt n'attend pas le contrôle : " + ms + " ms");
+        controle.join(5_000);
+        assertFalse(controle.isAlive(), "la coupure de la connexion libère le contrôle");
+        assertFalse(tenu[0], "un contrôle coupé compte le verrou pour perdu");
+        assertNull(TENUS.get("casino_minecraft"));
+    }
+
+    /**
+     * Une reprise du verrou est en route quand l'arrêt passe : la connexion neuve qu'elle prend ensuite ne reste pas tenue
+     * (le verrou serait perdu pour le démarrage suivant d'un rechargement à chaud).
+     */
+    @Test void uneRepriseEnRouteALArretNeLaisseAucuneConnexionTenue() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        this.source.connexionsMortes = true;
+        TENUS.remove("casino_minecraft");
+        this.source.bloquer("GET_LOCK");
+        boolean[] repris = {true};
+        Thread reprise = new Thread(() -> repris[0] = verrou.reprendre(), "reprise-test");
+        reprise.start();
+        assertTrue(this.source.attendreUnAppelBloque(), "la reprise attend la base sur sa connexion neuve");
+        assertTrue(verrou.fermer(Duration.ofSeconds(5)), "l'arrêt passe sans attendre la reprise");
+        this.source.debloquer();
+        reprise.join(5_000);
+        assertFalse(reprise.isAlive());
+        assertFalse(repris[0], "la reprise ne rend pas vrai un verrou qu'on vient de rendre");
+        assertEquals(2, this.jetees.size(), "l'ancienne connexion et la neuve sont toutes deux jetées : aucune ne reste ouverte");
     }
 
     @Test void apresLArretRienNeSeControleNiNeSeReprend() throws Exception {

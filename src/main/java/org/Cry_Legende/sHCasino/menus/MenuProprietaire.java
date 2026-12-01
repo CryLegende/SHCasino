@@ -318,8 +318,12 @@ public final class MenuProprietaire extends Menu {
                     Map.of("montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
             this.plugin.sons().jouer(joueur, "validation");
         } else {
-            if (issue.montant() < montant) {
-                this.plugin.messages().envoyer(joueur, "alerte.retrait-plafonne", Map.of("montant", Prix.ecrire(issue.montant())));
+            switch (issue.plafond(montant)) {
+                case SOLDE -> this.plugin.messages().envoyer(joueur, "alerte.retrait-plafonne",
+                        Map.of("montant", Prix.ecrire(issue.montant())));
+                case RESERVE -> this.plugin.messages().envoyer(joueur, "alerte.retrait-plafonne-reserve",
+                        Map.of("montant", Prix.ecrire(issue.montant()), "reserve", Prix.ecrire(issue.reserve())));
+                case AUCUN -> { }
             }
             suite.montant(issue.montant());
             this.plugin.sons().jouer(joueur, "validation");

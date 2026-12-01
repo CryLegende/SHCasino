@@ -10,7 +10,7 @@
 # Administration (/shcasino, utilisable depuis la console) :
 #   reload                          Recharge config.yml, messages.yml et les fichiers de jeu.
 #                                   Un fichier illisible ne change rien et le message donne le fichier et l'erreur.
-#                                   La section base-de-donnees demande un redémarrage.
+#                                   Le nom du serveur (serveur) et la section base-de-donnees demandent un redémarrage.
 #   info                            Fiche de la machine ou de la roulette visée.
 #   cashbox <joueur> [add|remove <montant>]
 #                                   Caisse de l'île d'un joueur : la lire, y ajouter ou en retirer de la Monnaie.
@@ -23,7 +23,8 @@
 #                                   shcasino.admin.<sous-commande>.
 # ======================================================================== #
 
-# Nom de ce serveur dans la base. Un jeu de tables (préfixe) ne sert qu'à un seul serveur.
+# Nom de ce serveur dans la base. Un jeu de tables (préfixe) ne sert qu'à un seul serveur. Lu une seule fois, au
+# démarrage : le changer demande un redémarrage (les machines déjà écrites gardent l'ancien nom).
 serveur: opale
 
 base-de-donnees:
@@ -45,6 +46,11 @@ base:
   # Temps minimum entre deux contrôles du verrou des tables, en secondes. Le contrôle est lancé par une partie ou un mouvement
   # de caisse demandé, jamais seul : sans joueur qui joue, il n'y en a aucun
   verification-verrou-secondes: 60
+  # Quand la base ne répond pas au démarrage, le casino reste fermé et réessaie de démarrer tout seul : après ce nombre de
+  # secondes, puis deux fois plus longtemps à chaque échec, jamais plus que le plafond. Une fois démarré, plus aucun essai.
+  reessai-secondes: 15
+  # Le plus long temps entre deux essais de démarrage, en secondes (jamais moins que reessai-secondes)
+  reessai-plafond-secondes: 300
 
 jouer:
   # Permission qu'il faut pour jouer (vide = aucune)

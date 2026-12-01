@@ -42,4 +42,13 @@ public final class Reperes {
     public static boolean auSol(BlockFace face) {
         return face == BlockFace.UP;
     }
+
+    /**
+     * La face d'un modèle que gère l'île clique sans que le casino l'ait enregistré : BDC ne donne pas toujours la face
+     * (aucune rotation), et sans elle le modèle est pris pour posé au sol. À la pose, au contraire, une face absente n'est pas
+     * le sol : {@link #auSol(BlockFace)} la refuse.
+     */
+    public static BlockFace faceDAdoption(BlockFace face) {
+        return face == null ? BlockFace.UP : face;
+    }
 }

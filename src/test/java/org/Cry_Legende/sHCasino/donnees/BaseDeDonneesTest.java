@@ -15,9 +15,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -486,5 +488,20 @@ class BaseDeDonneesTest {
         assertEquals(Map.of(ILE, 123L), new Lectures(this.base).caisses());
         assertEquals(List.of(), new Lectures(this.base).gainsDus());
         assertEquals(List.of(), avertissements);
+    }
+
+    /** Un pool qui se ferme vite se ferme à temps ; un pool qui n'en finit pas (MariaDB bloquée) ne retient l'arrêt que son délai. */
+    @Test void lArretNAttendPasUnPoolQuiNeSeFermePas() throws Exception {
+        assertTrue(this.base.fermer(Duration.ofSeconds(5)));
+        CountDownLatch jamais = new CountDownLatch(1);
+        try {
+            BaseDeDonnees bloquee = BaseDeDonnees.surSource(new JdbcDataSource(), "casino_", c -> { }, jamais::await);
+            long debut = System.nanoTime();
+            assertFalse(bloquee.fermer(Duration.ofMillis(200)));
+            long ms = Duration.ofNanos(System.nanoTime() - debut).toMillis();
+            assertTrue(ms < 3_000, "l'arrêt n'attend pas la fermeture : " + ms + " ms");
+        } finally {
+            jamais.countDown();
+        }
     }
 }

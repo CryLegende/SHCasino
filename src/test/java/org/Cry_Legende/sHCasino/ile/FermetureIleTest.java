@@ -99,13 +99,40 @@ class FermetureIleTest {
         assertEquals(0L, comptes.solde(CHEF));
     }
 
+    /**
+     * Une île qui n'a jamais eu de casino (ni machine, ni caisse) est supprimée : la base n'a rien à effacer, donc rien
+     * n'est écrit, et la console n'a rien à dire. Les autres îles ne bougent pas.
+     */
+    @Test
+    void uneIleSansCasinoNEcritRienEtNeDitRien() {
+        poser(1, AUTRE);
+        caisses.de(AUTRE).deposer(5);
+        assertEquals(new FermetureIle.Bilan(0, 0), fermeture.fermer(ILE, CHEF));
+        assertTrue(lots.isEmpty(), lots.toString());
+        assertTrue(journal.isEmpty(), journal.toString());
+        assertTrue(arretees.isEmpty());
+        assertEquals(1, registre.deLIle(AUTRE).size());
+        assertTrue(caisses.existante(AUTRE).isPresent());
+        assertEquals(0, gains.enAttente());
+    }
+
+    /** Une île qui n'a qu'une machine, sans caisse, écrit sa suppression : la base a une ligne à effacer. */
+    @Test
+    void uneIleAvecUneSeuleMachineEcritSaSuppression() {
+        poser(1, ILE);
+        assertEquals(new FermetureIle.Bilan(1, 0), fermeture.fermer(ILE, null));
+        assertEquals(List.of(List.of(new Operation.IleSupprimee(ILE))), lots);
+    }
+
     /** L'évènement de SuperiorSkyblock2 peut arriver deux fois pour la même île : la caisse n'est rendue qu'une fois. */
     @Test
     void unEvenementRejoueNePayePasDeuxFois() {
         poser(1, ILE);
         caisses.de(ILE).deposer(1_000_000);
         fermeture.fermer(ILE, CHEF);
+        int ecrits = lots.size();
         assertEquals(new FermetureIle.Bilan(0, 0), fermeture.fermer(ILE, CHEF));
+        assertEquals(ecrits, lots.size(), "rejouée, la fermeture n'écrit plus rien");
         gains.connexion(CHEF);
         assertEquals(1_000_000L, comptes.solde(CHEF));
         assertTrue(caisses.existante(ILE).isEmpty());

@@ -99,7 +99,8 @@ public final class PontBdc implements Listener {
             return;
         }
         e.setCancelled(true);
-        sousTitre(e.getPlayer(), "sous-titres.pose-impossible");
+        // un démarrage ordinaire dure quelques secondes ; sans base, l'attente peut durer, le joueur le lit
+        avertir(e.getPlayer(), this.plugin.sansBase() ? "sous-titres.pose-impossible-sans-base" : "sous-titres.pose-impossible");
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -147,7 +148,7 @@ public final class PontBdc implements Listener {
         if (!this.plugin.registre().ajouter(m)) {
             return Optional.empty();
         }
-        if (!this.plugin.ecrivain().ajouter(m.instantane(this.plugin.settings().serveur()))) {
+        if (!this.plugin.ecrivain().ajouter(m.instantane(this.plugin.serveur()))) {
             this.plugin.getLogger().warning("machine " + m.id() + " posée en " + bloc.monde() + " " + bloc.x() + " " + bloc.y() + " "
                     + bloc.z() + " sans être écrite en base, l'écriture est arrêtée : elle redevient une décoration au"
                     + " prochain démarrage, son propriétaire la reprend d'un clic");
@@ -165,7 +166,7 @@ public final class PontBdc implements Listener {
         Optional<Machine> m = machineA(e.getCustomBlock());
         if (m.isPresent() && m.get().occupee()) {
             e.setCancelled(true);
-            sousTitre(e.getPlayer(), "sous-titres.casse-en-cours");
+            avertir(e.getPlayer(), "sous-titres.casse-en-cours");
         }
     }
 
@@ -265,8 +266,11 @@ public final class PontBdc implements Listener {
         return new Location(monde, bloc.x() + 0.5, bloc.y(), bloc.z() + 0.5);
     }
 
-    /** Le texte sous le viseur, montré depuis le fil du serveur (le joueur peut être parti entre-temps). */
-    private void sousTitre(Player joueur, String cle) {
+    /**
+     * Le texte sous le viseur, montré depuis le fil du serveur (le joueur peut être parti entre-temps) comme les autres
+     * refus : noté dans ce que le joueur a lu, avec le son « refus », pas plus souvent que l'intervalle des refus.
+     */
+    private void avertir(Player joueur, String cle) {
         if (joueur == null) {
             return;
         }
@@ -274,7 +278,7 @@ public final class PontBdc implements Listener {
         auServeur(() -> {
             Player present = this.plugin.getServer().getPlayer(id);
             if (present != null) {
-                this.plugin.retours().sousTitre(present, cle, Map.of());
+                this.plugin.retours().avertir(present, cle, Map.of());
             }
         });
     }

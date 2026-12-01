@@ -39,8 +39,11 @@ info:
   partie-perdue: "&7{symboles} &8• &7perdu"
 
 alerte:
-  # {montant} = ce que la caisse a donné, moins que demandé
-  retrait-plafonne: "&7La caisse ne pouvait donner que &e{montant}&7, le reste couvre les parties en cours."
+  # La caisse n'avait pas assez et aucune partie n'en retient une part. {montant} = ce que la caisse a donné, moins que demandé
+  retrait-plafonne: "&7La caisse n'avait que &e{montant}&7."
+  # Des parties en cours retiennent une part de la caisse. {montant} = ce que la caisse a donné, {reserve} = ce que les parties
+  # en cours retiennent
+  retrait-plafonne-reserve: "&7La caisse ne pouvait donner que &e{montant}&7, &e{reserve} &7couvrent les parties en cours."
   # {montant} = ce qui est gardé pour le propriétaire
   retrait-garde: "&7Retrait de &e{montant} &7gardé pour toi, versé à ta prochaine connexion."
   # Fin d'une partie gagnée dont le gain n'a pas pu être versé tout de suite. {symboles}, {gain}
@@ -77,7 +80,10 @@ refus:
 
 # Sous le viseur, quand une machine ne se pose pas, ne se casse pas ou ne se règle plus
 sous-titres:
+  # Pendant le démarrage ordinaire du casino, qui ne dure que quelques secondes
   pose-impossible: "&7Le casino démarre, pose ta machine dans un instant"
+  # Quand le démarrage a échoué faute de base : l'attente peut durer
+  pose-impossible-sans-base: "&cLe casino est indisponible&7, sa base de données est injoignable"
   casse-en-cours: "&7Attends la fin de la partie"
   # Qui gère l'île clique un modèle du casino posé au mur ou au plafond
   pas-au-sol: "&7Pose-la au sol pour en faire une machine"
@@ -140,7 +146,12 @@ dialogue:
 console:
   pret: "SHCasino prêt (base : oui, machines : {machines}, caisses : {caisses}, gains dus : {gains})"
   pret-sans-base: "SHCasino prêt (base : non)"
-  base-impossible: "Base de données inutilisable, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
+  # Premier échec. {detail} = ce que la base répond, {secondes} = attente avant le nouvel essai de démarrage
+  base-impossible: "Base de données inutilisable, {detail}. Aucune partie n'est acceptée tant qu'elle ne répond pas ; nouvel essai de démarrage dans {secondes} s."
+  # Échecs suivants : une ligne, au rythme des essais. Mêmes variables, et {essai} = numéro de l'essai raté
+  base-toujours-impossible: "Base de données toujours inutilisable (essai {essai}), {detail}. Prochain essai dans {secondes} s."
+  # {essais} = nombre d'essais de démarrage qu'il a fallu
+  base-revenue: "Base de données joignable au bout de {essais} essais, le casino démarre."
   # {tables} = préfixe des tables, {base} = nom de la base, {verrou} = verrou MariaDB, {connexion} = connexion qui le tient
   base-occupee: "Les tables {tables}* de la base {base} servent déjà à un autre serveur (verrou {verrou} tenu par la connexion MariaDB {connexion}). Un jeu de tables ne sert qu'à un seul serveur, aucune partie ne sera acceptée avant le prochain démarrage."
   lecture-impossible: "Lecture des caisses et des gains dus impossible, {detail}. Aucune partie ne sera acceptée avant le prochain démarrage."
@@ -153,8 +164,8 @@ console:
   verrou-repris: "Verrou {verrou} des tables repris, les parties reprennent."
   # {ile} = numéro de l'île, {machines} = machines retirées, {montant} = caisse rendue, {chef} = le chef de l'île
   ile-supprimee: "Île {ile} supprimée, {machines} machine(s) retirée(s), caisse de {montant} rendue à {chef}."
-  # {ile} = numéro de l'île, {chef} = son chef, à qui rien n'est rendu
-  ile-supprimee-sans-base: "Île {ile} supprimée pendant que la base ne répond pas, ses machines et sa caisse restent en base, rien n'est rendu à son chef {chef}."
+  # Le casino ne sait pas si l'île avait des machines ou une caisse. {ile} = numéro de l'île, {chef} = son chef, à qui rien n'est rendu
+  ile-supprimee-sans-base: "Île {ile} supprimée pendant que le casino n'est pas prêt (base injoignable). Si elle avait des machines ou une caisse, elles restent en base et rien n'est rendu à son chef {chef}."
   # {son} = le nom écrit dans config.yml, {nom} = la catégorie de son (sons.{nom})
   son-inconnu: "Le son « {son} » (sons.{nom} de config.yml) n'existe pas, il reste muet."
   # {id} = numéro de la machine, {modele} = son modèle BDC, {monde} {x} {y} {z} = son bloc

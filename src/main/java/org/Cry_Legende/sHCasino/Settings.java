@@ -30,6 +30,9 @@ import java.util.Set;
  * @param refusBaseSecondes une nouvelle partie est refusée quand la plus ancienne écriture en base attend depuis plus
  *                          longtemps que ça (ou dès qu'une écriture échoue)
  * @param verificationVerrouSecondes temps minimum entre deux contrôles du verrou des tables, lancés par les parties
+ * @param reessaiBaseSecondes temps avant le deuxième essai de démarrage quand la base ne répond pas ; il double à chaque échec
+ * @param reessaiBasePlafondSecondes le plus long temps entre deux essais de démarrage (jamais plus petit que
+ *                                   {@code reessaiBaseSecondes})
  * @param aveuglerPendantDialogues vrai pour aveugler le joueur tant qu'une fenêtre de dialogue est affichée (le texte se lit
  *                                 sur fond noir)
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
@@ -40,7 +43,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
                        int distanceRendu, int distanceEtiquette, int delaiGainsDusTicks, int refusBaseSecondes,
-                       int verificationVerrouSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons) {
+                       int verificationVerrouSecondes, int reessaiBaseSecondes, int reessaiBasePlafondSecondes,
+                       boolean aveuglerPendantDialogues, Map<String, Son> sons) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -76,6 +80,12 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             throw new IllegalArgumentException("jouer.relache-ms (" + relache + ") ne peut pas être plus petit que "
                     + "jouer.clic-maintenu-ms (" + clicMaintenu + ")");
         }
+        int reessai = entier(c, "base.reessai-secondes", 1);
+        int reessaiPlafond = entier(c, "base.reessai-plafond-secondes", 1);
+        if (reessaiPlafond < reessai) {
+            throw new IllegalArgumentException("base.reessai-plafond-secondes (" + reessaiPlafond + ") ne peut pas être plus petit "
+                    + "que base.reessai-secondes (" + reessai + ")");
+        }
         return new Settings(serveur, base, texte(c, "jouer.permission").trim(),
                 booleen(c, "jouer.confirmation-premier-clic"),
                 entier(c, "jouer.confirmation-secondes", 1),
@@ -94,6 +104,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "gains-dus.delai-connexion-ticks", 0),
                 entier(c, "base.refus-apres-secondes", 1),
                 entier(c, "base.verification-verrou-secondes", 1),
+                reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
                 sons(c));
     }
