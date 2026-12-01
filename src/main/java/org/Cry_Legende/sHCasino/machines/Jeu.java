@@ -17,5 +17,9 @@ public interface Jeu {
 
     void clic(Player joueur, Machine machine, Modele modele);
 
+    /**
+     * La machine disparaît : le jeu rend ce qui doit l'être. Ignore une machine que ce jeu ne fait pas tourner : une machine
+     * qui ne connaît pas son jeu ({@link Machine#jeu()} null) passe par tous les jeux.
+     */
     void retrait(Machine machine);
 }

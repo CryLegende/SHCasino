@@ -27,6 +27,7 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.machines.Jeu;
 import org.Cry_Legende.sHCasino.machines.Jeux;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
@@ -56,6 +57,7 @@ import java.io.File;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -746,14 +748,15 @@ public final class SHCasino extends JavaPlugin {
     /**
      * Le registre des machines lues en base. Une ligne illisible (sans île, mise nulle…) est ignorée, une ligne par machine
      * à la console : les autres machines se chargent. Par prudence, une ligne dont le bloc est déjà pris par une machine lue
-     * avant elle l'est aussi ; la base a une clé unique sur le bloc, donc cela ne devrait pas arriver.
+     * avant elle l'est aussi ; la base a une clé unique sur le bloc, donc cela ne devrait pas arriver. Chaque machine garde
+     * le jeu que son modèle a dans modeles.yml maintenant : une manche ne survit pas à un redémarrage, ce jeu-là suffit.
      */
     private Registre machinesLues(List<Operation.MachineEcrite> lignes) {
         Registre posees = new Registre();
         List<Machine> lues = new ArrayList<>(lignes.size());
         for (Operation.MachineEcrite ligne : lignes) {
             try {
-                lues.add(Machine.depuis(ligne));
+                lues.add(Machine.depuis(ligne, jeuDu(ligne.modele())));
             } catch (RuntimeException e) {
                 getLogger().warning(messages().brut("console.machine-illisible",
                         Map.of("id", String.valueOf(ligne.id()), "detail", String.valueOf(e.getMessage()))));
@@ -770,6 +773,12 @@ public final class SHCasino extends JavaPlugin {
             }
         }
         return posees;
+    }
+
+    /** Le jeu de ce modèle dans modeles.yml, null quand le modèle n'y est pas. */
+    private String jeuDu(String nomModele) {
+        Modele modele = nomModele == null ? null : modeles().get(nomModele);
+        return modele == null ? null : modele.jeu();
     }
 
     /**
@@ -795,15 +804,28 @@ public final class SHCasino extends JavaPlugin {
 
     /**
      * Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; ses symboles partent de chez les joueurs
-     * et le jeu qui l'anime s'y arrête aussi.
+     * et le jeu qui l'anime s'y arrête aussi. Le jeu est celui gardé sur la machine, pas celui de modeles.yml aujourd'hui :
+     * un modèle retiré ou renommé par l'équipe n'empêche pas de rendre les jetons d'une manche.
      */
     void avantRetrait(Machine machine) {
         this.affichage.retirer(machine);
         this.confirmations.oublierMachine(machine.id());
-        Modele modele = modeles().get(machine.modele());
-        if (modele != null) {
-            this.jeux.de(modele.jeu()).ifPresent(jeu -> jeu.retrait(machine));
+        for (Jeu jeu : jeuxDuRetrait(machine, this.jeux)) {
+            jeu.retrait(machine);
         }
+    }
+
+    /**
+     * Les jeux dont le retrait doit tourner pour cette machine : le jeu gardé sur la machine s'il est enregistré ; tous les
+     * jeux enregistrés quand la machine ne connaît pas le sien (chacun ignore une machine qu'il ne fait pas tourner) ; aucun
+     * pour un jeu sans moteur.
+     */
+    static Collection<Jeu> jeuxDuRetrait(Machine machine, Jeux jeux) {
+        String jeu = machine.jeu();
+        if (jeu == null) {
+            return jeux.tous();
+        }
+        return jeux.de(jeu).<Collection<Jeu>>map(List::of).orElse(List.of());
     }
 
     /**

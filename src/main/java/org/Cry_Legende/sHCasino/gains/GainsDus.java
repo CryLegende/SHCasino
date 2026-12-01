@@ -8,9 +8,12 @@ import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.prix.Prix;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -24,6 +27,12 @@ import java.util.function.LongSupplier;
  * est en train d'être supprimée en base, le versement suit dès que c'est validé), puis <b>payé</b> (il n'existe plus
  * nulle part). Un gain en cours est ignoré par tout autre appel : deux connexions rapprochées ou deux {@link #solder}
  * du même numéro ne le paient donc jamais deux fois.
+ *
+ * <p>Un jeton de roulette posé pendant qu'une manche est ouverte est un gain <b>tenu</b> ({@link #tenir}) : en base, une
+ * ligne de gain dû ordinaire ; en mémoire, ni la connexion ni {@link #solder} ne le paient, il est encore sur la table. La
+ * manche le rend ({@link #rendre} : il redevient dû et se paie) ou le règle ({@link #regler} : il disparaît, les gains de
+ * la manche naissent, le tout dans une seule transaction). Après un arrêt brutal, sa ligne relue est un gain dû ordinaire,
+ * payé à la connexion suivante : un jeton revient une fois, jamais deux, jamais zéro.
  *
  * <p>L'ordre qui protège l'argent est celui de l'écrivain : {@link Operation.GainDuSolde} est écrit et validé, puis
  * seulement le versement part, sur le fil du serveur. Un arrêt brutal entre les deux perd au plus ce versement ; il ne
@@ -57,14 +66,23 @@ public final class GainsDus {
         }
     }
 
-    private enum Etat { DU, EN_COURS }
+    /** Un gain dû à faire naître dans un règlement ({@link #regler}). {@code partie} peut être absent. */
+    public record Nouveau(UUID joueur, long montant, String raison, Long partie) { }
+
+    /** {@code TENU} : un jeton de roulette sur une table dont la manche est ouverte, que rien ne paie tant qu'il y est. */
+    private enum Etat { DU, EN_COURS, TENU }
 
     private static final class Ligne {
         final GainDu gain;
-        Etat etat = Etat.DU;
+        Etat etat;
+
+        Ligne(GainDu gain, Etat etat) {
+            this.gain = gain;
+            this.etat = etat;
+        }
 
         Ligne(GainDu gain) {
-            this.gain = gain;
+            this(gain, Etat.DU);
         }
     }
 
@@ -106,21 +124,125 @@ public final class GainsDus {
     public GainDu creer(UUID joueur, long montant, String raison, Long partie, List<Operation> avec) {
         FilPrincipal.verifier("création d'un gain dû");
         List<Operation> suite = List.copyOf(avec);   // une ligne absente est refusée ici, avant que le gain existe
-        long id = this.numeros.getAsLong();
-        while (this.lignes.containsKey(id)) {
-            dire("numéro " + id + " déjà pris par un gain dû, un autre est donné");
-            id = this.numeros.getAsLong();
+        return inscrire(joueur, montant, raison, partie, suite, Etat.DU);
+    }
+
+    /**
+     * Inscrit un gain TENU : en base c'est un gain dû ordinaire (une ligne GainDuCree, seule dans son groupe), en mémoire il
+     * n'est payé ni par connexion ni par solder tant qu'il est tenu ; rendre le libère et le paie, regler le fait disparaître.
+     * Après un arrêt brutal, la ligne relue par charger est un gain dû ordinaire, payé à la connexion suivante. Même règle des
+     * numéros que creer. Ne lève qu'avant que la ligne existe (mauvais fil, montant pas positif).
+     */
+    public GainDu tenir(UUID joueur, long montant, String raison) {
+        FilPrincipal.verifier("jeton tenu");
+        return inscrire(joueur, montant, raison, null, List.of(), Etat.TENU);
+    }
+
+    /**
+     * Le gain tenu redevient dû et se paie comme {@link #solder(long, Consumer)} : sa ligne est supprimée en base, puis l'argent
+     * versé ; joueur hors ligne : apres(false), la ligne reste, payée à sa connexion. Un numéro qui n'est pas tenu ne fait rien
+     * et {@code apres} n'est pas appelé.
+     */
+    public void rendre(long id, Consumer<Boolean> apres) {
+        FilPrincipal.verifier("jeton rendu");
+        Objects.requireNonNull(apres, "apres");
+        Ligne ligne = this.lignes.get(id);
+        if (ligne == null || ligne.etat != Etat.TENU) {
+            return;
         }
-        GainDu gain = new GainDu(id, joueur, montant, raison, partie, this.horloge.getAsLong());
-        this.lignes.put(gain.id(), new Ligne(gain));
+        // dû dès maintenant : si le versement ne se fait pas tout de suite, la connexion suivante le paie
+        ligne.etat = Etat.DU;
+        solder(id, apres);
+    }
+
+    /**
+     * Règle des gains tenus (les jetons d'une manche) : ils disparaissent de la mémoire (plus jamais payés), les nouveaux gains
+     * dus naissent, et tout part en UN groupe donc une transaction : [GainDuSolde de chaque tenu, GainDuCree de chaque
+     * nouveau, puis {@code avec}]. Un numéro de {@code tenus} qui n'est pas TENU lève IllegalStateException avant que rien ne
+     * change. Rend les nouveaux gains, dans l'ordre de {@code nouveaux}. Écriture arrêtée : journalisé comme creer.
+     *
+     * <p>Un nouveau gain refusé (montant pas positif, joueur absent) lève aussi avant que rien ne change. Le groupe est remis à
+     * l'écrivain avant que la mémoire change : s'il lève, les jetons sont toujours tenus et aucun gain n'est né.
+     */
+    public List<GainDu> regler(Collection<Long> tenus, List<Nouveau> nouveaux, List<Operation> avec) {
+        FilPrincipal.verifier("règlement de jetons tenus");
+        List<Long> ids = List.copyOf(tenus);
+        List<Nouveau> neufs = List.copyOf(nouveaux);
+        List<Operation> suite = List.copyOf(avec);
+        for (long id : ids) {
+            Ligne ligne = this.lignes.get(id);
+            if (ligne == null || ligne.etat != Etat.TENU) {
+                throw new IllegalStateException("le gain " + id + " n'est pas un jeton tenu ("
+                        + (ligne == null ? "inconnu" : ligne.etat) + "), rien n'est réglé");
+            }
+        }
+        long cree = this.horloge.getAsLong();
+        Set<Long> donnes = new HashSet<>();
+        List<GainDu> gains = new ArrayList<>(neufs.size());
+        for (Nouveau neuf : neufs) {
+            long id = numeroLibre(donnes);
+            donnes.add(id);
+            gains.add(new GainDu(id, neuf.joueur(), neuf.montant(), neuf.raison(), neuf.partie(), cree));
+        }
+        List<Operation> groupe = new ArrayList<>(ids.size() + gains.size() + suite.size());
+        for (long id : ids) {
+            groupe.add(new Operation.GainDuSolde(id));
+        }
+        for (GainDu gain : gains) {
+            groupe.add(ligneDe(gain));
+        }
+        groupe.addAll(suite);
+        if (groupe.isEmpty()) {
+            return List.of();
+        }
+        boolean ecrit = this.ecrivain.ajouter(groupe, null);
+        for (long id : ids) {
+            this.lignes.remove(id);
+        }
+        for (GainDu gain : gains) {
+            this.lignes.put(gain.id(), new Ligne(gain));
+        }
+        if (!ecrit) {
+            if (!ids.isEmpty()) {
+                dire("jetons tenus " + ids + " réglés sans que le règlement soit inscrit en base, l'écriture est arrêtée : leurs"
+                        + " lignes restent en base, ils seront rendus à la connexion après le redémarrage");
+            }
+            for (GainDu gain : gains) {
+                direPasInscrit(gain);
+            }
+        }
+        return List.copyOf(gains);
+    }
+
+    /** Le gain gardé en mémoire et sa ligne écrite avec {@code suite}, dans un seul groupe (la ligne du gain d'abord). */
+    private GainDu inscrire(UUID joueur, long montant, String raison, Long partie, List<Operation> suite, Etat etat) {
+        GainDu gain = new GainDu(numeroLibre(Set.of()), joueur, montant, raison, partie, this.horloge.getAsLong());
+        this.lignes.put(gain.id(), new Ligne(gain, etat));
         List<Operation> groupe = new ArrayList<>(1 + suite.size());
         groupe.add(ligneDe(gain));
         groupe.addAll(suite);
         if (!this.ecrivain.ajouter(groupe, null)) {
-            dire("gain dû " + gain.id() + " pas inscrit en base pour " + gain.joueur() + ", " + Prix.ecrire(gain.montant())
-                    + " pour " + gain.raison() + ", l'écriture est arrêtée : il n'existe qu'en mémoire et sera perdu à l'arrêt");
+            direPasInscrit(gain);
         }
         return gain;
+    }
+
+    /**
+     * Un numéro qui n'est ni celui d'un gain connu ni l'un de {@code donnes} : la ligne d'un autre joueur serait écrasée en
+     * base et en mémoire.
+     */
+    private long numeroLibre(Set<Long> donnes) {
+        long id = this.numeros.getAsLong();
+        while (this.lignes.containsKey(id) || donnes.contains(id)) {
+            dire("numéro " + id + " déjà pris par un gain dû, un autre est donné");
+            id = this.numeros.getAsLong();
+        }
+        return id;
+    }
+
+    private void direPasInscrit(GainDu gain) {
+        dire("gain dû " + gain.id() + " pas inscrit en base pour " + gain.joueur() + ", " + Prix.ecrire(gain.montant())
+                + " pour " + gain.raison() + ", l'écriture est arrêtée : il n'existe qu'en mémoire et sera perdu à l'arrêt");
     }
 
     /**

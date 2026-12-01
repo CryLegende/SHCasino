@@ -94,6 +94,8 @@ class GainsDusTest {
     /** Tout ce qu'il faut pour un test : une base qui garde ses écritures, une banque, un journal des événements dans l'ordre. */
     static final class Banc {
         final List<Operation> base = new ArrayList<>();
+        /** Chaque groupe écrit, tel quel : un groupe est une transaction. */
+        final List<List<Operation>> lots = new ArrayList<>();
         final List<String> evenements = new ArrayList<>();
         final List<String> journal = new ArrayList<>();
         final Banque banque = new Banque(evenements, base);
@@ -101,6 +103,7 @@ class GainsDusTest {
 
         Banc() {
             Ecrivain direct = Ecrivain.synchronePourTests(lot -> {
+                lots.add(List.copyOf(lot));
                 for (Operation op : lot) {
                     base.add(op);
                     evenements.add("écrit " + op.getClass().getSimpleName());
@@ -627,5 +630,188 @@ class GainsDusTest {
         GainsDus.GainDu refuse = b.gains.creer(J, 100, "partie", 44L);
         b.gains.solder(refuse.id(), false, ok -> { });
         assertEquals(1, b.journal.stream().filter(l -> l.contains("gain dû " + refuse.id() + " non versé")).count(), b.journal.toString());
+    }
+
+    // --- jetons de roulette tenus (phase 4, tâche 1) ----------------------------------------------------------------
+
+    /**
+     * Un jeton posé sur une table dont la manche est ouverte est une ligne de gain dû ordinaire en base, mais tant qu'il est
+     * tenu ni la connexion de son joueur ni {@code solder} ne le paient : il est encore sur la table.
+     */
+    @Test void unGainTenuNeSePaieNiALaConnexionNiParSolder() {
+        Banc b = new Banc();
+        GainsDus.GainDu tenu = b.gains.tenir(J, 500_000, "jeton");
+        assertEquals(new GainsDus.GainDu(tenu.id(), J, 500_000, "jeton", null, 1000L), tenu);
+        List<Boolean> rappels = new ArrayList<>();
+        b.gains.connexion(J);
+        b.gains.solder(tenu.id(), rappels::add);
+        b.gains.solder(tenu.id(), false, rappels::add);
+        assertTrue(b.banque.depots.isEmpty(), "rien n'est versé tant que le jeton est sur la table");
+        assertTrue(rappels.isEmpty(), "solder ne lance rien sur un gain tenu, donc ne rappelle pas");
+        assertEquals(List.of(List.of(new Operation.GainDuCree(tenu.id(), J, 500_000, "jeton", null, 1000L))), b.lots,
+                "une seule ligne, seule dans son groupe, et aucune suppression");
+        assertEquals(500_000, b.gains.totalDu(J), "un jeton tenu compte dans ce que le joueur attend");
+        assertEquals(1, b.gains.enAttente());
+    }
+
+    @Test void rendreVerseUnGainTenuUneSeuleFois() {
+        Banc b = new Banc();
+        GainsDus.GainDu tenu = b.gains.tenir(J, 500_000, "jeton");
+        List<Boolean> rappels = new ArrayList<>();
+        b.gains.rendre(tenu.id(), rappels::add);
+        assertEquals(List.of(true), rappels);
+        assertEquals(List.of(500_000L), b.banque.depots);
+        assertEquals(List.of(new Operation.GainDuSolde(tenu.id())), b.lots.get(1));
+        assertEquals(List.of("écrit GainDuCree", "écrit GainDuSolde", "dépôt 500000"), b.evenements,
+                "la ligne est supprimée en base avant que l'argent parte");
+        assertEquals(List.of(Set.of(tenu.id())), b.banque.supprimeesAuDepot);
+
+        b.gains.rendre(tenu.id(), rappels::add);
+        b.gains.connexion(J);
+        assertEquals(List.of(true), rappels, "un numéro qui n'est plus tenu ne fait rien et n'est pas rappelé");
+        assertEquals(List.of(500_000L), b.banque.depots, "rendu une seule fois");
+        assertEquals(2, b.lots.size());
+        assertEquals(0, b.gains.enAttente());
+    }
+
+    @Test void rendreHorsLigneLeLaissePourLaConnexion() {
+        Banc b = new Banc();
+        GainsDus.GainDu tenu = b.gains.tenir(J, 500_000, "jeton");
+        b.banque.enLigne = false;
+        List<Boolean> rappels = new ArrayList<>();
+        b.gains.rendre(tenu.id(), rappels::add);
+        assertEquals(List.of(false), rappels, "le rappel dit que rien n'a été versé");
+        assertEquals(1, b.lots.size(), "ni suppression en base ni argent tant que le joueur est absent");
+        assertTrue(b.banque.depots.isEmpty());
+        b.gains.rendre(tenu.id(), rappels::add);
+        assertEquals(List.of(false), rappels, "il n'est plus tenu : un deuxième rendre ne fait rien");
+
+        b.banque.enLigne = true;
+        b.gains.connexion(J);
+        b.gains.connexion(J);
+        assertEquals(List.of(500_000L), b.banque.depots, "payé une fois, à la connexion");
+        assertEquals(List.of(new Operation.GainDuSolde(tenu.id())), b.lots.get(1));
+        assertEquals(0, b.gains.enAttente());
+    }
+
+    @Test void reglerFaitDisparaitreLesTenusEtEcritUnSeulGroupe() {
+        Banc b = new Banc();
+        GainsDus.GainDu t1 = b.gains.tenir(J, 500_000, "jeton");
+        GainsDus.GainDu t2 = b.gains.tenir(AUTRE, 1_000_000, "jeton");
+        UUID ile = new UUID(1, 1);
+        Operation partie = new Operation.PartieJouee(77L, 7L, ile, J, "roulette", 500_000, 0, 2_000_000, "17", 1000L);
+        Operation solde = new Operation.SoldeCaisse(ile, 99_000_000, 1000L);
+        int avant = b.lots.size();
+
+        List<GainsDus.GainDu> nouveaux = b.gains.regler(List.of(t1.id(), t2.id()),
+                List.of(new GainsDus.Nouveau(J, 2_000_000, "partie", 77L)), List.of(partie, solde));
+
+        assertEquals(1, nouveaux.size());
+        GainsDus.GainDu n = nouveaux.get(0);
+        assertEquals(new GainsDus.GainDu(n.id(), J, 2_000_000, "partie", 77L, 1000L), n);
+        assertEquals(avant + 1, b.lots.size(), "un seul groupe, donc une seule transaction");
+        assertEquals(List.of(new Operation.GainDuSolde(t1.id()), new Operation.GainDuSolde(t2.id()),
+                new Operation.GainDuCree(n.id(), J, 2_000_000, "partie", 77L, 1000L), partie, solde), b.lots.get(avant));
+        assertEquals(2_000_000, b.gains.totalDu(J), "le jeton de J a disparu, son gain l'attend");
+        assertEquals(0, b.gains.totalDu(AUTRE));
+
+        b.gains.connexion(J);
+        b.gains.connexion(AUTRE);
+        assertEquals(List.of(2_000_000L), b.banque.depots, "seul le gain est payé, jamais les jetons réglés");
+        List<Boolean> rappels = new ArrayList<>();
+        b.gains.rendre(t1.id(), rappels::add);
+        b.gains.rendre(t2.id(), rappels::add);
+        assertTrue(rappels.isEmpty(), "un jeton réglé ne se rend plus");
+        assertEquals(1, b.banque.depots.size());
+        assertEquals(0, b.gains.enAttente());
+    }
+
+    @Test void reglerRefuseUnNumeroQuiNEstPasTenuSansRienChanger() {
+        Banc b = new Banc();
+        GainsDus.GainDu tenu = b.gains.tenir(J, 500_000, "jeton");
+        GainsDus.GainDu du = b.gains.creer(AUTRE, 300, "partie", 1L);
+        List<GainsDus.Nouveau> gain = List.of(new GainsDus.Nouveau(J, 2_000_000, "partie", 77L));
+        int avant = b.lots.size();
+
+        // le numéro tenu passe en premier : il ne doit pas disparaître avant que le suivant soit refusé
+        assertThrows(IllegalStateException.class, () -> b.gains.regler(List.of(tenu.id(), du.id()), gain, List.of()));
+        assertThrows(IllegalStateException.class, () -> b.gains.regler(List.of(tenu.id(), 999_999L), gain, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> b.gains.regler(List.of(tenu.id()),
+                List.of(new GainsDus.Nouveau(J, 0, "partie", 77L)), List.of()), "un gain nul est refusé, lui aussi avant tout changement");
+
+        assertEquals(avant, b.lots.size(), "rien n'est écrit");
+        assertEquals(2, b.gains.enAttente(), "aucun nouveau gain, aucun jeton parti");
+        b.gains.connexion(J);
+        assertTrue(b.banque.depots.isEmpty(), "le jeton est toujours tenu");
+        List<Boolean> rappels = new ArrayList<>();
+        b.gains.rendre(tenu.id(), rappels::add);
+        assertEquals(List.of(true), rappels);
+        assertEquals(List.of(500_000L), b.banque.depots, "le vrai jeton se rend toujours");
+        b.gains.connexion(AUTRE);
+        assertEquals(List.of(500_000L, 300L), b.banque.depots, "le gain dû de l'autre joueur est intact");
+    }
+
+    @Test void unGainTenuSeRelitCommeUnGainDuApresUnArretBrutal() {
+        Banc avantArret = new Banc();
+        GainsDus.GainDu tenu = avantArret.gains.tenir(J, 500_000, "jeton");
+        Operation.GainDuCree ecrite = assertInstanceOf(Operation.GainDuCree.class, avantArret.lots.get(0).get(0));
+        Lectures.GainDuLu lue = new Lectures.GainDuLu(ecrite.id(), ecrite.joueur(), ecrite.montant(), ecrite.raison(),
+                ecrite.partie(), ecrite.date());
+
+        Banc apres = new Banc();
+        apres.gains.charger(List.of(lue));
+        apres.gains.connexion(J);
+        apres.gains.connexion(J);
+        assertEquals(List.of(500_000L), apres.banque.depots, "le jeton revient une fois, à la connexion suivante");
+        assertEquals(List.of(List.of(new Operation.GainDuSolde(tenu.id()))), apres.lots);
+        assertEquals(0, apres.gains.enAttente());
+    }
+
+    /** Les nouveaux gains d'un règlement ne prennent jamais un numéro connu, ni celui d'un jeton réglé, ni l'un l'autre. */
+    @Test void reglerNeDonneJamaisUnNumeroDejaConnu() {
+        List<List<Operation>> lots = new ArrayList<>();
+        List<String> journal = new ArrayList<>();
+        java.util.Iterator<Long> numeros = List.of(5L, 6L, 5L, 6L, 7L, 7L, 8L).iterator();
+        GainsDus gains = new GainsDus(Ecrivain.synchronePourTests(lots::add), new Banque(new ArrayList<>(), new ArrayList<>()),
+                () -> 1000L, journal::add, numeros::next);
+        gains.tenir(J, 500_000, "jeton");
+        gains.tenir(AUTRE, 500_000, "jeton");
+        List<GainsDus.GainDu> nouveaux = gains.regler(List.of(5L, 6L), List.of(new GainsDus.Nouveau(J, 1_000_000, "partie", 1L),
+                new GainsDus.Nouveau(AUTRE, 1_500_000, "partie", 2L)), List.of());
+        assertEquals(List.of(7L, 8L), nouveaux.stream().map(GainsDus.GainDu::id).toList());
+        assertEquals(List.of(new Operation.GainDuSolde(5L), new Operation.GainDuSolde(6L),
+                new Operation.GainDuCree(7L, J, 1_000_000, "partie", 1L, 1000L),
+                new Operation.GainDuCree(8L, AUTRE, 1_500_000, "partie", 2L, 1000L)), lots.get(2));
+        assertEquals(1_000_000, gains.totalDu(J));
+        assertEquals(1_500_000, gains.totalDu(AUTRE));
+        assertTrue(journal.stream().filter(l -> l.contains("déjà pris")).count() >= 3, journal.toString());
+    }
+
+    /**
+     * L'écriture est arrêtée (fin de l'arrêt) : le règlement n'est pas en base. Les jetons ne se paient plus en mémoire, leurs
+     * lignes restent en base et reviennent au redémarrage ; les gains n'existent qu'en mémoire. Le journal dit les deux.
+     */
+    @Test void reglerAvecLEcritureArreteeLeJournalLeDit() {
+        List<Operation> base = new CopyOnWriteArrayList<>();
+        List<String> journal = new CopyOnWriteArrayList<>();
+        Ecrivain ecrivain = new Ecrivain(base::addAll, r -> { }, m -> { });
+        ecrivain.vider(Duration.ofSeconds(1));
+        Banque banque = new Banque(new ArrayList<>(), base);
+        GainsDus gains = new GainsDus(ecrivain, banque, () -> 1000L, journal::add);
+        GainsDus.GainDu tenu = gains.tenir(J, 500_000, "jeton");
+        journal.clear();
+
+        List<GainsDus.GainDu> nouveaux = gains.regler(List.of(tenu.id()),
+                List.of(new GainsDus.Nouveau(J, 2_000_000, "partie", 77L)), List.of());
+
+        assertTrue(base.isEmpty());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("gain dû " + nouveaux.get(0).id() + " pas inscrit en base")
+                && l.contains(J.toString()) && l.contains("20 000")), journal.toString());
+        assertTrue(journal.stream().anyMatch(l -> l.contains(String.valueOf(tenu.id())) && l.contains("redémarrage")), journal.toString());
+        List<Boolean> rappels = new ArrayList<>();
+        gains.rendre(tenu.id(), rappels::add);
+        assertTrue(rappels.isEmpty(), "le jeton réglé ne se rend plus en mémoire");
+        gains.connexion(J);
+        assertTrue(banque.depots.isEmpty(), "rien ne se paie sans écriture");
     }
 }

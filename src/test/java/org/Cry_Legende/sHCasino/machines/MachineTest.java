@@ -99,6 +99,28 @@ class MachineTest {
         assertEquals(Machine.RecordGain.AUCUN, m.record());
     }
 
+    /**
+     * Le jeu du modèle au moment de la pose ou du chargement reste sur la machine, pour qu'un retrait ne dépende pas de ce
+     * que modeles.yml dit plus tard ; il ne s'écrit pas en base (relu de modeles.yml au démarrage).
+     */
+    @Test
+    void leJeuDeLaPoseResteSurLaMachine() {
+        Machine table = new Machine(7, new CleBloc("superiorworld", 10, 64, -3), "casino_table_roulette", ILE, true, 500_000,
+                "europeenne", null, Machine.RecordGain.AUCUN, 1_000L, "roulette");
+        assertEquals("roulette", table.jeu());
+        assertNull(simple().jeu(), "le constructeur à dix arguments ne connaît pas le jeu");
+
+        Operation.MachineEcrite e = table.instantane("opale");
+        assertEquals(new Operation.MachineEcrite(7, "opale", "superiorworld", 10, 64, -3, "casino_table_roulette", ILE, true,
+                500_000, "europeenne", null, 0, null, null, 1_000L), e, "le jeu ne s'écrit pas en base");
+        assertEquals(16, Operation.MachineEcrite.class.getRecordComponents().length, "pas de colonne de jeu");
+
+        Machine relue = Machine.depuis(e, "machine-a-sous");
+        assertEquals("machine-a-sous", relue.jeu());
+        assertEquals(e, relue.instantane("opale"));
+        assertNull(Machine.depuis(e).jeu());
+    }
+
     @Test
     void uneMachineNeuveNEstNiRetireeNiOccupee() {
         Machine m = simple();

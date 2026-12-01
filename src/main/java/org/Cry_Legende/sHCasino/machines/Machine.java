@@ -7,9 +7,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Une machine à sous ou une roulette posée : son bloc, son modèle, son île et ses réglages. Le numéro, le bloc, le modèle,
- * l'île et la date de pose ne changent jamais. Les réglages ne changent que sur le fil du serveur ; les fils des régions
- * ne lisent que {@link #occupee()}, {@link #ouverte()} et {@link #retiree()}, qui sont faits pour ça.
+ * Une machine à sous ou une roulette posée : son bloc, son modèle, son jeu, son île et ses réglages. Le numéro, le bloc, le
+ * modèle, le jeu, l'île et la date de pose ne changent jamais. Les réglages ne changent que sur le fil du serveur ; les fils
+ * des régions ne lisent que {@link #occupee()}, {@link #ouverte()} et {@link #retiree()}, qui sont faits pour ça.
  */
 public final class Machine {
 
@@ -25,6 +25,7 @@ public final class Machine {
     private final String modele;
     private final UUID ile;
     private final long pose;
+    private final String jeu;
 
     private volatile boolean ouverte;
     private long mise;
@@ -35,13 +36,20 @@ public final class Machine {
     /** Lu et écrit sous {@code synchronized (this)} seulement, avec l'ajout et le retrait du registre. */
     private boolean retiree;
 
+    /** Une machine dont le jeu n'est pas connu ({@link #jeu()} null). */
+    public Machine(long id, CleBloc bloc, String modele, UUID ile, boolean ouverte, long mise, String profil, String nom,
+                   RecordGain record, long pose) {
+        this(id, bloc, modele, ile, ouverte, mise, profil, nom, record, pose, null);
+    }
+
     /**
      * @param nom null quand la machine n'a pas de nom
+     * @param jeu le jeu de son modèle quand la machine est posée ou chargée (modeles.yml à ce moment-là), null s'il n'est pas connu
      * @throws NullPointerException     quand le bloc, le modèle, l'île, le profil ou le record manque
      * @throws IllegalArgumentException quand la mise n'est pas positive
      */
     public Machine(long id, CleBloc bloc, String modele, UUID ile, boolean ouverte, long mise, String profil, String nom,
-                   RecordGain record, long pose) {
+                   RecordGain record, long pose, String jeu) {
         this.id = id;
         this.bloc = Objects.requireNonNull(bloc, "bloc");
         this.modele = Objects.requireNonNull(modele, "modele");
@@ -52,16 +60,25 @@ public final class Machine {
         this.nom = nom;
         this.record = Objects.requireNonNull(record, "record");
         this.pose = pose;
+        this.jeu = jeu;
     }
 
-    /** La machine d'une ligne de la base ; refusée quand la ligne n'a pas d'île ou n'est pas valable. */
+    /** La machine d'une ligne de la base, sans son jeu ; voir {@link #depuis(Operation.MachineEcrite, String)}. */
     public static Machine depuis(Operation.MachineEcrite lue) {
+        return depuis(lue, null);
+    }
+
+    /**
+     * La machine d'une ligne de la base, avec le jeu que son modèle a dans modeles.yml au chargement (null quand le modèle n'y
+     * est plus) : la base ne garde pas le jeu. Refusée quand la ligne n'a pas d'île ou n'est pas valable.
+     */
+    public static Machine depuis(Operation.MachineEcrite lue, String jeu) {
         if (lue.ile() == null) {
             throw new IllegalArgumentException("la machine " + lue.id() + " n'est sur aucune île");
         }
         RecordGain record = lue.recordGain() > 0 ? new RecordGain(lue.recordGain(), lue.recordJoueur(), lue.recordDate()) : RecordGain.AUCUN;
         return new Machine(lue.id(), new CleBloc(lue.monde(), lue.x(), lue.y(), lue.z()), lue.modele(), lue.ile(), lue.ouverte(),
-                lue.mise(), lue.profil(), lue.nom(), record, lue.pose());
+                lue.mise(), lue.profil(), lue.nom(), record, lue.pose(), jeu);
     }
 
     /** L'état de la machine tel qu'il s'écrit en base ; à prendre sur le fil du serveur, d'où partent les écritures. */
@@ -90,6 +107,14 @@ public final class Machine {
     /** Date de pose, en millisecondes. */
     public long pose() {
         return this.pose;
+    }
+
+    /**
+     * Le jeu de son modèle quand la machine a été posée ou chargée (modeles.yml à ce moment-là) ; null quand il n'est pas
+     * connu. Ne change jamais : un modèle retiré ou renommé ensuite ne change pas le jeu qui doit la retirer.
+     */
+    public String jeu() {
+        return this.jeu;
     }
 
     /** Vrai quand la machine est ouverte aux visiteurs ; se lit sur n'importe quel fil. */

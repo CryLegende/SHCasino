@@ -154,7 +154,7 @@ public final class PontBdc implements Listener {
         this.plugin.registre().a(bloc).ifPresent(this.plugin::retirerMachine);
         Machine m = new Machine(Identifiants.prochain(), bloc, nomModele, ile.get().id(), false,
                 this.plugin.settings().miseParDefaut(), Modeles.profilParDefaut(modele.jeu(), this.plugin.settings()), null,
-                Machine.RecordGain.AUCUN, System.currentTimeMillis());
+                Machine.RecordGain.AUCUN, System.currentTimeMillis(), modele.jeu());
         if (!this.plugin.registre().ajouter(m)) {
             return Optional.empty();
         }
