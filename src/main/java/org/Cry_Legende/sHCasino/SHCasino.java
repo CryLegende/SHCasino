@@ -8,10 +8,12 @@ import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Identifiants;
 import org.Cry_Legende.sHCasino.donnees.Lectures;
 import org.Cry_Legende.sHCasino.donnees.Operation;
+import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
 import org.Cry_Legende.sHCasino.gains.PaiementConnexion;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.Tirage;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
@@ -22,6 +24,9 @@ import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
+import org.Cry_Legende.sHCasino.parties.Confirmations;
+import org.Cry_Legende.sHCasino.parties.ServiceParties;
+import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -49,6 +54,9 @@ public final class SHCasino extends JavaPlugin {
      */
     private static final Duration ATTENTE_ARRET = Duration.ofSeconds(10);
 
+    /** Temps minimum entre deux contrôles du verrou des tables, lancés par les parties (jamais par une tâche qui revient). */
+    private static final Duration CONTROLE_VERROU = Duration.ofSeconds(60);
+
     private static SHCasino instance;
 
     private volatile Contenu contenu;
@@ -62,11 +70,17 @@ public final class SHCasino extends JavaPlugin {
     private BaseDeDonnees base;
     private VerrouTables verrou;
     private Ecrivain ecrivain;
+    /** Le contrôle du verrou des tables pendant que l'on joue ; créé avec le verrou. */
+    private volatile SanteVerrou santeVerrou;
     /** Créés par appliquer(), une fois la base lue, juste avant que pret passe à vrai ; jamais avant. */
     private Caisses caisses;
     private GainsDus gains;
     /** Les machines posées ; publié avec les caisses et les gains dus, avant que pret passe à vrai ; jamais avant. */
     private volatile Registre registre;
+    /** Les parties de machine à sous et leurs verrous et clics ; créés par appliquer() avec les caisses, jamais avant. */
+    private volatile Verrous verrous;
+    private volatile Confirmations confirmations;
+    private volatile ServiceParties parties;
     /** Les jeux qui ont un moteur, enregistrés au démarrage ; un modèle dont le jeu n'y est pas reste une décoration. */
     private final Jeux jeux = new Jeux();
     /** Vrai quand la base, les caisses et les gains dus sont en place : aucune partie ne démarre avant. */
@@ -149,6 +163,40 @@ public final class SHCasino extends JavaPlugin {
         return this.pret ? this.registre : null;
     }
 
+    /** Une partie à la fois par machine et par joueur. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public Verrous verrous() {
+        return this.pret ? this.verrous : null;
+    }
+
+    /**
+     * Les clics maintenus et les premiers clics à confirmer, par joueur et par machine. Valable seulement quand pret() est
+     * vrai, null avant ; fil du serveur.
+     */
+    public Confirmations confirmations() {
+        return this.pret ? this.confirmations : null;
+    }
+
+    /** Les parties de machine à sous. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public ServiceParties parties() {
+        return this.pret ? this.parties : null;
+    }
+
+    /**
+     * Vrai quand une partie (ou un mouvement de caisse) peut s'écrire : casino prêt, écriture pas en échec, rien n'attend
+     * depuis plus de base.refus-apres-secondes, et verrou des tables toujours tenu. Chaque demande peut lancer un contrôle
+     * du verrou (au plus un par minute, sur un autre fil, sans l'attendre) : son résultat sert aux demandes suivantes.
+     */
+    public boolean ecritureSaine() {
+        Ecrivain e = this.ecrivain;
+        SanteVerrou sante = this.santeVerrou;
+        if (!this.pret || e == null || sante == null) {
+            return false;
+        }
+        boolean verrouTenu = sante.sain();
+        return verrouTenu && !e.enEchec()
+                && e.ageAttenteMax().compareTo(Duration.ofSeconds(settings().refusBaseSecondes())) <= 0;
+    }
+
     /** Les jeux qui ont un moteur ; toujours disponible, sur n'importe quel fil. */
     public Jeux jeux() {
         return this.jeux;
@@ -157,7 +205,8 @@ public final class SHCasino extends JavaPlugin {
     /**
      * Vrai quand les caisses et les gains dus sont chargés et que les joueurs déjà en ligne ont été payés de ce qu'on leur
      * devait ; faux avant, sans base, si la lecture a échoué, et dès le début de l'arrêt. C'est le seul feu vert : une
-     * partie ne démarre jamais avant, et base(), ecrivain(), caisses(), gains() restent null tant qu'il est faux.
+     * partie ne démarre jamais avant, et base(), ecrivain(), caisses(), gains(), registre(), verrous(), confirmations(),
+     * parties() restent null tant qu'il est faux.
      */
     public boolean pret() {
         return this.pret;
@@ -190,7 +239,7 @@ public final class SHCasino extends JavaPlugin {
         this.argent = new ArgentVault(this.economie, getServer()::getOfflinePlayer, id -> getServer().getPlayer(id) != null);
         // les joueurs déjà en ligne sont payés par appliquer() ; ceux qui arrivent ensuite, par cet écouteur
         getServer().getPluginManager().registerEvents(new PaiementConnexion(this::pret, this::gains, this.planificateur,
-                () -> settings().delaiGainsDusTicks()), this);
+                () -> settings().delaiGainsDusTicks(), getLogger()::warning), this);
         demarrerBase();
     }
 
@@ -275,6 +324,20 @@ public final class SHCasino extends JavaPlugin {
         }
         this.base = ouverte;
         this.verrou = pris;
+        String nomVerrou = pris.nom();
+        // les lignes ne se disent que pendant le jeu : un contrôle qui croise l'arrêt (verrou rendu) ne dit rien
+        this.santeVerrou = new SanteVerrou(pris, System::currentTimeMillis,
+                tache -> getServer().getScheduler().runTaskAsynchronously(this, tache), CONTROLE_VERROU.toMillis(),
+                () -> {
+                    if (this.pret) {
+                        getLogger().severe(messages().brut("console.verrou-perdu", Map.of("verrou", nomVerrou)));
+                    }
+                },
+                () -> {
+                    if (this.pret) {
+                        getLogger().info(messages().brut("console.verrou-repris", Map.of("verrou", nomVerrou)));
+                    }
+                });
         this.ecrivain = new Ecrivain(ouverte.cible(), tache -> getServer().getScheduler().runTask(this, tache),
                 getLogger()::warning);
         this.ecrivain.demarrer();
@@ -310,8 +373,8 @@ public final class SHCasino extends JavaPlugin {
 
     /**
      * Fil du serveur : le registre des machines, des caisses et des gains dus neufs sont créés et chargés une fois, ils
-     * prennent leur place, les joueurs déjà en ligne sont payés, puis le jeu s'ouvre. Une lecture refusée ne met rien en
-     * place ; une machine illisible est ignorée, avec une ligne à la console.
+     * prennent leur place avec les parties de machine à sous, les joueurs déjà en ligne sont payés, puis le jeu s'ouvre.
+     * Une lecture refusée ne met rien en place ; une machine illisible est ignorée, avec une ligne à la console.
      */
     private void appliquer(Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines) {
         if (!isEnabled()) {
@@ -327,9 +390,16 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         Registre posees = machinesLues(machines);
+        Verrous tours = new Verrous();
+        Confirmations clics = new Confirmations(System::currentTimeMillis);
+        ServiceParties service = new ServiceParties(lues, this.argent, aPayer, this.ecrivain, tours, clics, this.planificateur,
+                Tirage.securise(), System::currentTimeMillis, this::ecritureSaine, settings().serveur(), getLogger()::warning);
         this.caisses = lues;
         this.gains = aPayer;
         this.registre = posees;
+        this.verrous = tours;
+        this.confirmations = clics;
+        this.parties = service;
         for (Player joueur : getServer().getOnlinePlayers()) {
             try {
                 aPayer.connexion(joueur.getUniqueId());

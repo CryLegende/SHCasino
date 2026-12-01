@@ -95,7 +95,17 @@ public final class GainsDus {
      * n'est jamais celui d'un gain déjà connu : la ligne d'un autre joueur serait écrasée en base et en mémoire.
      */
     public GainDu creer(UUID joueur, long montant, String raison, Long partie) {
+        return creer(joueur, montant, raison, partie, List.of());
+    }
+
+    /**
+     * Inscrit un gain dû et l'écrit avec ces lignes, dans le même groupe donc la même transaction (la ligne du gain
+     * d'abord) : la base a le gain et les lignes qui l'expliquent (la partie, le solde de la caisse), ou n'a rien. Même
+     * règle des numéros que {@link #creer(UUID, long, String, Long)}.
+     */
+    public GainDu creer(UUID joueur, long montant, String raison, Long partie, List<Operation> avec) {
         FilPrincipal.verifier("création d'un gain dû");
+        List<Operation> suite = List.copyOf(avec);   // une ligne absente est refusée ici, avant que le gain existe
         long id = this.numeros.getAsLong();
         while (this.lignes.containsKey(id)) {
             dire("numéro " + id + " déjà pris par un gain dû, un autre est donné");
@@ -103,7 +113,10 @@ public final class GainsDus {
         }
         GainDu gain = new GainDu(id, joueur, montant, raison, partie, this.horloge.getAsLong());
         this.lignes.put(gain.id(), new Ligne(gain));
-        if (!ecrire(gain)) {
+        List<Operation> groupe = new ArrayList<>(1 + suite.size());
+        groupe.add(ligneDe(gain));
+        groupe.addAll(suite);
+        if (!this.ecrivain.ajouter(groupe, null)) {
             dire("gain dû " + gain.id() + " pas inscrit en base pour " + gain.joueur() + ", " + Prix.ecrire(gain.montant())
                     + " pour " + gain.raison() + ", l'écriture est arrêtée : il n'existe qu'en mémoire et sera perdu à l'arrêt");
         }
@@ -259,8 +272,11 @@ public final class GainsDus {
 
     /** Vrai si la ligne est partie dans la file d'écriture, faux si l'écriture est arrêtée (l'écrivain l'a alors journalisé). */
     private boolean ecrire(GainDu gain) {
-        return this.ecrivain.ajouter(new Operation.GainDuCree(gain.id(), gain.joueur(), gain.montant(), gain.raison(),
-                gain.partie(), gain.cree()));
+        return this.ecrivain.ajouter(ligneDe(gain));
+    }
+
+    private static Operation.GainDuCree ligneDe(GainDu gain) {
+        return new Operation.GainDuCree(gain.id(), gain.joueur(), gain.montant(), gain.raison(), gain.partie(), gain.cree());
     }
 
     private void rappeler(Consumer<Boolean> apres, boolean verse) {

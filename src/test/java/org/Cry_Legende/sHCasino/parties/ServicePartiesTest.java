@@ -1,0 +1,569 @@
+package org.Cry_Legende.sHCasino.parties;
+
+import org.Cry_Legende.sHCasino.Planificateur;
+import org.Cry_Legende.sHCasino.Settings;
+import org.Cry_Legende.sHCasino.argent.ComptesFactices;
+import org.Cry_Legende.sHCasino.caisse.Caisse;
+import org.Cry_Legende.sHCasino.caisse.Caisses;
+import org.Cry_Legende.sHCasino.donnees.Ecrivain;
+import org.Cry_Legende.sHCasino.donnees.Operation;
+import org.Cry_Legende.sHCasino.gains.GainsDus;
+import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.Tirage;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
+import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.machines.CleBloc;
+import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ServicePartiesTest {
+
+    static final UUID ILE = new UUID(1, 1), A = new UUID(2, 1), B = new UUID(2, 2);
+    static final ServiceParties.Regles SANS_CONFIRMATION = new ServiceParties.Regles(new BigDecimal("2"), false, 5, 250, 300);
+    static final ServiceParties.Regles AVEC_CONFIRMATION = new ServiceParties.Regles(new BigDecimal("2"), true, 5, 250, 300);
+    static final List<Symbole> S = List.of(new Symbole("charbon", "minecraft:coal", "Charbon"), new Symbole("fer", "minecraft:iron_ingot", "Fer"),
+            new Symbole("or", "minecraft:gold_ingot", "Or"), new Symbole("diamant", "minecraft:diamond", "Diamant"),
+            new Symbole("etoile", "minecraft:nether_star", "Étoile du Nether"));
+    // poids cumulés : charbon 0-31, fer 32-57, or 58-77, diamant 78-91, étoile 92-99 ; gain maximum ×100
+    static final int[] GAGNE_X5 = {0, 10, 31}, PERDU = {0, 40, 99};
+
+    static ProfilSous classique() throws ProfilInvalide {
+        return ProfilSous.creer("classique", "Classique", S, new int[]{32, 26, 20, 14, 8}, new int[]{500, 1000, 2000, 4000, 10000},
+                new int[]{100, 150, 150, 300, 500}, new BigDecimal("85"), new BigDecimal("97.5"));
+    }
+
+    static final class Horloge implements Planificateur {
+        final List<Runnable> taches = new ArrayList<>();
+        final List<Integer> delais = new ArrayList<>();
+        long ms = 1_000;
+        public void apres(int ticks, Runnable action) { delais.add(ticks); taches.add(action); }
+        void toutFinir() { List<Runnable> l = List.copyOf(taches); taches.clear(); l.forEach(Runnable::run); }
+    }
+
+    static final class Suivi implements ServiceParties.Suites {
+        final List<ServiceParties.Fin> fins = new ArrayList<>();
+        final List<Boolean> versements = new ArrayList<>();
+        public void fin(ServiceParties.Fin f) { fins.add(f); }
+        public void versement(ServiceParties.Fin f, boolean verse) { versements.add(verse); }
+    }
+
+    final List<List<Operation>> lots = new ArrayList<>();
+    final ComptesFactices comptes = new ComptesFactices();
+    final Horloge horloge = new Horloge();
+    final Caisses caisses = new Caisses();
+    final Verrous verrous = new Verrous();
+    final Confirmations confirmations = new Confirmations(() -> horloge.ms);
+    final List<String> journal = new ArrayList<>();
+    boolean ecritureSaine = true;
+    GainsDus gains;
+
+    ServiceParties service(int... tirages) {
+        return service(Tirage.suite(tirages));
+    }
+
+    ServiceParties service(Tirage tirage) {
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, m -> { });
+        return new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge, tirage,
+                () -> horloge.ms, () -> ecritureSaine, "opale", journal::add);
+    }
+
+    static Machine machine(long id) {
+        return machine(id, 500_000);
+    }
+
+    static Machine machine(long id, long mise) {
+        return new Machine(id, new CleBloc("superiorworld", (int) id, 64, 0), "casino_machine_classique", ILE, true, mise,
+                "classique", null, Machine.RecordGain.AUCUN, 0L);
+    }
+
+    static int[] suite(int[]... parties) {
+        return Arrays.stream(parties).flatMapToInt(Arrays::stream).toArray();
+    }
+
+    Caisse caisse() { return caisses.existante(ILE).orElseThrow(); }
+
+    /** Toutes les lignes écrites, dans l'ordre. */
+    List<Operation> ecrites() {
+        return lots.stream().flatMap(List::stream).toList();
+    }
+
+    @Test void unePartieGagneeEstRegleeAuClicEtPayeeALaFin() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        ServiceParties.Resultat r = service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION, 28, suivi);
+        assertTrue(r.accepte());
+        assertEquals(2_500_000, r.gain());
+        assertEquals(100_000_000 - 2_500_000 + 490_000, caisse().solde());
+        assertEquals(0, caisse().reserve(), "rien n'est réservé pendant l'animation");
+        assertEquals(500_000L, comptes.solde(A), "mise prise, gain pas encore versé");
+        assertTrue(m.occupee());
+        assertEquals(List.of(28), horloge.delais);
+        assertEquals(1, lots.size(), "une partie = un seul groupe");
+        List<Operation> groupe = lots.get(0);
+        assertEquals(4, groupe.size());
+        Operation.GainDuCree du = (Operation.GainDuCree) groupe.get(0);
+        assertEquals(new Operation.GainDuCree(du.id(), A, 2_500_000, "partie", r.partieId(), 1_000L), du);
+        assertEquals(new Operation.PartieJouee(r.partieId(), 1, ILE, A, Modeles.MACHINE_A_SOUS, 500_000, 10_000, 2_500_000,
+                "trois:charbon charbon charbon charbon", 1_000L), groupe.get(1));
+        assertEquals(new Operation.SoldeCaisse(ILE, caisse().solde(), 1_000L), groupe.get(2));
+        assertEquals(2_500_000, ((Operation.MachineEcrite) groupe.get(3)).recordGain());
+        horloge.toutFinir();
+        assertFalse(m.occupee());
+        assertEquals(3_000_000L, comptes.solde(A));
+        assertEquals(List.of(true), suivi.versements);
+        assertEquals(1, suivi.fins.size());
+        assertEquals(List.of(new Operation.GainDuSolde(du.id())), lots.get(1));
+        assertEquals(0, (3_000_000 - 1_000_000) + (caisse().solde() - 100_000_000) + 10_000, "joueur + caisse + taxe = 0");
+    }
+
+    /** Les règles d'une partie viennent de config.yml : taxe, confirmation et temps du clic maintenu. */
+    @Test void lesReglesViennentDeLaConfiguration() throws Exception {
+        YamlConfiguration c = new YamlConfiguration();
+        c.load(new InputStreamReader(ServicePartiesTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+        assertEquals(new ServiceParties.Regles(new BigDecimal("2"), true, 5, 250, 300), ServiceParties.Regles.de(Settings.lire(c)));
+    }
+
+    @Test void unePartiePerdueVaALaCaisseMoinsLaTaxe() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Suivi suivi = new Suivi();
+        ServiceParties.Resultat r = service(PERDU).jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, suivi);
+        assertEquals(0, r.gain());
+        assertEquals(100_490_000, caisse().solde());
+        assertEquals(500_000L, comptes.solde(A));
+        assertEquals(1, lots.size());
+        assertEquals(2, lots.get(0).size(), "la partie et la caisse : ni gain dû, ni record");
+        horloge.toutFinir();
+        assertEquals(List.of(), suivi.versements);
+        assertEquals(1, suivi.fins.size());
+    }
+
+    @Test void unGainPlusPetitQueLeRecordNEcritPasLaMachine() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        m.record(new Machine.RecordGain(50_000_000, B, 5L));
+        service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi());
+        assertEquals(3, lots.get(0).size());
+        assertEquals(50_000_000, m.record().gain());
+    }
+
+    @Test void caisseTropPetiteRefuseSansRienToucher() throws Exception {
+        caisses.de(ILE).deposer(49_999_999);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        assertEquals(Refus.CAISSE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(49_999_999, caisse().solde());
+        assertEquals(0, caisse().reserve());
+        assertEquals(1_000_000L, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+    }
+
+    @Test void caisseQuiCouvreJusteLeGainMaximumAccepte() throws Exception {
+        caisses.de(ILE).deposer(50_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        assertTrue(service(PERDU).jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+    }
+
+    @Test void ileSansCaisseRefuseSansEnCreer() throws Exception {
+        comptes.soldes.put(A, 1_000_000L);
+        assertEquals(Refus.CAISSE, service().jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertTrue(caisses.existante(ILE).isEmpty());
+    }
+
+    @Test void soldeTropPetitRefuseSansReserve() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 499_999L);
+        assertEquals(Refus.SOLDE, service().jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertEquals(499_999L, comptes.solde(A));
+    }
+
+    /** L'économie lève en lisant le solde : rien n'a bougé, la partie est refusée sans réserve ni verrou. */
+    @Test void soldeIllisibleRefuseSansReserve() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        comptes.planteSolde = true;
+        Machine m = machine(1);
+        assertEquals(Refus.SOLDE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertFalse(m.occupee());
+        assertTrue(lots.isEmpty());
+        assertEquals(1, journal.size(), journal.toString());
+    }
+
+    @Test void premierClicDemandeConfirmationSansRienPrendre() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 2_000_000L);
+        ServiceParties s = service(suite(PERDU, PERDU));
+        Machine m = machine(1);
+        assertEquals(Refus.A_CONFIRMER, s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertEquals(2_000_000L, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+        horloge.ms += 4_000;
+        assertTrue(s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi()).accepte(), "second clic dans les 5 s");
+        horloge.toutFinir();
+        horloge.ms += 60_000;
+        assertTrue(s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi()).accepte(), "déjà confirmée, chaque clic joue");
+    }
+
+    /**
+     * Le même tick : B sur la machine de A voit « Machine occupée » ; le second clic de A au même instant est le même clic
+     * répété (clic maintenu ou double évènement) et ne se montre pas ; un vrai second clic de A pendant sa partie voit
+     * « Tour en cours ». Personne ne paie rien de plus, rien n'est réservé.
+     */
+    @Test void deuxClicsMemeTick() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        comptes.soldes.put(B, 1_000_000L);
+        ServiceParties s = service(suite(PERDU, PERDU));
+        Machine m = machine(1);
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertEquals(Refus.OCCUPEE, s.jouer(B, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(1_000_000L, comptes.solde(B));
+        assertEquals(Refus.MAINTENU, s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        horloge.ms += 400;
+        assertEquals(Refus.TOUR_EN_COURS, s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(500_000L, comptes.solde(A), "une seule mise prise");
+        assertEquals(0, caisse().reserve());
+        assertEquals(1, lots.size());
+        horloge.toutFinir();
+        assertTrue(s.jouer(B, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+    }
+
+    @Test void unSeulTourParJoueur() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        ServiceParties s = service(PERDU);
+        assertTrue(s.jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertEquals(Refus.TOUR_EN_COURS, s.jouer(A, machine(2), classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(500_000L, comptes.solde(A));
+    }
+
+    @Test void retraitRefuseRendLaReserve() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        comptes.refuseRetrait = true;
+        Machine m = machine(1);
+        assertEquals(Refus.SOLDE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000, caisse().solde());
+        assertFalse(m.occupee());
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test void retraitQuiLeveRendLaReserve() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        comptes.planteRetrait = true;
+        Machine m = machine(1);
+        assertEquals(Refus.SOLDE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertEquals(1, journal.size());
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A), "le joueur peut rejouer");
+    }
+
+    @Test void tirageEnPanneRendLaReserveEtLaMise() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        ServiceParties s = service();   // aucune valeur : le tirage lève
+        assertThrows(IllegalStateException.class, () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "mise rendue par un gain dû « remboursement »");
+        assertEquals("remboursement", ((Operation.GainDuCree) lots.get(0).get(0)).raison());
+        assertEquals(List.of(List.of(new Operation.GainDuSolde(((Operation.GainDuCree) lots.get(0).get(0)).id()))), lots.subList(1, 2));
+        assertTrue(ecrites().stream().noneMatch(op -> op instanceof Operation.PartieJouee), "aucune ligne de partie");
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(0, gains.totalDu(A));
+    }
+
+    /** Le joueur ne peut pas recevoir son remboursement tout de suite : il reste dû, en base, jusqu'à sa connexion. */
+    @Test void tirageEnPanneAvecVersementRefuseGardeLeRemboursementDu() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        comptes.refuseDepot = true;
+        ServiceParties s = service();
+        assertThrows(IllegalStateException.class, () -> s.jouer(A, machine(1), classique(), SANS_CONFIRMATION, 28, new Suivi()));
+        assertEquals(0, caisse().reserve());
+        assertEquals(500_000L, comptes.solde(A));
+        assertEquals(500_000, gains.totalDu(A), "la mise est due au joueur");
+        assertInstanceOf(Operation.GainDuCree.class, ecrites().get(ecrites().size() - 1), "sa ligne est remise en base");
+        comptes.refuseDepot = false;
+        gains.connexion(A);
+        assertEquals(1_000_000L, comptes.solde(A));
+        assertEquals(0, gains.totalDu(A));
+    }
+
+    @Test void ecritureEnPanneRefuseAvantTout() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        ecritureSaine = false;
+        Machine m = machine(1);
+        assertEquals(Refus.BASE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
+        assertEquals(0, caisse().reserve());
+        assertEquals(1_000_000L, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+    }
+
+    @Test void joueurPartiPendantLeTourEstPayeUneFoisALaConnexion() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION, 28, suivi);
+        comptes.horsLigne.add(A);
+        horloge.toutFinir();
+        assertEquals(List.of(false), suivi.versements);
+        assertEquals(500_000L, comptes.solde(A));
+        assertFalse(m.occupee());
+        comptes.horsLigne.remove(A);
+        gains.connexion(A);
+        gains.connexion(A);
+        assertEquals(3_000_000L, comptes.solde(A));
+    }
+
+    /** solder() ne fait rien pour un gain déjà payé : la fin rend quand même les verrous (ledger phase 1). */
+    @Test void gainDejaPayeALaConnexionNeBloquePasLaFin() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION, 28, suivi);
+        gains.connexion(A);
+        assertEquals(3_000_000L, comptes.solde(A));
+        horloge.toutFinir();
+        assertFalse(m.occupee());
+        assertEquals(1, suivi.fins.size());
+        assertEquals(List.of(), suivi.versements);
+        assertEquals(3_000_000L, comptes.solde(A));
+    }
+
+    /**
+     * La fin n'attend jamais le versement : avec le vrai écrivain, la suppression du gain dû attend son tour en base, et
+     * pendant ce temps la machine est déjà rendue et le joueur a son résultat. Le versement arrive ensuite, une fois.
+     */
+    @Test void laFinNAttendPasLeVersement() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        List<Operation> base = new java.util.concurrent.CopyOnWriteArrayList<>();
+        Ecrivain lent = new Ecrivain(base::addAll, r -> { }, m -> { });   // pas démarré : rien ne s'écrit encore
+        gains = new GainsDus(lent, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, lent, verrous, confirmations, horloge,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, suivi).accepte());
+        horloge.toutFinir();
+        assertFalse(m.occupee(), "la machine est rendue sans attendre la base");
+        assertEquals(1, suivi.fins.size());
+        assertEquals(List.of(), suivi.versements, "le versement attend la suppression de sa ligne");
+        assertEquals(500_000L, comptes.solde(A));
+        lent.demarrer();
+        lent.vider(Duration.ofSeconds(5));   // écrit tout, puis lance ici les rappels
+        assertEquals(List.of(true), suivi.versements);
+        assertEquals(3_000_000L, comptes.solde(A));
+        assertInstanceOf(Operation.GainDuSolde.class, base.get(base.size() - 1));
+    }
+
+    /**
+     * Le serveur refuse de planifier la fin (plugin en arrêt) : la partie, déjà réglée et écrite, rend ses verrous tout de
+     * suite et son gain reste dû, payé à la prochaine connexion.
+     */
+    @Test void uneFinImpossibleAPlanifierRendLesVerrousEtGardeLeGainDu() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, m -> { });
+        Planificateur refuse = (ticks, action) -> {
+            throw new IllegalStateException("plugin désactivé");
+        };
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, refuse,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertEquals(0, caisse().reserve());
+        assertEquals(2_500_000, gains.totalDu(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("impossible à planifier")), journal.toString());
+        gains.connexion(A);
+        assertEquals(3_000_000L, comptes.solde(A));
+    }
+
+    /** L'écriture de la partie lève : la partie est réglée, la machine n'est pas bloquée pour autant, le journal le dit. */
+    @Test void uneEcritureQuiLeveNeLaissePasLaMachineOccupee() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain casse = Ecrivain.synchronePourTests(lot -> {
+            throw new IllegalStateException("base absente");
+        });
+        gains = new GainsDus(casse, comptes, () -> horloge.ms, m -> { });
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, casse, verrous, confirmations, horloge,
+                Tirage.suite(PERDU), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        assertTrue(journal.stream().anyMatch(l -> l.contains("son écriture a levé")), journal.toString());
+        horloge.toutFinir();
+        assertFalse(m.occupee());
+        assertEquals(0, caisse().reserve());
+    }
+
+    // --- clic maintenu (ruling Q1) ----------------------------------------------------------------------------------
+
+    /**
+     * Clic droit maintenu sur une machine pas encore confirmée : le premier clic demande la confirmation, les répétitions
+     * (toutes les 200 ms) ne confirment pas et ne prennent rien. Relâcher puis recliquer confirme et joue.
+     */
+    @Test void unClicMaintenuNeConfirmePas() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        ServiceParties s = service(PERDU);
+        Machine m = machine(1);
+        assertEquals(Refus.A_CONFIRMER, s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi()).refus());
+        for (int i = 0; i < 5; i++) {
+            horloge.ms += 200;
+            ServiceParties.Resultat r = s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi());
+            assertEquals(Refus.MAINTENU, r.refus(), "répétition " + i);
+            assertTrue(r.refus().muet(), "rien n'est montré au joueur");
+        }
+        assertEquals(1_000_000L, comptes.solde(A));
+        assertEquals(0, caisse().reserve());
+        assertTrue(lots.isEmpty());
+        assertFalse(m.occupee());
+        horloge.ms += 300;
+        assertTrue(s.jouer(A, m, classique(), AVEC_CONFIRMATION, 28, new Suivi()).accepte(), "relâché puis recliqué");
+        assertEquals(500_000L, comptes.solde(A));
+    }
+
+    /**
+     * Pas de partie automatique : un clic maintenu lance une seule partie, même une fois l'animation finie ; il faut
+     * relâcher puis recliquer pour rejouer.
+     */
+    @Test void unClicMaintenuNeRelancePasDePartie() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 2_000_000L);
+        ServiceParties s = service(suite(PERDU, PERDU));
+        Machine m = machine(1);
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte());
+        for (int i = 0; i < 20; i++) {
+            horloge.ms += 200;
+            if (i == 7) {
+                horloge.toutFinir();   // l'animation (1,4 s) se termine pendant que le bouton reste enfoncé
+                assertFalse(m.occupee());
+            }
+            assertEquals(Refus.MAINTENU, s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus(), "répétition " + i);
+        }
+        assertEquals(1, lots.size(), "une seule partie pendant tout le clic maintenu");
+        assertEquals(1_500_000L, comptes.solde(A));
+        horloge.ms += 300;
+        assertTrue(s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).accepte(), "relâché puis recliqué : rejoue");
+        assertEquals(2, lots.size());
+    }
+
+    // --- l'argent ne se crée ni ne se perd -------------------------------------------------------------------------
+
+    /**
+     * Des centaines de parties au hasard (quatre joueurs, deux mises, des joueurs qui partent et reviennent, des
+     * caisses qui s'épuisent) : après chaque action, ce que les joueurs ont gagné ou perdu, plus ce que la caisse a gagné
+     * ou perdu, plus les taxes, plus les gains encore dus, font zéro.
+     */
+    @Test void lArgentNeSeCreeNiNeSePerdSurDeNombreusesParties() throws Exception {
+        Random hasard = new Random(20_261_201L);
+        ServiceParties s = service(borne -> hasard.nextInt(borne));
+        ProfilSous profil = classique();
+        UUID[] joueurs = {A, B, new UUID(2, 3), new UUID(2, 4)};
+        Map<UUID, Long> depart = new HashMap<>();
+        for (UUID j : joueurs) {
+            comptes.soldes.put(j, 5_000_000L);
+            depart.put(j, 5_000_000L);
+        }
+        caisses.de(ILE).deposer(12_000_000);
+        long caisseDepart = 12_000_000;
+        Machine[] machines = {machine(1, 10_000), machine(2, 10_000), machine(3, 100_000)};
+        Map<Refus, Integer> refus = new EnumMap<>(Refus.class);
+        int acceptees = 0, gagnees = 0;
+        for (int tour = 0; tour < 2_000; tour++) {
+            horloge.ms += 100 + hasard.nextInt(400);
+            UUID joueur = joueurs[hasard.nextInt(joueurs.length)];
+            int action = hasard.nextInt(20);
+            if (action == 0) {
+                comptes.horsLigne.add(joueur);
+            } else if (action == 1) {
+                comptes.horsLigne.remove(joueur);
+                gains.connexion(joueur);
+            } else if (action < 6) {
+                horloge.toutFinir();
+            } else {
+                Machine m = machines[hasard.nextInt(machines.length)];
+                ServiceParties.Resultat r = s.jouer(joueur, m, profil, SANS_CONFIRMATION, 28, new Suivi());
+                if (r.accepte()) {
+                    acceptees++;
+                    gagnees += r.gain() > 0 ? 1 : 0;
+                } else {
+                    refus.merge(r.refus(), 1, Integer::sum);
+                }
+            }
+            assertEquals(0, bilan(joueurs, depart, caisseDepart), "au tour " + tour);
+            assertEquals(0, caisse().reserve(), "au tour " + tour);
+        }
+        horloge.toutFinir();
+        for (UUID j : joueurs) {
+            comptes.horsLigne.remove(j);
+            gains.connexion(j);
+        }
+        assertEquals(0, bilan(joueurs, depart, caisseDepart), "à la fin");
+        for (UUID j : joueurs) {
+            assertEquals(0, gains.totalDu(j), "tout est payé");
+        }
+        assertTrue(acceptees > 300 && gagnees > 30 && gagnees < acceptees, acceptees + " parties, " + gagnees + " gagnées");
+        assertTrue(refus.containsKey(Refus.TOUR_EN_COURS) && refus.containsKey(Refus.OCCUPEE), refus.toString());
+        assertTrue(refus.containsKey(Refus.MAINTENU), refus.toString());
+    }
+
+    /** Joueurs + caisse + taxes + gains dus, chacun depuis le départ : zéro si l'argent ne s'est ni créé ni perdu. */
+    long bilan(UUID[] joueurs, Map<UUID, Long> depart, long caisseDepart) {
+        long total = caisse().solde() - caisseDepart;
+        for (UUID j : joueurs) {
+            total += comptes.solde(j) - depart.get(j) + gains.totalDu(j);
+        }
+        for (Operation op : ecrites()) {
+            if (op instanceof Operation.PartieJouee p) {
+                total += p.taxe();
+            }
+        }
+        return total;
+    }
+}

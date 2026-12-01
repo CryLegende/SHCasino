@@ -93,7 +93,7 @@ public final class BaseDeDonnees implements AutoCloseable {
      * {@link VerrouTables.Occupe} si un autre processus le tient déjà : un autre serveur se sert de ces tables.
      */
     public VerrouTables verrouiller(String nom) throws SQLException, VerrouTables.Occupe {
-        return VerrouTables.prendre(connexion(), this.sql, nom, this.jeter);
+        return VerrouTables.prendre(this::connexion, this.sql, nom, this.jeter);
     }
 
     public void creerTables() throws SQLException {
@@ -125,10 +125,11 @@ public final class BaseDeDonnees implements AutoCloseable {
     private final class EcritureSql implements Ecrivain.Cible {
 
         /**
-         * Tout le lot dans une transaction. Si elle échoue, elle est annulée ; si même l'annulation échoue, la connexion
-         * est jetée hors du pool sans repasser en auto-commit (ce qui validerait la moitié du lot déjà envoyée) : en la
-         * perdant, MariaDB annule ce qui n'est pas validé. Une connexion saine retourne au pool, qui remet lui-même
-         * l'auto-commit.
+         * Tout le lot dans une transaction. Si elle échoue, elle est annulée ; si même l'annulation échoue, de quelque façon
+         * que ce soit (exception ou Error du pilote), la connexion est jetée hors du pool sans repasser en auto-commit (ce
+         * qui validerait la moitié du lot déjà envoyée) : en la perdant, MariaDB annule ce qui n'est pas validé. Dans tous
+         * les cas la connexion est fermée, donc jamais perdue pour le pool. Une connexion saine retourne au pool, qui remet
+         * lui-même l'auto-commit.
          */
         @Override
         public void ecrire(List<Operation> lot) throws SQLException {
@@ -151,20 +152,21 @@ public final class BaseDeDonnees implements AutoCloseable {
                 try {
                     c.rollback();
                     annulee = true;
-                } catch (SQLException | RuntimeException deuxieme) {
+                } catch (Throwable deuxieme) {
+                    // même une Error : la connexion doit encore être jetée et fermée, sinon le pool la perd
                     e.addSuppressed(deuxieme);
                     annulee = false;
                 }
                 if (!annulee) {
                     try {
                         jeter.accept(c);
-                    } catch (RuntimeException troisieme) {
+                    } catch (Throwable troisieme) {
                         e.addSuppressed(troisieme);
                     }
                 }
                 try {
                     c.close();
-                } catch (SQLException | RuntimeException quatrieme) {
+                } catch (Throwable quatrieme) {
                     e.addSuppressed(quatrieme);
                 }
                 throw e;

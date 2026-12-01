@@ -37,6 +37,8 @@ class SettingsTest {
         assertEquals("", s.permissionJouer());
         assertTrue(s.confirmationPremierClic());
         assertEquals(5, s.confirmationSecondes());
+        assertEquals(250, s.clicMaintenuMs());
+        assertEquals(300, s.relacheMs());
         assertEquals(12, s.maxOuvertesParIle());
         assertEquals(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), s.mises());
         assertEquals(500_000L, s.miseParDefaut());
@@ -154,6 +156,22 @@ class SettingsTest {
         YamlConfiguration profil = jar();
         profil.set("machines.profil-roulette", " ");
         assertTrue(refus(profil).contains("machines.profil-roulette"));
+    }
+
+    /** Le clic maintenu peut se couper (0) ; le temps de relâche ne descend jamais sous lui. */
+    @Test
+    void lesTempsDuClicMaintenuSeVerifient() throws Exception {
+        YamlConfiguration coupe = jar();
+        coupe.set("jouer.clic-maintenu-ms", 0);
+        coupe.set("jouer.relache-ms", 0);
+        assertEquals(0, Settings.lire(coupe).clicMaintenuMs());
+        YamlConfiguration negatif = jar();
+        negatif.set("jouer.clic-maintenu-ms", -1);
+        assertTrue(refus(negatif).contains("jouer.clic-maintenu-ms"));
+        YamlConfiguration court = jar();
+        court.set("jouer.relache-ms", 200);
+        String refus = refus(court);
+        assertTrue(refus.contains("jouer.relache-ms") && refus.contains("jouer.clic-maintenu-ms"), refus);
     }
 
     @Test

@@ -54,6 +54,8 @@ final class Sql {
     final String prendreVerrou = "SELECT GET_LOCK(?, 0)";
     final String detenteurVerrou = "SELECT IS_USED_LOCK(?)";
     final String libererVerrou = "SELECT RELEASE_LOCK(?)";
+    /** Le numéro MariaDB de la connexion, celui que rend IS_USED_LOCK pour la connexion qui tient le verrou. */
+    final String numeroConnexion = "SELECT CONNECTION_ID()";
     /** La connexion qui tient le verrou ne fait rien de toute la vie du plugin : MariaDB ne doit pas la couper (un an, son maximum). */
     final String garderConnexion = "SET SESSION wait_timeout = 31536000";
 

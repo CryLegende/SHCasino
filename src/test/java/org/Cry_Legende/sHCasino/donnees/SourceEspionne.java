@@ -23,6 +23,12 @@ final class SourceEspionne implements DataSource {
     private final DataSource vraie;
     /** Vrai : {@code rollback()} lève sans rien annuler, comme une connexion qui vient de tomber. */
     volatile boolean annulationImpossible;
+    /** Non nul : {@code rollback()} lève cette Error (pilote cassé) sans rien annuler. */
+    volatile Error erreurAnnulation;
+    /** Vrai : les connexions déjà ouvertes se disent mortes ({@code isValid} rend faux), comme après un redémarrage de MariaDB. */
+    volatile boolean connexionsMortes;
+    /** Vrai : plus aucune connexion ne s'ouvre, comme quand MariaDB ne répond plus. */
+    volatile boolean baseInjoignable;
     final List<String> appels = new CopyOnWriteArrayList<>();
 
     SourceEspionne(DataSource vraie) {
@@ -31,16 +37,30 @@ final class SourceEspionne implements DataSource {
 
     @Override
     public Connection getConnection() throws SQLException {
+        if (this.baseInjoignable) {
+            throw new SQLException("base injoignable", "08S01");
+        }
         Connection c = this.vraie.getConnection();
+        boolean neeApresLaPanne = this.connexionsMortes;
         return (Connection) Proxy.newProxyInstance(SourceEspionne.class.getClassLoader(), new Class<?>[]{Connection.class},
                 (proxy, m, args) -> {
                     switch (m.getName()) {
                         case "rollback" -> {
+                            if (args == null && this.erreurAnnulation != null) {
+                                this.appels.add("rollback en erreur");
+                                throw this.erreurAnnulation;
+                            }
                             if (args == null && this.annulationImpossible) {
                                 this.appels.add("rollback refusé");
                                 throw new SQLException("annulation impossible, connexion perdue", "08S01");
                             }
                             this.appels.add("rollback");
+                        }
+                        case "isValid" -> {
+                            // une connexion ouverte avant la panne meurt avec elle ; celles d'après sont neuves
+                            if (this.connexionsMortes && !neeApresLaPanne) {
+                                return false;
+                            }
                         }
                         case "setAutoCommit" -> this.appels.add("setAutoCommit(" + args[0] + ")");
                         case "commit" -> this.appels.add("commit");

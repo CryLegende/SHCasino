@@ -24,6 +24,19 @@ erreur:
   # {detail} nomme le fichier et le profil refusés
   rechargement-refuse: "&7Rechargement &crefusé&7, la configuration en place reste active. &c{detail}"
 
+# Raisons d'un refus, sous le viseur ; {mise} la mise de la machine
+refus:
+  base: "&cLe casino est en pause&7, la base de données ne répond pas"
+  indisponible: "&7Le casino n'est pas disponible pour l'instant"
+  permission: "&cTu ne peux pas jouer ici"
+  porte: "&7Tu pourras jouer au casino après un peu plus de temps de jeu"
+  membre: "&7Tu es membre de cette île, tu ne joues pas sur ses machines"
+  occupee: "&7Machine occupée"
+  tour-en-cours: "&7Tour en cours"
+  a-confirmer: "&eClique encore pour miser &6{mise}"
+  solde: "&7Il te faut &c{mise} &7Monnaie pour jouer"
+  caisse: "&cCaisse vide&7, la machine ne peut plus payer"
+
 # Journal de la console
 console:
   pret: "SHCasino prêt (base : oui, machines : {machines}, caisses : {caisses}, gains dus : {gains})"
@@ -36,3 +49,6 @@ console:
   machine-illisible: "Machine {id} illisible en base, ignorée ({detail})."
   economie: "Économie Vault trouvée."
   economie-absente: "Aucune économie Vault au démarrage : les gains dus restent dus tant qu'elle n'est pas disponible."
+  # {verrou} = verrou MariaDB des tables
+  verrou-perdu: "Verrou {verrou} des tables perdu, sa connexion MariaDB est tombée ou un autre serveur l'a pris. Aucune partie ni aucun mouvement de caisse n'est accepté tant qu'il n'est pas repris ; nouvel essai à la prochaine partie demandée, une fois par minute au plus."
+  verrou-repris: "Verrou {verrou} des tables repris, les parties reprennent."

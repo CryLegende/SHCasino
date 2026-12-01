@@ -20,13 +20,17 @@ import java.util.Set;
  * sont en centimes de Monnaie, les pourcentages en BigDecimal tels qu'écrits.
  *
  * @param permissionJouer permission qu'il faut pour jouer, vide quand il n'en faut aucune
+ * @param clicMaintenuMs  deux clics d'un joueur sur la même machine à moins de ce temps (millisecondes) viennent d'un clic
+ *                        droit maintenu : le second ne compte pas (0 = tous les clics comptent)
+ * @param relacheMs       après un clic maintenu, temps sans aucun clic (millisecondes) avant qu'un clic compte de nouveau ;
+ *                        jamais plus petit que {@code clicMaintenuMs}
  * @param mises           mises proposées, en centimes, de la plus petite à la plus grande
  * @param refusBaseSecondes une nouvelle partie est refusée quand la plus ancienne écriture en base attend depuis plus
  *                          longtemps que ça (ou dès qu'une écriture échoue)
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
-                       int confirmationSecondes, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
+                       int confirmationSecondes, int clicMaintenuMs, int relacheMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
                        String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
@@ -61,9 +65,16 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             throw new IllegalArgumentException("retour.minimum (" + retourMinimum.toPlainString()
                     + ") ne peut pas dépasser retour.maximum (" + retourMaximum.toPlainString() + ")");
         }
-        return new Settings(serveur, base,texte(c, "jouer.permission").trim(),
+        int clicMaintenu = entier(c, "jouer.clic-maintenu-ms", 0);
+        int relache = entier(c, "jouer.relache-ms", 0);
+        if (relache < clicMaintenu) {
+            throw new IllegalArgumentException("jouer.relache-ms (" + relache + ") ne peut pas être plus petit que "
+                    + "jouer.clic-maintenu-ms (" + clicMaintenu + ")");
+        }
+        return new Settings(serveur, base, texte(c, "jouer.permission").trim(),
                 booleen(c, "jouer.confirmation-premier-clic"),
                 entier(c, "jouer.confirmation-secondes", 1),
+                clicMaintenu, relache,
                 entier(c, "machines.max-ouvertes-par-ile", 1),
                 mises, miseParDefaut,
                 nonVide(c, "machines.profil-machine-a-sous"), nonVide(c, "machines.profil-roulette"),

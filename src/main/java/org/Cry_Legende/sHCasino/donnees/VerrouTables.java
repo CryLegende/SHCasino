@@ -18,11 +18,25 @@ import java.util.function.Consumer;
  * jusqu'à l'arrêt. Un deuxième serveur sur les mêmes tables ne l'obtient pas ({@link Occupe}) et n'ouvre aucune partie.
  * Le verrou se libère à l'arrêt ({@link #close()}), ou tout seul si le processus meurt, puisque sa connexion tombe avec
  * lui.
+ *
+ * <p>Si sa connexion tombe pendant que le plugin tourne (MariaDB redémarrée, connexion coupée), MariaDB rend le verrou
+ * et un autre serveur pourrait le prendre : {@link #toujoursTenu()} le voit, {@link #reprendre()} le reprend si personne
+ * ne l'a pris entre-temps. Ces deux appels font des requêtes : jamais sur le fil du serveur ({@link SanteVerrou} les lance
+ * ailleurs).
  */
-public final class VerrouTables implements AutoCloseable {
+public final class VerrouTables implements AutoCloseable, SanteVerrou.Verrou {
 
     /** Le plus long nom de verrou que MariaDB accepte. */
     static final int LONGUEUR_MAX = 64;
+
+    /** Temps laissé à la connexion du verrou pour dire qu'elle est vivante, et à MariaDB pour dire qui tient le verrou. */
+    private static final int DELAI_CONTROLE_SECONDES = 2;
+
+    /** D'où vient une connexion neuve (le pool de la base). */
+    @FunctionalInterface
+    interface Connexions {
+        Connection ouvrir() throws SQLException;
+    }
 
     /** Un autre processus tient déjà le verrou de ces tables. */
     public static final class Occupe extends Exception {
@@ -45,14 +59,20 @@ public final class VerrouTables implements AutoCloseable {
         }
     }
 
-    private final Connection connexion;
+    private final Connexions connexions;
     private final Sql sql;
     private final String nom;
     private final Consumer<Connection> jeter;
     private final AtomicBoolean ferme = new AtomicBoolean();
+    /** La connexion qui tient le verrou et son numéro MariaDB ; changent seulement quand le verrou est repris. */
+    private Connection connexion;
+    private long numero;
 
-    private VerrouTables(Connection connexion, Sql sql, String nom, Consumer<Connection> jeter) {
+    private VerrouTables(Connexions connexions, Connection connexion, long numero, Sql sql, String nom,
+                         Consumer<Connection> jeter) {
+        this.connexions = connexions;
         this.connexion = connexion;
+        this.numero = numero;
         this.sql = sql;
         this.nom = nom;
         this.jeter = jeter;
@@ -72,26 +92,40 @@ public final class VerrouTables implements AutoCloseable {
     }
 
     /**
-     * Prend le verrou sur {@code connexion}, qui reste alors à lui jusqu'à {@link #close()}. Sans attendre : si un autre
-     * le tient, lève {@link Occupe} ; la connexion est alors rendue, comme après toute erreur.
+     * Prend le verrou sur une connexion de {@code connexions}, qui reste alors à lui jusqu'à {@link #close()}. Sans
+     * attendre : si un autre le tient, lève {@link Occupe} ; la connexion est alors rendue, comme après toute erreur.
      */
-    static VerrouTables prendre(Connection connexion, Sql sql, String nom, Consumer<Connection> jeter)
+    static VerrouTables prendre(Connexions connexions, Sql sql, String nom, Consumer<Connection> jeter)
             throws SQLException, Occupe {
         Objects.requireNonNull(nom, "nom");
+        Connection connexion = connexions.ouvrir();
+        long numero = poser(connexion, sql, nom, jeter);
+        return new VerrouTables(connexions, connexion, numero, sql, nom, jeter);
+    }
+
+    /**
+     * Pose le verrou sur {@code connexion} et rend son numéro MariaDB. En cas d'échec (occupé, erreur), la connexion est
+     * jetée et fermée : elle a pu prendre le verrou avant l'erreur.
+     */
+    private static long poser(Connection connexion, Sql sql, String nom, Consumer<Connection> jeter) throws SQLException, Occupe {
         boolean garde = false;
         try {
-            Long obtenu = nombre(connexion, sql.prendreVerrou, nom);
+            Long obtenu = nombre(connexion, sql.prendreVerrou, nom, 0);
             if (obtenu == null) {
                 throw new SQLException("MariaDB n'a pas pu poser le verrou " + nom);
             }
             if (obtenu != 1) {
-                throw new Occupe(nom, nombre(connexion, sql.detenteurVerrou, nom));
+                throw new Occupe(nom, nombre(connexion, sql.detenteurVerrou, nom, 0));
             }
             try (Statement s = connexion.createStatement()) {
                 s.execute(sql.garderConnexion);
             }
+            Long numero = nombre(connexion, sql.numeroConnexion, null, 0);
+            if (numero == null) {
+                throw new SQLException("MariaDB n'a pas donné le numéro de la connexion du verrou " + nom);
+            }
             garde = true;
-            return new VerrouTables(connexion, sql, nom, jeter);
+            return numero;
         } finally {
             if (!garde) {
                 // la connexion a pu prendre le verrou avant l'erreur : elle ne retourne pas au pool, elle est fermée
@@ -104,14 +138,72 @@ public final class VerrouTables implements AutoCloseable {
         return this.nom;
     }
 
-    /** Rend le verrou et ferme sa connexion ; un deuxième appel ne fait rien. */
+    /**
+     * Vrai si la connexion du verrou est vivante et que MariaDB dit que c'est bien elle qui le tient. Faux sinon, après
+     * {@link #close()}, et aussi quand la question elle-même échoue : sans réponse sûre, le verrou compte comme perdu.
+     * Fait des requêtes : hors du fil du serveur.
+     */
     @Override
-    public void close() {
+    public synchronized boolean toujoursTenu() {
+        if (this.ferme.get()) {
+            return false;
+        }
+        try {
+            if (!this.connexion.isValid(DELAI_CONTROLE_SECONDES)) {
+                return false;
+            }
+            Long detenteur = nombre(this.connexion, this.sql.detenteurVerrou, this.nom, DELAI_CONTROLE_SECONDES);
+            return detenteur != null && detenteur == this.numero;
+        } catch (SQLException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Le verrou est perdu : le reprend, sans attendre, sur sa connexion si elle vit encore, sinon sur une connexion neuve
+     * (l'ancienne est alors jetée). Vrai s'il est repris ; faux si un autre le tient, si la base ne répond pas, ou après
+     * {@link #close()}. Fait des requêtes : hors du fil du serveur.
+     */
+    @Override
+    public synchronized boolean reprendre() {
+        if (this.ferme.get()) {
+            return false;
+        }
+        try {
+            if (this.connexion.isValid(DELAI_CONTROLE_SECONDES)
+                    && Long.valueOf(1).equals(nombre(this.connexion, this.sql.prendreVerrou, this.nom, 0))) {
+                return true;
+            }
+        } catch (SQLException | RuntimeException ignoree) {
+            // l'ancienne connexion ne répond plus : une neuve est essayée
+        }
+        Connection neuve;
+        long numeroNeuf;
+        try {
+            neuve = this.connexions.ouvrir();
+        } catch (SQLException | RuntimeException e) {
+            return false;
+        }
+        try {
+            numeroNeuf = poser(neuve, this.sql, this.nom, this.jeter);
+        } catch (SQLException | Occupe | RuntimeException e) {
+            return false;
+        }
+        Connection ancienne = this.connexion;
+        this.connexion = neuve;
+        this.numero = numeroNeuf;
+        jeterEtFermer(ancienne, this.jeter);
+        return true;
+    }
+
+    /** Rend le verrou et ferme sa connexion ; un deuxième appel ne fait rien. Attend la fin d'un contrôle en cours. */
+    @Override
+    public synchronized void close() {
         if (!this.ferme.compareAndSet(false, true)) {
             return;
         }
         try {
-            nombre(this.connexion, this.sql.libererVerrou, this.nom);
+            nombre(this.connexion, this.sql.libererVerrou, this.nom, 0);
         } catch (SQLException | RuntimeException ignoree) {
             // la connexion fermée juste après rend le verrou de toute façon
         } finally {
@@ -119,9 +211,15 @@ public final class VerrouTables implements AutoCloseable {
         }
     }
 
-    private static Long nombre(Connection connexion, String requete, String nom) throws SQLException {
+    /** Le nombre que rend la requête ({@code nom} en paramètre s'il est donné), null si elle ne rend rien ; délai 0 = aucun. */
+    private static Long nombre(Connection connexion, String requete, String nom, int delaiSecondes) throws SQLException {
         try (PreparedStatement s = connexion.prepareStatement(requete)) {
-            s.setString(1, nom);
+            if (nom != null) {
+                s.setString(1, nom);
+            }
+            if (delaiSecondes > 0) {
+                s.setQueryTimeout(delaiSecondes);
+            }
             try (ResultSet r = s.executeQuery()) {
                 if (!r.next()) {
                     return null;

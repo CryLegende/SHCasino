@@ -43,6 +43,11 @@ public final class Economie {
         return this.vault == null ? 0 : versCentimes(this.vault.getBalance(joueur));
     }
 
+    /**
+     * Prend {@code centimes} au joueur. Vrai quand Vault répond {@code SUCCESS} ; faux sans appeler Vault quand il n'y a pas
+     * d'économie ou que le solde ne suffit pas, et faux pour toute autre réponse (refus, non géré, réponse absente ou sans
+     * type), sans jamais lever pour une réponse mal formée. Une panne du fournisseur (exception) remonte telle quelle.
+     */
     public boolean retirer(OfflinePlayer joueur, long centimes) {
         if (centimes == 0) {
             return true;
@@ -50,10 +55,14 @@ public final class Economie {
         if (this.vault == null || solde(joueur) < centimes) {
             return false;
         }
-        EconomyResponse reponse = this.vault.withdrawPlayer(joueur, versMontant(centimes));
-        return reponse != null && reponse.transactionSuccess();
+        return reussi(this.vault.withdrawPlayer(joueur, versMontant(centimes)));
     }
 
+    /**
+     * Ajoute {@code centimes} au joueur. Vrai quand Vault répond {@code SUCCESS} ; faux sans appeler Vault quand il n'y a
+     * pas d'économie, et faux pour toute autre réponse (refus, non géré, réponse absente ou sans type), sans jamais lever
+     * pour une réponse mal formée. Une panne du fournisseur (exception) remonte telle quelle.
+     */
     public boolean deposer(OfflinePlayer joueur, long centimes) {
         if (centimes == 0) {
             return true;
@@ -61,8 +70,16 @@ public final class Economie {
         if (this.vault == null) {
             return false;
         }
-        EconomyResponse reponse = this.vault.depositPlayer(joueur, versMontant(centimes));
-        return reponse != null && reponse.transactionSuccess();
+        return reussi(this.vault.depositPlayer(joueur, versMontant(centimes)));
+    }
+
+    /**
+     * Seul le type de la réponse compte : {@code SUCCESS} veut dire « fait », même si le montant qu'elle annonce est plus
+     * petit que celui demandé (un fournisseur qui arrondit). Le compter comme refusé referait le versement d'un gain dû
+     * déjà parti, donc le paierait deux fois. Pas de {@code transactionSuccess()} : il lève sur une réponse sans type.
+     */
+    private static boolean reussi(EconomyResponse reponse) {
+        return reponse != null && reponse.type == EconomyResponse.ResponseType.SUCCESS;
     }
 
     static double versMontant(long centimes) {

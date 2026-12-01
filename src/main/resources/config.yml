@@ -50,6 +50,12 @@ jouer:
   confirmation-premier-clic: true
   # Temps laissé pour recliquer et confirmer, en secondes
   confirmation-secondes: 5
+  # Deux clics sur la même machine à moins de ce temps viennent d'un clic droit maintenu : le second ne compte pas, ni pour
+  # confirmer ni pour jouer. En millisecondes, 0 = tous les clics comptent.
+  clic-maintenu-ms: 250
+  # Après un clic maintenu, temps sans aucun clic avant qu'un clic compte de nouveau (le joueur a relâché puis recliqué).
+  # En millisecondes, jamais moins que clic-maintenu-ms.
+  relache-ms: 300
 
 machines:
   # Nombre de machines et de roulettes ouvertes en même temps sur une île

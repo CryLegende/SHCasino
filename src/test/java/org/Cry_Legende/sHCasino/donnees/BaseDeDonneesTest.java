@@ -280,6 +280,28 @@ class BaseDeDonneesTest {
         assertEquals(0, compter("caisses"), "la caisse écrite avant l'échec n'est pas validée");
     }
 
+    /**
+     * N2 : l'annulation lève une Error (pilote cassé). La connexion est quand même jetée hors du pool et fermée, jamais
+     * perdue pour lui, et l'erreur de départ remonte avec celle de l'annulation attachée.
+     */
+    @Test void uneErrorPendantLAnnulationJetteEtFermeQuandMemeLaConnexion() throws SQLException {
+        SourceEspionne source = new SourceEspionne(sourceH2());
+        List<Connection> jetees = new CopyOnWriteArrayList<>();
+        BaseDeDonnees espionnee = BaseDeDonnees.surSource(source, "casino_", jetees::add);
+        try (Connection c = this.base.connexion(); Statement s = c.createStatement()) {
+            s.execute("DROP TABLE casino_gains_dus");
+        }
+        source.erreurAnnulation = new NoClassDefFoundError("org/mariadb/jdbc/Annulation");
+        SQLException refus = assertThrows(SQLException.class, () -> espionnee.cible().ecrire(List.of(
+                new Operation.SoldeCaisse(ILE, 1_000, 1),
+                new Operation.GainDuCree(5, JOUEUR, 750_000, "partie", 42L, 7))));
+        assertTrue(java.util.Arrays.stream(refus.getSuppressed()).anyMatch(t -> t instanceof NoClassDefFoundError),
+                "l'Error de l'annulation reste attachée à l'erreur");
+        assertEquals(List.of("setAutoCommit(false)", "rollback en erreur", "close"), source.appels);
+        assertEquals(1, jetees.size(), "la connexion est sortie du pool");
+        assertEquals(0, compter("caisses"), "la caisse écrite avant l'échec n'est pas validée");
+    }
+
     @Test void uneTransactionReussieRendSaConnexionAuPoolSansLaJeter() throws SQLException {
         SourceEspionne source = new SourceEspionne(sourceH2());
         List<Connection> jetees = new CopyOnWriteArrayList<>();

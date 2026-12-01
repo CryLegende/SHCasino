@@ -2,9 +2,11 @@ package org.Cry_Legende.sHCasino.argent;
 
 import net.milkbowl.vault.economy.Economy;
 import net.milkbowl.vault.economy.EconomyResponse;
+import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.bukkit.OfflinePlayer;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -28,6 +30,10 @@ class ArgentVaultTest {
         double solde;
         EconomyResponse.ResponseType reponse = EconomyResponse.ResponseType.SUCCESS;
         boolean plante;
+        /** Vrai : Vault rend une réponse absente (null). */
+        boolean sansReponse;
+        /** Si positif ou nul : le montant que la réponse annonce, à la place de celui demandé. */
+        double montantAnnonce = -1;
         final List<String> appels = new ArrayList<>();
 
         @Override
@@ -44,7 +50,7 @@ class ArgentVaultTest {
                     if (reponse == EconomyResponse.ResponseType.SUCCESS) {
                         solde -= v;
                     }
-                    return new EconomyResponse(v, solde, reponse, "");
+                    return sansReponse ? null : new EconomyResponse(montantAnnonce >= 0 ? montantAnnonce : v, solde, reponse, "");
                 }
                 case "depositPlayer": {
                     if (plante) {
@@ -54,7 +60,7 @@ class ArgentVaultTest {
                     if (reponse == EconomyResponse.ResponseType.SUCCESS) {
                         solde += v;
                     }
-                    return new EconomyResponse(v, solde, reponse, "");
+                    return sansReponse ? null : new EconomyResponse(montantAnnonce >= 0 ? montantAnnonce : v, solde, reponse, "");
                 }
                 default:
                     throw new UnsupportedOperationException(m.getName());
@@ -150,5 +156,64 @@ class ArgentVaultTest {
         assertFalse(a.enLigne(J));
         enLigne.add(J);
         assertTrue(a.enLigne(J));
+    }
+
+    /**
+     * Seul le type de la réponse compte : SUCCESS veut dire fait, même si la réponse annonce un montant plus petit que
+     * celui demandé. Le compter comme refusé remettrait dû un gain déjà versé, qui serait payé deux fois.
+     */
+    @Test
+    void unSuccesQuiAnnonceUnMontantPlusPetitCompteCommeFait() {
+        banque.solde = 10.0;
+        banque.montantAnnonce = 0.5;
+        ArgentVault a = argent(true);
+        assertTrue(a.deposer(J, 300));
+        assertTrue(a.retirer(J, 300));
+    }
+
+    /** Une réponse sans type (fournisseur mal écrit) ne lève pas : c'est un refus. */
+    @Test
+    void uneReponseSansTypeEstUnRefusSansLever() {
+        banque.solde = 10.0;
+        banque.reponse = null;
+        ArgentVault a = argent(true);
+        assertFalse(a.deposer(J, 300));
+        assertFalse(a.retirer(J, 300));
+        assertEquals(10.0, banque.solde, 1e-9);
+    }
+
+    @Test
+    void uneReponseAbsenteEstUnRefus() {
+        banque.solde = 10.0;
+        banque.reponse = EconomyResponse.ResponseType.FAILURE;
+        banque.sansReponse = true;
+        ArgentVault a = argent(true);
+        assertFalse(a.deposer(J, 300));
+        assertFalse(a.retirer(J, 300));
+    }
+
+    @Test
+    void unNonGereEstUnRefus() {
+        banque.reponse = EconomyResponse.ResponseType.NOT_IMPLEMENTED;
+        assertFalse(argent(true).deposer(J, 300));
+        assertEquals(0, banque.solde, 1e-9);
+    }
+
+    /** Hors du fil du serveur, rien n'est échangé : la vérification passe avant tout appel à Vault. */
+    @Test
+    void horsDuFilDuServeurVaultNEstPasAppele() throws Exception {
+        Field retenu = FilPrincipal.class.getDeclaredField("fil");
+        retenu.setAccessible(true);
+        banque.solde = 10.0;
+        ArgentVault a = argent(true);
+        retenu.set(null, new Thread(() -> { }));
+        try {
+            assertThrows(IllegalStateException.class, () -> a.retirer(J, 300));
+            assertThrows(IllegalStateException.class, () -> a.deposer(J, 300));
+        } finally {
+            retenu.set(null, null);
+        }
+        assertTrue(banque.appels.isEmpty(), banque.appels.toString());
+        assertEquals(10.0, banque.solde, 1e-9);
     }
 }

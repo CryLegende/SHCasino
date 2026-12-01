@@ -16,6 +16,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -44,6 +46,7 @@ public class VerrouTablesTest {
             s.execute("CREATE ALIAS GET_LOCK FOR '" + ici + ".getLock'");
             s.execute("CREATE ALIAS IS_USED_LOCK FOR '" + ici + ".isUsedLock'");
             s.execute("CREATE ALIAS RELEASE_LOCK FOR '" + ici + ".releaseLock'");
+            s.execute("CREATE ALIAS CONNECTION_ID FOR '" + ici + ".connectionId'");
         }
         this.source = new SourceEspionne(h2);
         this.jetees = new CopyOnWriteArrayList<>();
@@ -74,6 +77,11 @@ public class VerrouTablesTest {
     public static Long isUsedLock(Connection c, String nom) {
         Integer tenu = TENUS.get(nom);
         return tenu == null ? null : tenu.longValue();
+    }
+
+    /** CONNECTION_ID() : le numéro de la session, celui que rend IS_USED_LOCK pour elle. */
+    public static Long connectionId(Connection c) throws SQLException {
+        return (long) session(c);
     }
 
     /** RELEASE_LOCK(nom) : 1 rendu, 0 tenu par une autre, NULL inconnu. */
@@ -136,5 +144,71 @@ public class VerrouTablesTest {
         String autre = VerrouTables.nom(prefixe, "b".repeat(63) + "c");
         assertEquals(VerrouTables.LONGUEUR_MAX, autre.length());
         assertTrue(!longue.equals(autre), "deux bases longues qui ne diffèrent qu'à la fin gardent deux verrous");
+    }
+
+    // --- verrou perdu pendant que le plugin tourne (ruling Q8) -----------------------------------------------------
+
+    @Test void unVerrouTenuSeVoitTenu() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        assertTrue(verrou.toujoursTenu());
+        assertTrue(verrou.toujoursTenu(), "le contrôle ne change rien");
+        verrou.close();
+    }
+
+    /** Un autre a le verrou (le nôtre a été rendu entre-temps) : perdu, et il ne se reprend pas tant que l'autre le tient. */
+    @Test void unVerrouPrisParUnAutreEstPerduEtNeSeReprendPas() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        Integer nous = TENUS.get("casino_minecraft");
+        TENUS.put("casino_minecraft", 99_999);
+        assertFalse(verrou.toujoursTenu());
+        assertFalse(verrou.reprendre(), "l'autre serveur le tient");
+        assertEquals(99_999, TENUS.get("casino_minecraft"));
+        assertFalse(verrou.toujoursTenu());
+        TENUS.remove("casino_minecraft");
+        assertTrue(verrou.reprendre(), "rendu par l'autre : repris sur la connexion du verrou, toujours vivante");
+        assertTrue(verrou.toujoursTenu());
+        assertEquals(nous, TENUS.get("casino_minecraft"), "repris par la connexion du verrou, gardée");
+        assertEquals(1, this.jetees.size(), "seule la connexion neuve de l'essai refusé est sortie du pool");
+        verrou.close();
+    }
+
+    /**
+     * La connexion du verrou tombe (MariaDB redémarrée) : MariaDB a rendu le verrou. Le contrôle le voit perdu, la reprise
+     * le pose sur une connexion neuve et jette l'ancienne, et le contrôle suivant le voit tenu par la neuve.
+     */
+    @Test void uneConnexionTombeeEstRemplaceeEtLeVerrouRepris() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        Integer avant = TENUS.get("casino_minecraft");
+        this.source.connexionsMortes = true;
+        TENUS.remove("casino_minecraft");
+        assertFalse(verrou.toujoursTenu());
+        assertTrue(verrou.reprendre());
+        assertEquals(1, this.jetees.size(), "l'ancienne connexion est sortie du pool");
+        assertTrue(TENUS.containsKey("casino_minecraft"));
+        assertNotEquals(avant, TENUS.get("casino_minecraft"), "tenu par la connexion neuve");
+        assertTrue(verrou.toujoursTenu());
+        verrou.close();
+        assertNull(TENUS.get("casino_minecraft"), "rendu à l'arrêt par la connexion neuve");
+    }
+
+    @Test void uneBaseInjoignableNeReprendRienEtNeLevePas() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        this.source.connexionsMortes = true;
+        this.source.baseInjoignable = true;
+        TENUS.remove("casino_minecraft");
+        assertFalse(verrou.toujoursTenu());
+        assertFalse(verrou.reprendre());
+        assertFalse(TENUS.containsKey("casino_minecraft"));
+        this.source.baseInjoignable = false;
+        assertTrue(verrou.reprendre(), "la base revient : repris");
+        verrou.close();
+    }
+
+    @Test void apresLArretRienNeSeControleNiNeSeReprend() throws Exception {
+        VerrouTables verrou = this.base.verrouiller("casino_minecraft");
+        verrou.close();
+        assertFalse(verrou.toujoursTenu());
+        assertFalse(verrou.reprendre());
+        assertNull(TENUS.get("casino_minecraft"), "pas repris après l'arrêt");
     }
 }

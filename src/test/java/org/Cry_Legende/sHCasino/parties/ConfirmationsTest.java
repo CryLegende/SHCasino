@@ -1,0 +1,130 @@
+package org.Cry_Legende.sHCasino.parties;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ConfirmationsTest {
+
+    static final UUID A = new UUID(2, 1), B = new UUID(2, 2);
+    /** Un clic droit maintenu se répète tous les 4 ticks (200 ms) ; les valeurs livrées dans config.yml. */
+    static final long REPETITION = 200, MAINTIEN = 250, RELACHE = 300;
+    final AtomicLong maintenant = new AtomicLong(1_000);
+    final Confirmations c = new Confirmations(maintenant::get);
+
+    @Test void unSeulClicNeConfirmePas() {
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+    }
+
+    @Test void secondClicDansLaFenetrePuisChaqueClicJoue() {
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+        maintenant.addAndGet(5_000);
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000));
+        maintenant.addAndGet(600_000);
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000), "confirmée jusqu'au départ du joueur");
+    }
+
+    @Test void secondClicTropTardRedemande() {
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+        maintenant.addAndGet(5_001);
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+        maintenant.addAndGet(1_000);
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000));
+    }
+
+    @Test void uneAutreMiseRedemande() {
+        c.confirmer(A, 1, 500_000, 5_000);
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000));
+        assertFalse(c.confirmer(A, 1, 2_500_000, 5_000), "le propriétaire a changé la mise");
+    }
+
+    @Test void chaqueMachineEtChaqueJoueurASaConfirmation() {
+        c.confirmer(A, 1, 500_000, 5_000);
+        c.confirmer(A, 1, 500_000, 5_000);
+        assertFalse(c.confirmer(A, 2, 500_000, 5_000));
+        assertFalse(c.confirmer(B, 1, 500_000, 5_000));
+    }
+
+    @Test void departEtMachineRetireeEffacent() {
+        c.confirmer(A, 1, 500_000, 5_000);
+        c.confirmer(A, 1, 500_000, 5_000);
+        c.oublier(A);
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+        c.confirmer(B, 3, 500_000, 5_000);
+        c.confirmer(B, 3, 500_000, 5_000);
+        c.oublierMachine(3);
+        assertFalse(c.confirmer(B, 3, 500_000, 5_000));
+    }
+
+    // --- clic maintenu (ruling Q1) ----------------------------------------------------------------------------------
+
+    /** Le premier clic d'un clic maintenu compte, ses répétitions non, aussi longtemps qu'il dure. */
+    @Test void lesRepetitionsDUnClicMaintenuNeComptentPas() {
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE), "le premier clic est un vrai clic");
+        for (int i = 0; i < 50; i++) {
+            maintenant.addAndGet(REPETITION);
+            assertFalse(c.compte(A, 1, MAINTIEN, RELACHE), "répétition " + i);
+        }
+    }
+
+    /** Relâcher puis recliquer : le clic compte dès qu'il suit le dernier de 300 ms au moins, pas avant. */
+    @Test void relacherPuisRecliquerCompte() {
+        c.compte(A, 1, MAINTIEN, RELACHE);
+        maintenant.addAndGet(REPETITION);
+        assertFalse(c.compte(A, 1, MAINTIEN, RELACHE));
+        maintenant.addAndGet(299);
+        assertFalse(c.compte(A, 1, MAINTIEN, RELACHE), "299 ms après le dernier clic maintenu : toujours maintenu");
+        maintenant.addAndGet(RELACHE);
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE), "300 ms sans clic : relâché puis recliqué");
+        maintenant.addAndGet(MAINTIEN);
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE), "hors clic maintenu, 250 ms suffisent entre deux clics");
+    }
+
+    /** Deux vrais clics espacés de 250 ms ou plus comptent tous les deux ; à 249 ms le second est un clic maintenu. */
+    @Test void lePremierEcartDecideDuClicMaintenu() {
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE));
+        maintenant.addAndGet(MAINTIEN);
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE));
+        maintenant.addAndGet(MAINTIEN - 1);
+        assertFalse(c.compte(A, 1, MAINTIEN, RELACHE));
+    }
+
+    /** Un clic maintenu ne vaut que pour son joueur et sa machine. */
+    @Test void leClicMaintenuEstParJoueurEtParMachine() {
+        c.compte(A, 1, MAINTIEN, RELACHE);
+        assertTrue(c.compte(A, 2, MAINTIEN, RELACHE), "même joueur, autre machine");
+        assertTrue(c.compte(B, 1, MAINTIEN, RELACHE), "même machine, autre joueur");
+        assertFalse(c.compte(A, 1, MAINTIEN, RELACHE));
+    }
+
+    /** Un clic maintenu ne confirme jamais : le service ne demande la confirmation qu'aux clics qui comptent. */
+    @Test void unClicMaintenuNeConfirmePas() {
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE));
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000), "premier clic : à confirmer");
+        for (int i = 0; i < 10; i++) {
+            maintenant.addAndGet(REPETITION);
+            assertFalse(c.compte(A, 1, MAINTIEN, RELACHE), "maintenu : n'arrive jamais à confirmer");
+        }
+        maintenant.addAndGet(RELACHE);
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE));
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000), "relâché puis recliqué dans la fenêtre : confirmé");
+    }
+
+    @Test void sansClicMaintenuToutCompte() {
+        assertTrue(c.compte(A, 1, 0, 0));
+        assertTrue(c.compte(A, 1, 0, 0), "même instant");
+    }
+
+    @Test void departEtMachineRetireeOublientLesClics() {
+        c.compte(A, 1, MAINTIEN, RELACHE);
+        c.oublier(A);
+        assertTrue(c.compte(A, 1, MAINTIEN, RELACHE), "le joueur est revenu : son premier clic compte");
+        c.compte(B, 3, MAINTIEN, RELACHE);
+        c.oublierMachine(3);
+        assertTrue(c.compte(B, 3, MAINTIEN, RELACHE));
+    }
+}

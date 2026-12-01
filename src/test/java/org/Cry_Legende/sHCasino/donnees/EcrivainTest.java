@@ -271,15 +271,16 @@ class EcrivainTest {
         AtomicInteger rappels = new AtomicInteger();
         Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add, VITE);
         e.demarrer();
+        Operation cree = new Operation.GainDuCree(6, new java.util.UUID(1, 2), 750_000, "partie", 9L, 1_000L);
         e.ajouter(g(5), rappels::incrementAndGet);
-        e.ajouter(new Operation.GainDuCree(6, new java.util.UUID(1, 2), 750_000, "partie", 9L, 1_000L));
+        e.ajouter(cree);
         long debut = System.nanoTime();
         e.vider(Duration.ofMillis(300));
         assertTrue(Duration.ofNanos(System.nanoTime() - debut).toSeconds() < 5, "vider rend la main après le délai");
         assertEquals(0, rappels.get(), "un rappel dont l'écriture a échoué ne tourne pas");
-        assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=5]")), avertissements.toString());
-        assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuCree[id=6")
-                && m.contains("montant=750000")), "l'opération est dans le journal, de quoi la refaire à la main");
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains(g(5).toString())), avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains(cree.toString())),
+                "l'opération entière est dans le journal, de quoi la refaire à la main : " + avertissements);
         attendre(() -> e.etatDuFil() == Thread.State.TERMINATED, "le fil s'arrête");
     }
 
@@ -382,7 +383,7 @@ class EcrivainTest {
         assertSame(Thread.currentThread(), fil.get(), "sur le fil qui appelle vider");
         assertTrue(ecritAvant.get(), "après l'écriture");
         assertEquals(List.of(g(11)), cible.ecrites, "aucun nouveau lot ne part une fois le délai écoulé");
-        assertTrue(avertissements.stream().noneMatch(m -> m.contains("id=11]")), "rien de faux sur le lot validé : " + avertissements);
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains(g(11).toString())), "rien de faux sur le lot validé : " + avertissements);
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=12]")), avertissements.toString());
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=13]")), avertissements.toString());
         assertTrue(avertissements.stream().noneMatch(m -> m.contains("peut-être")), avertissements.toString());
@@ -398,8 +399,9 @@ class EcrivainTest {
         Ecrivain e = new Ecrivain(cible, serveur::add, avertissements::add, VITE, Duration.ofMillis(100));
         AtomicInteger rappels = new AtomicInteger();
         // les deux premières opérations sont dans la file avant le départ : elles partent ensemble, dans le même lot
+        Operation cree = new Operation.GainDuCree(22, new java.util.UUID(1, 2), 1_000, "partie", null, 5L);
         e.ajouter(g(21), rappels::incrementAndGet);
-        e.ajouter(new Operation.GainDuCree(22, new java.util.UUID(1, 2), 1_000, "partie", null, 5L), rappels::incrementAndGet);
+        e.ajouter(cree, rappels::incrementAndGet);
         e.demarrer();
         assertTrue(cible.enRoute.await(5, java.util.concurrent.TimeUnit.SECONDS));
         e.ajouter(g(23));
@@ -409,11 +411,11 @@ class EcrivainTest {
         assertEquals(0, rappels.get(), "sans réponse sûre, aucun rappel");
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("rappel non lancé")
                 && m.contains("GainDuSolde[id=21]")), avertissements.toString());
-        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuCree[id=22")),
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains(cree.toString())),
                 avertissements.toString());
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=23]")),
                 avertissements.toString());
-        assertTrue(avertissements.stream().noneMatch(m -> m.contains("peut-être") && m.contains("id=23]")), avertissements.toString());
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains("peut-être") && m.contains(g(23).toString())), avertissements.toString());
         int avant = avertissements.size();
         cible.liberer();
         attendre(() -> avertissements.size() > avant, "le lot validé trop tard est journalisé");
@@ -422,7 +424,7 @@ class EcrivainTest {
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("écrite après la fin de l'attente")
                 && m.contains("GainDuSolde[id=21]")), avertissements.toString());
         assertTrue(avertissements.stream().anyMatch(m -> m.contains("écrite après la fin de l'attente")
-                && m.contains("GainDuCree[id=22")), avertissements.toString());
+                && m.contains(cree.toString())), avertissements.toString());
         assertTrue(serveur.isEmpty(), "rien n'est confié au planificateur après l'arrêt");
         assertEquals(0, rappels.get());
     }

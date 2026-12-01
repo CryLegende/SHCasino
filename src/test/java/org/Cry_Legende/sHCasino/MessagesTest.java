@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHCasino;
 
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -79,13 +80,37 @@ class MessagesTest {
         Map<String, String> valeurs = Map.of("machines", "3", "caisses", "2", "gains", "1", "detail", "refus", "tables", "casino_",
                 "base", "mc_casino_Opale", "verrou", "casino_mc_casino_Opale", "connexion", "42", "id", "7");
         for (String cle : List.of("console.pret", "console.pret-sans-base", "console.base-impossible", "console.base-occupee",
-                "console.lecture-impossible", "console.economie", "console.economie-absente", "console.machine-illisible")) {
+                "console.lecture-impossible", "console.economie", "console.economie-absente", "console.machine-illisible",
+                "console.verrou-perdu", "console.verrou-repris")) {
             String texte = messages.brut(cle, valeurs);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains("{"), cle + " : " + texte);
         }
         String occupee = messages.brut("console.base-occupee", valeurs);
         assertTrue(occupee.contains("casino_mc_casino_Opale") && occupee.contains("42") && occupee.contains("mc_casino_Opale"), occupee);
+    }
+
+    @Test
+    void chaqueRefusASonTexteLivre(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        for (Refus r : Refus.values()) {
+            if (r.muet()) {
+                continue;
+            }
+            assertFalse(messages.brut(r.cle(), Map.of("mise", "5 000")).isEmpty(), r.cle());
+        }
+        assertTrue(messages.brut(Refus.A_CONFIRMER.cle(), Map.of("mise", "5 000")).contains("5 000"));
+        assertTrue(messages.brut(Refus.SOLDE.cle(), Map.of("mise", "5 000")).contains("5 000"));
+    }
+
+    /** Le refus d'un clic maintenu ne se montre pas : il n'a pas de texte, il est ignoré. */
+    @Test
+    void seulLeClicMaintenuEstMuet() {
+        for (Refus r : Refus.values()) {
+            assertEquals(r == Refus.MAINTENU, r.muet(), r.name());
+        }
+        assertEquals("refus.tour-en-cours", Refus.TOUR_EN_COURS.cle());
+        assertEquals("refus.a-confirmer", Refus.A_CONFIRMER.cle());
     }
 
     @Test
