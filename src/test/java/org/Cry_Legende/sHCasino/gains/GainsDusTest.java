@@ -808,10 +808,35 @@ class GainsDusTest {
         assertTrue(journal.stream().anyMatch(l -> l.contains("gain dû " + nouveaux.get(0).id() + " pas inscrit en base")
                 && l.contains(J.toString()) && l.contains("20 000")), journal.toString());
         assertTrue(journal.stream().anyMatch(l -> l.contains(String.valueOf(tenu.id())) && l.contains("redémarrage")), journal.toString());
+        // la ligne du jeton n'a jamais été écrite ici : le journal ne dit pas qu'elle « reste en base » sans condition
+        assertTrue(journal.stream().anyMatch(l -> l.contains(String.valueOf(tenu.id())) && l.contains("si elles ont été écrites")),
+                journal.toString());
         List<Boolean> rappels = new ArrayList<>();
         gains.rendre(tenu.id(), rappels::add);
         assertTrue(rappels.isEmpty(), "le jeton réglé ne se rend plus en mémoire");
         gains.connexion(J);
         assertTrue(banque.depots.isEmpty(), "rien ne se paie sans écriture");
+    }
+
+    /**
+     * Un gain existe tant qu'il n'est pas versé (tenu, dû ou en cours) : une manche de roulette sait ainsi qu'un gagnant revenu
+     * pendant la bille a déjà été payé à sa connexion.
+     */
+    @Test void duDitSiUnGainAttendEncoreSonVersement() {
+        Banc b = new Banc();
+        GainsDus.GainDu tenu = b.gains.tenir(J, 500_000, "jeton");
+        GainsDus.GainDu gain = b.gains.creer(J, 700_000, "partie", 5L);
+        assertTrue(b.gains.du(tenu.id()));
+        assertTrue(b.gains.du(gain.id()));
+        assertFalse(b.gains.du(gain.id() + 12_345), "un numéro inconnu");
+        b.banque.enLigne = false;
+        b.gains.solder(gain.id(), ok -> { });
+        assertTrue(b.gains.du(gain.id()), "le joueur est absent : le gain attend sa connexion");
+        b.banque.enLigne = true;
+        b.gains.connexion(J);
+        assertFalse(b.gains.du(gain.id()), "versé à la connexion");
+        assertTrue(b.gains.du(tenu.id()), "un jeton tenu n'est pas payé à la connexion");
+        b.gains.rendre(tenu.id(), ok -> { });
+        assertFalse(b.gains.du(tenu.id()));
     }
 }

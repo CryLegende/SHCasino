@@ -62,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.logging.Level;
 
 /** Machines à sous et roulettes en décorations, jouées par les visiteurs des îles. */
@@ -805,13 +806,38 @@ public final class SHCasino extends JavaPlugin {
     /**
      * Fil du serveur : ce qu'une machine doit oublier avant de quitter le registre ; ses symboles partent de chez les joueurs
      * et le jeu qui l'anime s'y arrête aussi. Le jeu est celui gardé sur la machine, pas celui de modeles.yml aujourd'hui :
-     * un modèle retiré ou renommé par l'équipe n'empêche pas de rendre les jetons d'une manche.
+     * un modèle retiré ou renommé par l'équipe n'empêche pas de rendre les jetons d'une manche. Chaque étape est gardée à
+     * part (voir {@link #retraitGarde}) : rien ne lève d'ici.
      */
     void avantRetrait(Machine machine) {
-        this.affichage.retirer(machine);
-        this.confirmations.oublierMachine(machine.id());
-        for (Jeu jeu : jeuxDuRetrait(machine, this.jeux)) {
-            jeu.retrait(machine);
+        retraitGarde(machine, () -> this.affichage.retirer(machine), () -> this.confirmations.oublierMachine(machine.id()),
+                this.jeux, (ligne, e) -> getLogger().log(Level.WARNING, ligne, e));
+    }
+
+    /**
+     * Les étapes du retrait d'une machine, chacune gardée à part : l'effacement de ses symboles, l'oubli de ses confirmations,
+     * puis le retrait de chacun de ses jeux ({@link #jeuxDuRetrait}). Une étape qui lève (exception, ou classe introuvable
+     * après un échange de jar) est dite une fois dans {@code journal} et n'empêche pas les suivantes : ni l'affichage ni un
+     * autre jeu ne retiennent les jetons qu'un jeu doit rendre.
+     */
+    static void retraitGarde(Machine machine, Runnable affichage, Runnable confirmations, Jeux jeux,
+                             BiConsumer<String, Throwable> journal) {
+        garde(machine, "l'effacement de ses symboles", affichage, journal);
+        garde(machine, "l'oubli de ses confirmations", confirmations, journal);
+        for (Jeu jeu : jeuxDuRetrait(machine, jeux)) {
+            garde(machine, "le retrait du jeu « " + jeu.id() + " »", () -> jeu.retrait(machine), journal);
+        }
+    }
+
+    private static void garde(Machine machine, String etape, Runnable action, BiConsumer<String, Throwable> journal) {
+        try {
+            action.run();
+        } catch (RuntimeException | LinkageError e) {
+            try {
+                journal.accept("machine " + machine.id() + " retirée, " + etape + " a échoué, la suite du retrait continue", e);
+            } catch (RuntimeException ignoree) {
+                // un journal qui échoue n'arrête pas le retrait
+            }
         }
     }
 

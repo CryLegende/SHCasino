@@ -29,6 +29,15 @@ public final class Jeux {
         return id == null ? Optional.empty() : Optional.ofNullable(this.parId.get(id));
     }
 
+    /**
+     * Le jeu qui fait tourner cette machine : celui gardé sur elle à sa pose ou à son chargement, comme pour son retrait, pour
+     * qu'une partie et son remboursement passent toujours par le même jeu ; {@code jeuDuModele} (celui que modeles.yml nomme
+     * aujourd'hui) seulement quand la machine ne connaît pas le sien. Vide pour un jeu sans moteur.
+     */
+    public Optional<Jeu> du(Machine machine, String jeuDuModele) {
+        return de(machine.jeu() != null ? machine.jeu() : jeuDuModele);
+    }
+
     public Collection<Jeu> tous() {
         return List.copyOf(this.parId.values());
     }

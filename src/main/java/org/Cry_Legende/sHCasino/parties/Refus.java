@@ -27,6 +27,10 @@ public enum Refus {
     SOLDE,
     /** La caisse de l'île ne couvre pas le plus gros gain possible. */
     CAISSE,
+    /** Roulette : le joueur a déjà posé sur cette manche tous les jetons permis (roulette.jetons-max-par-joueur). */
+    JETONS_MAX,
+    /** Roulette : « Rien ne va plus », la bille tourne ou le numéro sorti se montre ; les mises reprennent à la manche suivante. */
+    MISES_FERMEES,
     /**
      * Le clic vient d'un clic droit maintenu (le jeu répète le clic tout seul tant que le bouton est enfoncé) : il ne
      * compte pas, et rien n'est montré, ni texte ni son.

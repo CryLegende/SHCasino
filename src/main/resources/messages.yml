@@ -77,6 +77,10 @@ refus:
   a-confirmer: "&eClique encore pour miser &6{mise}"
   solde: "&7Il te faut &c{mise} &7Monnaie pour jouer"
   caisse: "&cCaisse vide&7, la machine ne peut plus payer"
+  # Roulette : le joueur a déjà posé tous les jetons permis sur cette manche (roulette.jetons-max-par-joueur)
+  jetons-max: "&7Tu as déjà posé tous tes jetons sur cette manche"
+  # Roulette : « Rien ne va plus », la bille tourne ou le numéro sorti se montre
+  mises-fermees: "&cRien ne va plus&7, attends la manche suivante"
 
 # Sous le viseur, quand une machine ne se pose pas, ne se casse pas ou ne se règle plus
 sous-titres:

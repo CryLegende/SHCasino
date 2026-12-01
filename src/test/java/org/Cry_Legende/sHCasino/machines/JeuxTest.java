@@ -55,4 +55,26 @@ class JeuxTest {
         assertThrows(IllegalArgumentException.class, () -> jeux.enregistrer(jeu("")));
         assertThrows(IllegalArgumentException.class, () -> jeux.enregistrer(jeu(null)));
     }
+
+    /**
+     * Un clic joue le jeu gardé sur la machine, le même que son retrait : un modèle dont l'équipe change le jeu à chaud ne
+     * sépare pas la partie du remboursement. Le jeu du modèle ne sert qu'à une machine qui ne connaît pas le sien.
+     */
+    @Test
+    void unClicJoueLeJeuGardeSurLaMachine() {
+        Jeux jeux = new Jeux();
+        Jeu sous = jeu(Modeles.MACHINE_A_SOUS);
+        Jeu roulette = jeu(Modeles.ROULETTE);
+        jeux.enregistrer(sous);
+        jeux.enregistrer(roulette);
+        assertSame(roulette, jeux.du(machine(Modeles.ROULETTE), Modeles.MACHINE_A_SOUS).orElseThrow());
+        assertSame(sous, jeux.du(machine(null), Modeles.MACHINE_A_SOUS).orElseThrow());
+        assertTrue(jeux.du(machine(null), null).isEmpty());
+        assertTrue(jeux.du(machine("duel"), Modeles.ROULETTE).isEmpty(), "un jeu gardé sans moteur reste une décoration");
+    }
+
+    static Machine machine(String jeu) {
+        return new Machine(4, new CleBloc("superiorworld", 4, 64, 0), "casino_table_roulette", new java.util.UUID(1, 1), true,
+                500_000, "europeenne", null, Machine.RecordGain.AUCUN, 0L, jeu);
+    }
 }

@@ -57,7 +57,8 @@ public final class Aiguillage implements Listener {
         }
         Modele modele = machine == null ? null : this.plugin.modeles().get(machine.modele());
         Role role = modele == null ? null : this.plugin.acces().role(joueur, machine.ile()).orElse(null);
-        Optional<Jeu> jeu = modele == null ? Optional.empty() : this.plugin.jeux().de(modele.jeu());
+        // le jeu gardé sur la machine, le même que celui de son retrait (modeles.yml rechargé à chaud ne les sépare pas)
+        Optional<Jeu> jeu = modele == null ? Optional.empty() : this.plugin.jeux().du(machine, modele.jeu());
         Routage.Action action = Routage.decider(new Routage.Situation(pret, modele != null, role,
                 machine != null && machine.ouverte(), jeu.isPresent(), clic.accroupi()));
         switch (action) {

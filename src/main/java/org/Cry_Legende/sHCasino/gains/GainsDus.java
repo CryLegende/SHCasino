@@ -23,10 +23,11 @@ import java.util.function.LongSupplier;
  * Les gains que les joueurs n'ont pas encore reçus. Une mise est prise dès le clic ; le gain, lui, est d'abord inscrit
  * en base comme « dû », puis payé une seule fois, et seulement après que cette ligne a disparu de la base.
  *
- * <p>Pour chaque gain, trois états : <b>dû</b> (en base et en mémoire, personne ne le paie), <b>en cours</b> (la ligne
- * est en train d'être supprimée en base, le versement suit dès que c'est validé), puis <b>payé</b> (il n'existe plus
- * nulle part). Un gain en cours est ignoré par tout autre appel : deux connexions rapprochées ou deux {@link #solder}
- * du même numéro ne le paient donc jamais deux fois.
+ * <p>Pour chaque gain, quatre états : <b>tenu</b> (un jeton de roulette encore sur la table, voir plus bas : personne ne le
+ * paie), <b>dû</b> (en base et en mémoire, personne ne le paie encore), <b>en cours</b> (la ligne est en train d'être
+ * supprimée en base, le versement suit dès que c'est validé), puis <b>payé</b> (il n'existe plus nulle part). Un gain en
+ * cours est ignoré par tout autre appel : deux connexions rapprochées ou deux {@link #solder} du même numéro ne le paient
+ * donc jamais deux fois.
  *
  * <p>Un jeton de roulette posé pendant qu'une manche est ouverte est un gain <b>tenu</b> ({@link #tenir}) : en base, une
  * ligne de gain dû ordinaire ; en mémoire, ni la connexion ni {@link #solder} ne le paient, il est encore sur la table. La
@@ -205,7 +206,8 @@ public final class GainsDus {
         if (!ecrit) {
             if (!ids.isEmpty()) {
                 dire("jetons tenus " + ids + " réglés sans que le règlement soit inscrit en base, l'écriture est arrêtée : leurs"
-                        + " lignes restent en base, ils seront rendus à la connexion après le redémarrage");
+                        + " lignes, si elles ont été écrites, restent en base, ils seront rendus à la connexion après le"
+                        + " redémarrage");
             }
             for (GainDu gain : gains) {
                 direPasInscrit(gain);
@@ -346,6 +348,16 @@ public final class GainsDus {
             }
         }
         return total;
+    }
+
+    /**
+     * Vrai tant que ce gain n'est pas versé : tenu, dû ou en cours de paiement. Faux une fois versé, ou pour un numéro
+     * inconnu. Une manche de roulette s'en sert à la fin de la bille : un gagnant revenu pendant qu'elle roulait a déjà été
+     * payé par sa connexion.
+     */
+    public boolean du(long id) {
+        FilPrincipal.verifier("lecture d'un gain dû");
+        return this.lignes.containsKey(id);
     }
 
     /** Le nombre de gains pas encore payés, tous joueurs confondus. */

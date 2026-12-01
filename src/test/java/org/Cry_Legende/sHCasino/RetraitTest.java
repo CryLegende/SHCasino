@@ -9,9 +9,11 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,10 +27,14 @@ class RetraitTest {
     static final UUID ILE = new UUID(1, 1);
 
     static Jeu jeu(String id) {
+        return jeu(id, machine -> { });
+    }
+
+    static Jeu jeu(String id, Consumer<Machine> retrait) {
         return new Jeu() {
             public String id() { return id; }
             public void clic(Player joueur, Machine machine, Modele modele) { }
-            public void retrait(Machine machine) { }
+            public void retrait(Machine machine) { retrait.accept(machine); }
         };
     }
 
@@ -62,5 +68,35 @@ class RetraitTest {
     @Test
     void unJeuSansMoteurNAppellePersonne() {
         assertTrue(SHCasino.jeuxDuRetrait(table("duel"), jeux).isEmpty());
+    }
+
+    /** Un jeu qui lève en oubliant sa machine n'empêche pas un autre de rendre ses jetons ; la panne est dite une fois. */
+    @Test
+    void unJeuQuiLeveNEmpechePasLesAutres() {
+        List<Machine> rendues = new ArrayList<>();
+        Jeux deux = new Jeux();
+        deux.enregistrer(jeu("casse", machine -> { throw new IllegalStateException("panne du jeu"); }));
+        deux.enregistrer(jeu(Modeles.ROULETTE, rendues::add));
+        List<String> journal = new ArrayList<>();
+        Machine table = table(null);
+        SHCasino.retraitGarde(table, () -> { }, () -> { }, deux, (ligne, e) -> journal.add(ligne + " / " + e.getMessage()));
+        assertEquals(List.of(table), rendues);
+        assertEquals(1, journal.size(), journal.toString());
+        assertTrue(journal.get(0).contains("casse") && journal.get(0).contains("panne du jeu") && journal.get(0).contains("9"),
+                journal.get(0));
+    }
+
+    /** L'affichage et les confirmations qui lèvent n'empêchent pas le jeu de rendre ses jetons (le rendu ne bloque jamais un jeu). */
+    @Test
+    void lAffichageQuiLeveNEmpechePasLeRemboursement() {
+        List<Machine> rendues = new ArrayList<>();
+        Jeux un = new Jeux();
+        un.enregistrer(jeu(Modeles.ROULETTE, rendues::add));
+        List<String> journal = new ArrayList<>();
+        Machine table = table(Modeles.ROULETTE);
+        SHCasino.retraitGarde(table, () -> { throw new IllegalStateException("paquets"); },
+                () -> { throw new NoClassDefFoundError("Confirmations"); }, un, (ligne, e) -> journal.add(ligne));
+        assertEquals(List.of(table), rendues);
+        assertEquals(2, journal.size(), journal.toString());
     }
 }

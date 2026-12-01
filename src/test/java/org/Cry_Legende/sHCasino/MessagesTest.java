@@ -249,6 +249,21 @@ class MessagesTest {
         assertTrue(messages.brut(Refus.SOLDE.cle(), Map.of("mise", "5 000")).contains("5 000"));
     }
 
+    /** Les deux refus de la roulette sont livrés, sans « label : texte », en tutoyant. */
+    @Test
+    void lesRefusDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {
+        Messages messages = depuis(dossier, "{}\n");
+        assertEquals("refus.jetons-max", Refus.JETONS_MAX.cle());
+        assertEquals("refus.mises-fermees", Refus.MISES_FERMEES.cle());
+        for (Refus r : List.of(Refus.JETONS_MAX, Refus.MISES_FERMEES)) {
+            String texte = messages.brut(r.cle(), Map.of());
+            assertFalse(texte.isEmpty(), r.cle());
+            assertFalse(texte.contains(":"), r.cle() + " : " + texte);
+            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), r.cle() + " : " + texte);
+            assertFalse(r.muet(), r.cle());
+        }
+    }
+
     /** Le refus d'un clic maintenu ne se montre pas : il n'a pas de texte, il est ignoré. */
     @Test
     void seulLeClicMaintenuEstMuet() {
