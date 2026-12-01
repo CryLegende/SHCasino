@@ -16,6 +16,7 @@ import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
 import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
 
 import java.util.ArrayList;
@@ -46,9 +47,11 @@ public final class MenuProprietaire extends Menu {
 
     private final SHCasino plugin;
     private final Machine machine;
-    /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au réglage suivant ; null sinon. */
+    /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au clic suivant dans le menu ; null sinon. */
     private String boutonRefuse;
     private Component raison;
+    /** Nombre de fois que le menu a été dessiné : dit si un clic l'a déjà redessiné. */
+    private int dessins;
 
     public MenuProprietaire(SHCasino plugin, Machine machine) {
         super(plugin.menuProprietaire().lignes(), plugin.messages().texte("menus.proprietaire.titre",
@@ -95,6 +98,7 @@ public final class MenuProprietaire extends Menu {
 
     /** Pose chaque bouton depuis l'état actuel : un réglage change, le menu se redessine sans se fermer. */
     private void dessiner() {
+        this.dessins++;
         ConfigMenu c = this.plugin.menuProprietaire();
         Messages t = this.plugin.messages();
         Map<String, String> v = variables();
@@ -118,6 +122,34 @@ public final class MenuProprietaire extends Menu {
                 t.lignes("menus.proprietaire.caisse.description", v)), e -> caisse((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
                 e -> e.getWhoClicked().closeInventory());
+    }
+
+    /** Un clic dans le menu, en haut. */
+    @Override
+    void clicEnHaut(InventoryClickEvent evenement) {
+        effacerRaison(evenement, () -> super.clicEnHaut(evenement));
+    }
+
+    /** Un clic dans l'inventaire du joueur, sous le menu. */
+    @Override
+    protected void clicEnBas(InventoryClickEvent evenement) {
+        effacerRaison(evenement, () -> super.clicEnBas(evenement));
+    }
+
+    /**
+     * Le clic suivant, où qu'il soit dans le menu, efface la raison du dernier refus : elle ne reste pas sur le bouton une
+     * fois lue. Si ce clic ne redessine pas le menu lui-même (ou pose une nouvelle raison), le menu se redessine sans elle.
+     */
+    private void effacerRaison(InventoryClickEvent evenement, Runnable clic) {
+        boolean affichee = this.raison != null;
+        this.raison = null;
+        this.boutonRefuse = null;
+        int avant = this.dessins;
+        clic.run();
+        if (affichee && this.dessins == avant
+                && evenement.getWhoClicked().getOpenInventory().getTopInventory().getHolder(false) == this) {
+            dessiner();
+        }
     }
 
     /**
@@ -181,10 +213,12 @@ public final class MenuProprietaire extends Menu {
         retour(joueur, "mise", this.plugin.reglages().changerMise(this.machine, this.plugin.settings().mises(), precedente));
     }
 
-    /** Un réglage fait redessine le menu ; un réglage refusé montre sa raison sur le bouton cliqué, avec le son « refus ». */
+    /**
+     * Un réglage fait redessine le menu ; un réglage refusé montre sa raison sur le bouton cliqué, avec le son « refus »,
+     * jusqu'au clic suivant dans le menu.
+     */
     private void retour(Player joueur, String bouton, Reglages.Issue issue) {
         if (issue.ok()) {
-            this.raison = null;
             this.plugin.sons().jouer(joueur, "clic");
             dessiner();
             return;

@@ -133,4 +133,46 @@ class RetoursTest {
         assertEquals(1, f.joueur().titres.size());
         assertEquals(List.of("ENTITY_VILLAGER_NO"), f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
+
+    /**
+     * Même raison, autre mise, 100 ms plus tard : c'est un autre texte, il se montre (le joueur doit lire la mise du moment,
+     * par exemple quand le propriétaire vient de la changer ou d'une machine à l'autre).
+     */
+    @Test void laMemeRaisonAvecUneAutreMiseSeMontre(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "5 000"));
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
+        assertEquals(2, f.joueur().titres.size());
+        assertEquals("Il te faut 25 000 Monnaie pour jouer", texte(f.joueur().titres.get(1)));
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
+        assertEquals(2, f.joueur().titres.size(), "le même texte, encore à l'écran, ne se remontre pas");
+    }
+
+    /**
+     * La mise à confirmer se montre toujours, même texte compris : deux machines à la même mise, 100 ms d'écart, ou une
+     * machine à 5 000 puis une à 25 000 ; chaque fois avec le son « clic ».
+     */
+    @Test void laMiseAConfirmerSeMontreToujoursDUneMachineALAutre(@TempDir File dossier) throws Exception {
+        Fixture f = fixture(dossier);
+        f.retours().refus(f.joueur().joueur, Refus.A_CONFIRMER, Map.of("mise", "5 000"));   // machine A
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.A_CONFIRMER, Map.of("mise", "5 000"));   // machine B, même mise
+        f.ms()[0] += 100;
+        f.retours().refus(f.joueur().joueur, Refus.A_CONFIRMER, Map.of("mise", "25 000"));  // machine C
+        assertEquals(3, f.joueur().titres.size());
+        assertEquals("Clique encore pour miser 25 000", texte(f.joueur().titres.get(2)));
+        assertEquals(List.of("ui.button.click", "ui.button.click", "ui.button.click"),
+                f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
+    }
+
+    /** Deux textes pareils donnent la même clé de comparaison, quel que soit l'ordre des valeurs ; deux textes différents non. */
+    @Test void leTexteComparéTientCompteDesValeurs() {
+        assertEquals(Retours.texte("refus.solde", Map.of("mise", "5 000", "x", "1")),
+                Retours.texte("refus.solde", new java.util.LinkedHashMap<>(java.util.Map.of("x", "1", "mise", "5 000"))));
+        org.junit.jupiter.api.Assertions.assertNotEquals(Retours.texte("refus.solde", Map.of("mise", "5 000")),
+                Retours.texte("refus.solde", Map.of("mise", "25 000")));
+        org.junit.jupiter.api.Assertions.assertNotEquals(Retours.texte("refus.solde", Map.of()), Retours.texte("refus.caisse", Map.of()));
+    }
 }

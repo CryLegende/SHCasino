@@ -260,7 +260,8 @@ public final class PontBdc implements Listener {
         return bdc == null || !bdc.isEnabled() ? null : bdc.getCustomBlockService();
     }
 
-    private static Location lieu(World monde, CleBloc bloc) {
+    /** Le lieu d'un bloc tel que BDC l'attend : centre du bloc en x et z, bas du bloc en y. */
+    public static Location lieu(World monde, CleBloc bloc) {
         return new Location(monde, bloc.x() + 0.5, bloc.y(), bloc.z() + 0.5);
     }
 

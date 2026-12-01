@@ -2,6 +2,7 @@ package org.Cry_Legende.sHCasino.rendu;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.title.Title;
+import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.bukkit.entity.Player;
@@ -9,6 +10,7 @@ import org.bukkit.entity.Player;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 import java.util.function.LongSupplier;
@@ -17,16 +19,18 @@ import java.util.function.Supplier;
 /**
  * Ce que voit et entend le joueur qui regarde une machine : une ligne sous le viseur (le sous-titre), jamais dans le chat,
  * puis le son de la charte. Un refus donne toujours sa raison au même endroit ; seul le refus d'un clic maintenu ne montre
- * rien. Un même refus ne se remontre au même joueur qu'une fois passé {@code jouer.refus-intervalle-ms} : le texte est
- * encore à l'écran, et un clic droit maintenu ou des clics rapides ne rejouent pas le son à chaque clic. Ne sert que sur le
- * fil du serveur : un clic reçu sur le fil d'une région passe d'abord par le fil du serveur.
+ * rien. Un texte exactement pareil au dernier montré à ce joueur (même raison, mêmes valeurs) ne se remontre qu'une fois
+ * passé {@code jouer.refus-intervalle-ms} : il est encore à l'écran, et des clics rapides ne rejouent pas le son à chaque
+ * clic. Un texte différent se montre toujours tout de suite, et la mise à confirmer (« Clique encore pour miser … »)
+ * toujours : le joueur doit lire la mise qu'il va payer. Ne sert que sur le fil du serveur : un clic reçu sur le fil d'une
+ * région passe d'abord par le fil du serveur.
  */
 public final class Retours {
 
     private static final Title.Times RAPIDE = Title.Times.times(Duration.ZERO, Duration.ofMillis(1200), Duration.ofMillis(300));
 
-    /** Le dernier refus montré à un joueur (sa clé de messages.yml) et quand, en millisecondes. */
-    private record Montre(String cle, long quand) {
+    /** Le dernier texte montré à un joueur (sa clé de messages.yml et ses valeurs) et quand, en millisecondes. */
+    private record Montre(String texte, long quand) {
     }
 
     private final Supplier<Messages> messages;
@@ -57,7 +61,12 @@ public final class Retours {
      * joueur il y a moins de l'intervalle non plus.
      */
     public void refus(Player joueur, Refus refus, Map<String, String> variables) {
-        if (refus.muet() || !aMontrer(joueur, refus.cle())) {
+        FilPrincipal.verifier("refus montré à un joueur");
+        if (refus.muet()) {
+            return;
+        }
+        boolean aMontrer = aMontrer(joueur, refus.cle(), variables);
+        if (!aMontrer && refus != Refus.A_CONFIRMER) {
             return;
         }
         sousTitre(joueur, refus.cle(), variables);
@@ -69,7 +78,8 @@ public final class Retours {
      * une machine qu'on ne gère plus) : sous le viseur avec le son « refus », pas plus souvent que l'intervalle.
      */
     public void avertir(Player joueur, String cle, Map<String, String> variables) {
-        if (!aMontrer(joueur, cle)) {
+        FilPrincipal.verifier("avertissement montré à un joueur");
+        if (!aMontrer(joueur, cle, variables)) {
             return;
         }
         sousTitre(joueur, cle, variables);
@@ -78,18 +88,30 @@ public final class Retours {
 
     /** Le joueur s'en va : on oublie ce qu'on lui a montré. */
     public void oublier(UUID joueur) {
+        FilPrincipal.verifier("oubli des refus d'un joueur");
         this.montres.remove(joueur);
     }
 
-    /** Vrai si ce texte peut se montrer maintenant : un autre que le dernier, ou le même une fois l'intervalle passé. */
-    private boolean aMontrer(Player joueur, String cle) {
+    /**
+     * Vrai si ce texte peut se montrer maintenant : un autre que le dernier (clé ou valeurs), ou le même une fois
+     * l'intervalle passé. Le texte rendu vrai devient le dernier montré.
+     */
+    private boolean aMontrer(Player joueur, String cle, Map<String, String> variables) {
         long maintenant = this.horloge.getAsLong();
         UUID id = joueur.getUniqueId();
+        String texte = texte(cle, variables);
         Montre avant = this.montres.get(id);
-        if (avant != null && avant.cle().equals(cle) && maintenant - avant.quand() < this.intervalleMs.getAsInt()) {
+        if (avant != null && avant.texte().equals(texte) && maintenant - avant.quand() < this.intervalleMs.getAsInt()) {
             return false;
         }
-        this.montres.put(id, new Montre(cle, maintenant));
+        this.montres.put(id, new Montre(texte, maintenant));
         return true;
+    }
+
+    /** La clé et ses valeurs, rangées par nom : deux textes pareils donnent la même chaîne, deux textes différents non. */
+    static String texte(String cle, Map<String, String> variables) {
+        StringBuilder texte = new StringBuilder(cle);
+        new TreeMap<>(variables).forEach((nom, valeur) -> texte.append('\u0000').append(nom).append('=').append(valeur));
+        return texte.toString();
     }
 }

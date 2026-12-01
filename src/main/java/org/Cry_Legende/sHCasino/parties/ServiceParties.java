@@ -439,7 +439,8 @@ public final class ServiceParties {
         }
         if (gainDu != null) {
             try {
-                this.gains.solder(gainDu, verse -> suites.versement(fin, verse));
+                // déjà dans l'historique des parties : pas de ligne de console par partie gagnée (un versement refusé en a une)
+                this.gains.solder(gainDu, false, verse -> suites.versement(fin, verse));
             } catch (RuntimeException e) {
                 dire("gain dû " + gainDu + " de la partie " + fin.partieId() + " pas payé à la fin (" + e
                         + "), il reste dû jusqu'à la prochaine connexion");

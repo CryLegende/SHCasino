@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Les animations BDC d'une machine, jouées par SHCasino : celle du clic quand la machine n'est qu'une décoration, celle de
@@ -26,6 +27,8 @@ public final class Animation {
     private static final Set<String> SIGNALES = ConcurrentHashMap.newKeySet();
     /** Une panne de BDC pendant l'animation d'une décoration, déjà signalée (une fois). */
     private static final AtomicBoolean PANNE_DECORATION = new AtomicBoolean();
+    /** Les modèles dont l'animation de partie a fait lever BDC, déjà signalés (une fois chacun). */
+    private static final Set<String> PANNES_PARTIE = ConcurrentHashMap.newKeySet();
 
     private Animation() {
     }
@@ -55,22 +58,40 @@ public final class Animation {
      * machine. Rend faux quand BDC ne la joue pas. {@code avertir} reçoit alors la clé de messages.yml de la ligne de
      * console à écrire, une seule fois par modèle et par raison : {@code console.animation-absente} quand le modèle n'a
      * pas cette animation (ou qu'elle tourne en boucle), {@code console.animation-sans-bloc} quand BDC ne dessine pas ce
-     * bloc (pas dessiné par paquets, ou rendu éteint).
+     * bloc (pas dessiné par paquets, ou rendu éteint). Une panne de BDC ne remonte pas : la partie est déjà réglée, elle
+     * se joue sans animation, et {@code panne} reçoit l'exception une fois par modèle.
      */
-    public static boolean partie(CleBloc bloc, Modele modele, Consumer<String> avertir) {
+    public static boolean partie(CleBloc bloc, Modele modele, Consumer<String> avertir, Consumer<RuntimeException> panne) {
         DisplayRenderer rendu = rendu();
         Block b = bloc(bloc);
+        return jouer(rendu == null || b == null ? null : () -> rendu.play(b, modele.animation(), null), modele.id(), avertir, panne);
+    }
+
+    /**
+     * Le cœur de {@link #partie}, sans serveur : {@code lancer} joue l'animation (null : pas de rendu ou pas de bloc).
+     * Rend vrai si elle joue ; ne lève jamais.
+     */
+    static boolean jouer(Supplier<DisplayRenderer.PlayResult> lancer, String modele, Consumer<String> avertir,
+                         Consumer<RuntimeException> panne) {
         String raison;
-        if (rendu == null || b == null) {
+        if (lancer == null) {
             raison = SANS_BLOC;
         } else {
-            DisplayRenderer.PlayResult r = rendu.play(b, modele.animation(), null);
+            DisplayRenderer.PlayResult r;
+            try {
+                r = lancer.get();
+            } catch (RuntimeException e) {
+                if (PANNES_PARTIE.add(modele)) {
+                    panne.accept(e);
+                }
+                return false;
+            }
             if (r == DisplayRenderer.PlayResult.PLAYED) {
                 return true;
             }
             raison = r == DisplayRenderer.PlayResult.NO_BLOCK ? SANS_BLOC : ABSENTE;
         }
-        if (SIGNALES.add(modele.id() + "/" + raison)) {
+        if (SIGNALES.add(modele + "/" + raison)) {
             avertir.accept(raison);
         }
         return false;

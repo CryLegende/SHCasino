@@ -10,8 +10,8 @@ import org.Cry_Legende.sHCasino.machines.Jeu;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Reperes;
-import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -85,16 +85,17 @@ public final class Aiguillage implements Listener {
         if (pont == null || monde == null || !this.plugin.modeles().containsKey(clic.modele())) {
             return null;
         }
-        Location lieu = new Location(monde, clic.bloc().x() + 0.5, clic.bloc().y(), clic.bloc().z() + 0.5);
-        Optional<AccesIle.Ile> ile = this.plugin.acces().ileA(lieu);
+        Optional<AccesIle.Ile> ile = this.plugin.acces().ileA(PontBdc.lieu(monde, clic.bloc()));
         if (ile.isEmpty() || this.plugin.acces().role(joueur, ile.get().id()).orElse(Role.VISITEUR) != Role.GESTIONNAIRE) {
             return null;
         }
-        if (!Reperes.auSol(clic.face())) {
+        // BDC ne donne pas toujours la face : sans elle, le modèle est pris pour posé au sol
+        BlockFace face = clic.face() == null ? BlockFace.UP : clic.face();
+        if (!Reperes.auSol(face)) {
             this.plugin.retours().avertir(joueur, "sous-titres.pas-au-sol", Map.of());
             return null;
         }
-        return pont.enregistrer(clic.modele(), clic.bloc(), clic.face()).orElse(null);
+        return pont.enregistrer(clic.modele(), clic.bloc(), face).orElse(null);
     }
 
     @EventHandler

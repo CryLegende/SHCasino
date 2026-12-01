@@ -608,4 +608,24 @@ class GainsDusTest {
         assertEquals(List.of(false), encore, "pas coincé « en cours » : un nouvel essai repart et est rappelé (ici l'écriture "
                 + "est arrêtée, il reste dû)");
     }
+
+    /**
+     * Le gain d'une partie payé à la fin de son animation n'écrit pas de ligne de console (il est dans l'historique des
+     * parties) ; payé à la connexion, il en écrit une ; un versement refusé en écrit toujours une.
+     */
+    @Test void unGainPayeALaFinNEcritPasDeLigneMaisALaConnexionOui() {
+        Banc b = new Banc();
+        GainsDus.GainDu fin = b.gains.creer(J, 750_000, "partie", 42L);
+        b.gains.solder(fin.id(), false, ok -> { });
+        assertEquals(List.of(750_000L), b.banque.depots);
+        assertTrue(b.journal.stream().noneMatch(l -> l.contains("versé")), b.journal.toString());
+        GainsDus.GainDu connexion = b.gains.creer(J, 500_000, "partie", 43L);
+        b.gains.connexion(J);
+        assertEquals(List.of(750_000L, 500_000L), b.banque.depots);
+        assertEquals(1, b.journal.stream().filter(l -> l.contains("gain dû " + connexion.id() + " versé")).count(), b.journal.toString());
+        b.banque.refuse = true;
+        GainsDus.GainDu refuse = b.gains.creer(J, 100, "partie", 44L);
+        b.gains.solder(refuse.id(), false, ok -> { });
+        assertEquals(1, b.journal.stream().filter(l -> l.contains("gain dû " + refuse.id() + " non versé")).count(), b.journal.toString());
+    }
 }

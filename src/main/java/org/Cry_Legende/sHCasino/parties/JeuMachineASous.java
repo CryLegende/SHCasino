@@ -16,6 +16,7 @@ import org.bukkit.entity.Player;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.StringJoiner;
+import java.util.logging.Level;
 
 /**
  * La machine à sous jouée par un visiteur. Un clic passe la permission de jouer et la porte du temps de jeu
@@ -64,7 +65,9 @@ public final class JeuMachineASous implements Jeu {
             return;
         }
         Animation.partie(machine.bloc(), modele, cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle,
-                Map.of("modele", modele.id(), "animation", modele.animation()))));
+                Map.of("modele", modele.id(), "animation", modele.animation()))),
+                e -> this.plugin.getLogger().log(Level.WARNING, "animation de partie de " + modele.id()
+                        + " pas jouée par BlockDisplayCreator, la partie se joue sans (signalé une seule fois)", e));
     }
 
     @Override

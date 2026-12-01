@@ -129,9 +129,18 @@ public final class GainsDus {
      * refusé, ou joueur absent : il sera payé à sa prochaine connexion).
      *
      * <p>Un numéro inconnu, déjà payé ou en cours de paiement ne fait rien, et {@code apres} n'est pas appelé : seul l'appel
-     * qui lance le paiement est rappelé.
+     * qui lance le paiement est rappelé. Le versement fait écrit une ligne à la console.
      */
     public void solder(long id, Consumer<Boolean> apres) {
+        solder(id, true, apres);
+    }
+
+    /**
+     * Comme {@link #solder(long, Consumer)} ; {@code ligneSiVerse} faux : un versement fait n'écrit pas de ligne à la console
+     * (le gain d'une partie payé à la fin de son animation, déjà dans l'historique des parties). Un versement refusé ou en
+     * panne écrit toujours la sienne.
+     */
+    public void solder(long id, boolean ligneSiVerse, Consumer<Boolean> apres) {
         FilPrincipal.verifier("paiement d'un gain dû");
         Objects.requireNonNull(apres, "apres");
         Ligne ligne = this.lignes.get(id);
@@ -145,7 +154,7 @@ public final class GainsDus {
         }
         ligne.etat = Etat.EN_COURS;
         try {
-            if (!this.ecrivain.ajouter(new Operation.GainDuSolde(id), () -> verser(ligne, apres))) {
+            if (!this.ecrivain.ajouter(new Operation.GainDuSolde(id), () -> verser(ligne, ligneSiVerse, apres))) {
                 // l'écriture est arrêtée : la suppression n'est pas partie, la ligne reste en base et le gain reste dû
                 ligne.etat = Etat.DU;
                 dire("gain dû " + id + " non payé à " + ligne.gain.joueur() + ", " + Prix.ecrire(ligne.gain.montant())
@@ -229,7 +238,7 @@ public final class GainsDus {
      * plus être réécrite : jamais de gain coincé « en cours » sans trace. Une {@link VirtualMachineError} (mémoire
      * épuisée…) est traitée de même, puis repart.
      */
-    private void verser(Ligne ligne, Consumer<Boolean> apres) {
+    private void verser(Ligne ligne, boolean ligneSiVerse, Consumer<Boolean> apres) {
         GainDu gain = ligne.gain;
         boolean verse = false;
         String cause = "";
@@ -245,8 +254,10 @@ public final class GainsDus {
         }
         if (verse) {
             this.lignes.remove(gain.id());
-            dire("gain dû " + gain.id() + " versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
-                    + gain.raison());
+            if (ligneSiVerse) {
+                dire("gain dû " + gain.id() + " versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
+                        + gain.raison());
+            }
         } else {
             ligne.etat = Etat.DU;
             String valeur = Prix.ecrire(gain.montant()) + " pour " + gain.raison() + cause;
