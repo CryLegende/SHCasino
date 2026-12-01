@@ -1,0 +1,229 @@
+package org.Cry_Legende.sHCasino.gains;
+
+import org.Cry_Legende.sHCasino.FilPrincipal;
+import org.Cry_Legende.sHCasino.donnees.Ecrivain;
+import org.Cry_Legende.sHCasino.donnees.Identifiants;
+import org.Cry_Legende.sHCasino.donnees.Lectures;
+import org.Cry_Legende.sHCasino.donnees.Operation;
+import org.Cry_Legende.sHCasino.prix.Prix;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.TreeMap;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+/**
+ * Les gains que les joueurs n'ont pas encore reçus. Une mise est prise dès le clic ; le gain, lui, est d'abord inscrit
+ * en base comme « dû », puis payé une seule fois, et seulement après que cette ligne a disparu de la base.
+ *
+ * <p>Pour chaque gain, trois états : <b>dû</b> (en base et en mémoire, personne ne le paie), <b>en cours</b> (la ligne
+ * est en train d'être supprimée en base, le versement suit dès que c'est validé), puis <b>payé</b> (il n'existe plus
+ * nulle part). Un gain en cours est ignoré par tout autre appel : deux connexions rapprochées ou deux {@link #solder}
+ * du même numéro ne le paient donc jamais deux fois.
+ *
+ * <p>L'ordre qui protège l'argent est celui de l'écrivain : {@link Operation.GainDuSolde} est écrit et validé, puis
+ * seulement le versement part, sur le fil du serveur. Un arrêt brutal entre les deux perd au plus ce versement ; il ne
+ * le fait jamais payer deux fois. Si le versement échoue, la ligne est réécrite avec le même numéro, la même partie et
+ * la même date, et le gain reste dû jusqu'à la prochaine tentative (la prochaine connexion du joueur).
+ *
+ * <p>Ne sert que sur le fil du serveur : l'argent et l'état des gains ne se touchent pas ailleurs.
+ */
+public final class GainsDus {
+
+    /** Ce que le plugin sait faire de l'argent d'un joueur : l'ajouter à son compte, savoir s'il est là. */
+    public interface Versement {
+        /** Ajoute {@code montant} (centimes) au compte du joueur ; faux si l'économie refuse ou si le joueur doit être en ligne et ne l'est plus. */
+        boolean deposer(UUID joueur, long montant);
+
+        boolean enLigne(UUID joueur);
+    }
+
+    /**
+     * Un gain dû. {@code partie} est la partie qui l'a fait naître (absente pour un remboursement), {@code cree} la date de sa
+     * création en millisecondes ; ils survivent aux versements refusés.
+     */
+    public record GainDu(long id, UUID joueur, long montant, String raison, Long partie, long cree) {
+        public GainDu {
+            Objects.requireNonNull(joueur, "joueur");
+            Objects.requireNonNull(raison, "raison");
+            if (montant <= 0) {
+                throw new IllegalArgumentException("un gain dû doit être positif (" + montant + " centimes lus)");
+            }
+        }
+    }
+
+    private enum Etat { DU, EN_COURS }
+
+    private static final class Ligne {
+        final GainDu gain;
+        Etat etat = Etat.DU;
+
+        Ligne(GainDu gain) {
+            this.gain = gain;
+        }
+    }
+
+    private final Ecrivain ecrivain;
+    private final Versement versement;
+    private final LongSupplier horloge;
+    private final Consumer<String> journal;
+    /** Les gains pas encore payés, du plus ancien numéro au plus récent (c'est l'ordre dans lequel on les paie). */
+    private final Map<Long, Ligne> lignes = new TreeMap<>();
+
+    public GainsDus(Ecrivain ecrivain, Versement versement, LongSupplier horloge, Consumer<String> journal) {
+        this.ecrivain = Objects.requireNonNull(ecrivain, "ecrivain");
+        this.versement = Objects.requireNonNull(versement, "versement");
+        this.horloge = Objects.requireNonNull(horloge, "horloge");
+        this.journal = Objects.requireNonNull(journal, "journal");
+    }
+
+    /** Inscrit un gain dû : il est gardé en mémoire et sa ligne part en base. {@code partie} peut être absent. */
+    public GainDu creer(UUID joueur, long montant, String raison, Long partie) {
+        FilPrincipal.verifier("création d'un gain dû");
+        GainDu gain = new GainDu(Identifiants.prochain(), joueur, montant, raison, partie, this.horloge.getAsLong());
+        this.lignes.put(gain.id(), new Ligne(gain));
+        ecrire(gain);
+        return gain;
+    }
+
+    /**
+     * Paie le gain : sa ligne est supprimée en base, puis, une fois la suppression validée et sur le fil du serveur,
+     * l'argent est versé. {@code apres} reçoit vrai si le joueur a bien été payé, faux si le gain reste dû (versement
+     * refusé, ou joueur absent : il sera payé à sa prochaine connexion).
+     *
+     * <p>Un numéro inconnu, déjà payé ou en cours de paiement ne fait rien, et {@code apres} n'est pas appelé : seul l'appel
+     * qui lance le paiement est rappelé.
+     */
+    public void solder(long id, Consumer<Boolean> apres) {
+        FilPrincipal.verifier("paiement d'un gain dû");
+        Objects.requireNonNull(apres, "apres");
+        Ligne ligne = this.lignes.get(id);
+        if (ligne == null || ligne.etat != Etat.DU) {
+            return;
+        }
+        if (!this.versement.enLigne(ligne.gain.joueur())) {
+            // la ligne reste en base : le joueur sera payé quand il se reconnectera
+            rappeler(apres, false);
+            return;
+        }
+        ligne.etat = Etat.EN_COURS;
+        try {
+            this.ecrivain.ajouter(new Operation.GainDuSolde(id), () -> verser(ligne, apres));
+        } catch (RuntimeException e) {
+            // la suppression n'est pas partie : le gain est toujours dû, tel quel
+            if (this.lignes.get(id) == ligne && ligne.etat == Etat.EN_COURS) {
+                ligne.etat = Etat.DU;
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Reprend les gains que la base garde, au démarrage, avant que quiconque joue. Un gain déjà connu en mémoire est laissé
+     * tel quel (jamais remis à « dû » alors qu'il se paie) ; une ligne illisible est journalisée et ignorée, sans bloquer
+     * les autres.
+     */
+    public void charger(List<Lectures.GainDuLu> lus) {
+        FilPrincipal.verifier("chargement des gains dus");
+        for (Lectures.GainDuLu lu : lus) {
+            if (this.lignes.containsKey(lu.id())) {
+                continue;
+            }
+            try {
+                this.lignes.put(lu.id(), new Ligne(new GainDu(lu.id(), lu.joueur(), lu.montant(), lu.raison(), lu.partie(), lu.cree())));
+            } catch (RuntimeException e) {
+                dire("gain dû " + lu.id() + " illisible, ignoré (" + e.getMessage() + ")");
+            }
+        }
+    }
+
+    /** Paie tout ce que le joueur attend, du plus ancien gain au plus récent ; ce qui est déjà en cours de paiement est laissé. */
+    public void connexion(UUID joueur) {
+        FilPrincipal.verifier("gains dus à la connexion");
+        Objects.requireNonNull(joueur, "joueur");
+        if (!this.versement.enLigne(joueur)) {
+            return;
+        }
+        List<Long> aPayer = new ArrayList<>();
+        for (Ligne ligne : this.lignes.values()) {
+            if (ligne.etat == Etat.DU && ligne.gain.joueur().equals(joueur)) {
+                aPayer.add(ligne.gain.id());
+            }
+        }
+        for (long id : aPayer) {
+            solder(id, ok -> { });
+        }
+    }
+
+    /** Ce que le joueur attend encore, en centimes (ce qui est en cours de paiement compte jusqu'à son versement). */
+    public long totalDu(UUID joueur) {
+        FilPrincipal.verifier("total des gains dus");
+        long total = 0;
+        for (Ligne ligne : this.lignes.values()) {
+            if (ligne.gain.joueur().equals(joueur)) {
+                total += ligne.gain.montant();
+            }
+        }
+        return total;
+    }
+
+    /** Le nombre de gains pas encore payés, tous joueurs confondus. */
+    public int enAttente() {
+        FilPrincipal.verifier("nombre de gains dus");
+        return this.lignes.size();
+    }
+
+    /** La suppression de la ligne est validée : on verse. Un versement qui échoue, de quelque façon que ce soit, remet le gain dû. */
+    private void verser(Ligne ligne, Consumer<Boolean> apres) {
+        FilPrincipal.verifier("versement d'un gain dû");
+        GainDu gain = ligne.gain;
+        boolean verse;
+        String cause = "";
+        try {
+            verse = this.versement.deposer(gain.joueur(), gain.montant());
+        } catch (RuntimeException e) {
+            verse = false;
+            cause = " (" + e + ")";
+        }
+        if (verse) {
+            this.lignes.remove(gain.id());
+            dire("gain dû " + gain.id() + " versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
+                    + gain.raison());
+        } else {
+            ligne.etat = Etat.DU;
+            dire("gain dû " + gain.id() + " non versé à " + gain.joueur() + ", " + Prix.ecrire(gain.montant()) + " pour "
+                    + gain.raison() + cause + ", il reste dû jusqu'à la prochaine connexion");
+            try {
+                ecrire(gain);
+            } catch (RuntimeException e) {
+                dire("gain dû " + gain.id() + " pas remis en base (" + e + "), gardé en mémoire jusqu'au prochain arrêt");
+            }
+        }
+        rappeler(apres, verse);
+    }
+
+    private void ecrire(GainDu gain) {
+        this.ecrivain.ajouter(new Operation.GainDuCree(gain.id(), gain.joueur(), gain.montant(), gain.raison(), gain.partie(),
+                gain.cree()));
+    }
+
+    private void rappeler(Consumer<Boolean> apres, boolean verse) {
+        try {
+            apres.accept(verse);
+        } catch (RuntimeException e) {
+            dire("un rappel après paiement d'un gain dû a échoué : " + e);
+        }
+    }
+
+    private void dire(String message) {
+        try {
+            this.journal.accept(message);
+        } catch (RuntimeException ignoree) {
+            // un journal qui échoue ne doit pas défaire un paiement
+        }
+    }
+}
