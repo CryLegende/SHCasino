@@ -27,6 +27,12 @@ import java.util.function.Consumer;
  * {@code onDisable}) tous les rappels dont le lot est validé et qui n'ont pas encore tourné, y compris ceux déjà confiés
  * au planificateur de Bukkit, qui refuse tout pendant l'arrêt. Un rappel qui ajoute une opération (un versement refusé
  * qui remet son gain en dette) est donc écrit avant la fin de {@code vider}.
+ *
+ * <p>Si le délai de {@code vider} est écoulé alors qu'un lot est en route vers la base, aucun nouveau lot ne part, mais
+ * on attend encore le résultat de celui-là (de l'ordre du délai d'une requête, 30 s) : s'il est validé, ses rappels
+ * tournent sur le fil appelant comme les autres, et un gain dont la ligne vient de disparaître est bien versé. Ce qui
+ * n'est pas parti est journalisé « non écrite » ; ce qui est parti sans réponse sûre, « peut-être écrite, rappel non
+ * lancé » : la base a pu valider sans que la réponse nous revienne, il faut regarder la ligne avant de la refaire.
  */
 public final class Ecrivain {
 
@@ -40,7 +46,11 @@ public final class Ecrivain {
     private static final Duration DELAI_RETENTE_ARRET = Duration.ofMillis(200);
     private static final int LOT_MAX = 500;
 
-    private enum Etat { NOUVEAU, EN_MARCHE, VIDAGE, ARRETE }
+    /** Combien de temps {@link #vider} attend encore le résultat du lot en route une fois son délai écoulé (un peu plus que le socketTimeout de 30 s). */
+    static final Duration GRACE_ARRET = Duration.ofSeconds(35);
+
+    /** ABANDON : le délai de {@link #vider} est écoulé, plus aucun lot ne part, on attend seulement celui qui est en route. */
+    private enum Etat { NOUVEAU, EN_MARCHE, VIDAGE, ABANDON, ARRETE }
 
     private static final class Rappel {
         final Runnable action;
@@ -58,6 +68,7 @@ public final class Ecrivain {
     private final Consumer<Runnable> versFilServeur;
     private final Consumer<String> avertir;
     private final Duration delaiRetente;
+    private final Duration graceArret;
     private final boolean synchrone;
 
     private final Object verrou = new Object();
@@ -68,23 +79,38 @@ public final class Ecrivain {
     private Etat etat = Etat.NOUVEAU;
     private long prochaineTentative = System.nanoTime();
     private boolean serieEchecs;
+    /** Nombre d'opérations du lot parti vers la base dont on attend la réponse ; 0 quand aucun lot n'est en route. */
+    private int enEcriture;
+    /**
+     * Les {@code dejaEnvoyees} premières opérations de la file sont parties au moins une fois sans réponse sûre (en route,
+     * ou refusées par une erreur qui peut venir après la validation) : la base a pu les écrire. Les suivantes ne sont
+     * jamais parties.
+     */
+    private int dejaEnvoyees;
     private Thread fil;
 
     public Ecrivain(Cible cible, Consumer<Runnable> versFilServeur, Consumer<String> avertir) {
-        this(cible, versFilServeur, avertir, DELAI_RETENTE, false);
+        this(cible, versFilServeur, avertir, DELAI_RETENTE, GRACE_ARRET, false);
     }
 
     /** Comme le constructeur public, avec le délai entre deux essais (les tests le raccourcissent). */
     Ecrivain(Cible cible, Consumer<Runnable> versFilServeur, Consumer<String> avertir, Duration delaiRetente) {
-        this(cible, versFilServeur, avertir, delaiRetente, false);
+        this(cible, versFilServeur, avertir, delaiRetente, GRACE_ARRET, false);
+    }
+
+    /** Comme le précédent, avec le temps d'attente du lot en route à l'arrêt (les tests le raccourcissent). */
+    Ecrivain(Cible cible, Consumer<Runnable> versFilServeur, Consumer<String> avertir, Duration delaiRetente,
+             Duration graceArret) {
+        this(cible, versFilServeur, avertir, delaiRetente, graceArret, false);
     }
 
     private Ecrivain(Cible cible, Consumer<Runnable> versFilServeur, Consumer<String> avertir, Duration delaiRetente,
-                     boolean synchrone) {
+                     Duration graceArret, boolean synchrone) {
         this.cible = Objects.requireNonNull(cible, "cible");
         this.versFilServeur = Objects.requireNonNull(versFilServeur, "versFilServeur");
         this.avertir = Objects.requireNonNull(avertir, "avertir");
         this.delaiRetente = Objects.requireNonNull(delaiRetente, "delaiRetente");
+        this.graceArret = Objects.requireNonNull(graceArret, "graceArret");
         this.synchrone = synchrone;
     }
 
@@ -94,7 +120,7 @@ public final class Ecrivain {
      */
     public static Ecrivain synchronePourTests(Consumer<List<Operation>> base) {
         Objects.requireNonNull(base, "base");
-        return new Ecrivain(base::accept, Runnable::run, message -> { }, DELAI_RETENTE, true);
+        return new Ecrivain(base::accept, Runnable::run, message -> { }, DELAI_RETENTE, GRACE_ARRET, true);
     }
 
     /** Lance le fil d'écriture (« SHCasino-ecriture »). Sans effet s'il tourne déjà ou si l'écrivain est arrêté. */
@@ -130,7 +156,7 @@ public final class Ecrivain {
         }
         boolean perdue = false;
         synchronized (this.verrou) {
-            if (this.etat == Etat.ARRETE) {
+            if (this.etat == Etat.ARRETE || this.etat == Etat.ABANDON) {
                 perdue = true;
             } else {
                 this.file.addLast(new Entree(op, apresEcriture == null ? null : new Rappel(apresEcriture)));
@@ -138,7 +164,7 @@ public final class Ecrivain {
             }
         }
         if (perdue) {
-            dire("opération perdue, l'écriture en base est arrêtée : " + op);
+            dire("opération non écrite, l'écriture en base est arrêtée : " + op);
         }
     }
 
@@ -151,8 +177,14 @@ public final class Ecrivain {
 
     /**
      * À l'arrêt du plugin : écrit tout ce qui reste (en réessayant jusqu'à {@code attente}), rappelle sur ce fil ce qui
-     * doit l'être, puis arrête le fil d'écriture. Ce qui n'a pas pu être écrit à temps est journalisé, opération par
-     * opération, et son rappel ne tourne pas (la ligne de la base est restée, le versement se fera plus tard).
+     * doit l'être, puis arrête le fil d'écriture.
+     *
+     * <p>Quand {@code attente} est écoulée, plus aucun lot ne part, mais on attend encore le résultat du lot déjà en route
+     * (au plus 35 s) : s'il est validé, ses rappels tournent ici, sur ce fil, comme les autres. Ce qui n'a pas pu être
+     * écrit est journalisé opération par opération : « non écrite » pour ce qui n'est jamais parti (la ligne de la base
+     * est restée telle quelle), « peut-être écrite, rappel non lancé » pour ce qui est parti sans réponse sûre. Un lot qui
+     * ne répond toujours pas après cette attente et qui est validé plus tard est journalisé de même, opération par
+     * opération, pour celles qui avaient un rappel.
      */
     public void vider(Duration attente) {
         if (this.synchrone) {
@@ -172,7 +204,8 @@ public final class Ecrivain {
                 this.verrou.notifyAll();
             }
         }
-        List<Entree> perdues = List.of();
+        // 1. écrire ce qui reste, en lançant ici les rappels des lots validés (qui peuvent ajouter des opérations)
+        boolean delaiEcoule = false;
         while (true) {
             List<Rappel> aFaire;
             synchronized (this.verrou) {
@@ -181,30 +214,71 @@ public final class Ecrivain {
                         aFaire = new ArrayList<>(this.aRappeler);
                         break;
                     }
-                    if (this.file.isEmpty() || this.etat == Etat.ARRETE) {
+                    if (this.file.isEmpty() || this.etat == Etat.ARRETE || this.etat == Etat.ABANDON) {
                         aFaire = List.of();
                         break;
                     }
                     long reste = limite - System.nanoTime();
                     if (reste <= 0 || attendre(reste)) {
-                        // délai écoulé, ou serveur interrompu : on n'attend plus
-                        perdues = new ArrayList<>(this.file);
+                        // délai écoulé, ou serveur interrompu : plus de nouveau lot
+                        delaiEcoule = true;
                         aFaire = List.of();
                         break;
                     }
                 }
-                if (aFaire.isEmpty()) {
-                    this.etat = Etat.ARRETE;
-                    this.verrou.notifyAll();
-                    break;
-                }
+            }
+            if (aFaire.isEmpty()) {
+                break;
             }
             for (Rappel rappel : aFaire) {
                 executer(rappel);
             }
         }
-        for (Entree perdue : perdues) {
-            dire("écriture perdue à l'arrêt, la base n'a pas répondu à temps : " + perdue.op());
+        // 2. délai écoulé : on attend le résultat du lot en route, sans en lancer d'autre, puis on trie ce qui reste
+        List<Entree> nonEcrites = new ArrayList<>();
+        List<Entree> peutEtreEcrites = new ArrayList<>();
+        synchronized (this.verrou) {
+            if (delaiEcoule && this.etat != Etat.ARRETE) {
+                this.etat = Etat.ABANDON;
+                this.verrou.notifyAll();
+                long finGrace = System.nanoTime() + this.graceArret.toNanos();
+                while (this.enEcriture > 0) {
+                    long reste = finGrace - System.nanoTime();
+                    if (reste <= 0 || attendre(reste)) {
+                        break;
+                    }
+                }
+                int parties = this.dejaEnvoyees;
+                for (Entree entree : this.file) {
+                    if (parties-- > 0) {
+                        peutEtreEcrites.add(entree);
+                    } else {
+                        nonEcrites.add(entree);
+                    }
+                }
+            }
+            this.etat = Etat.ARRETE;
+            this.verrou.notifyAll();
+        }
+        // 3. rappels du lot validé pendant l'attente, sur ce fil ; un rappel qui ajouterait une opération la voit refusée et journalisée
+        while (true) {
+            List<Rappel> aFaire;
+            synchronized (this.verrou) {
+                aFaire = new ArrayList<>(this.aRappeler);
+            }
+            if (aFaire.isEmpty()) {
+                break;
+            }
+            for (Rappel rappel : aFaire) {
+                executer(rappel);
+            }
+        }
+        for (Entree entree : peutEtreEcrites) {
+            dire("opération peut-être écrite à l'arrêt (la base n'a pas confirmé), rappel non lancé, à vérifier dans la base : "
+                    + entree.op());
+        }
+        for (Entree entree : nonEcrites) {
+            dire("opération non écrite à l'arrêt, la base n'a pas répondu à temps : " + entree.op());
         }
     }
 
@@ -227,7 +301,7 @@ public final class Ecrivain {
             List<Entree> lot;
             synchronized (this.verrou) {
                 while (true) {
-                    if (this.etat == Etat.ARRETE) {
+                    if (this.etat == Etat.ARRETE || this.etat == Etat.ABANDON) {
                         return;
                     }
                     if (this.file.isEmpty()) {
@@ -247,6 +321,8 @@ public final class Ecrivain {
                     }
                     lot.add(entree);
                 }
+                this.enEcriture = lot.size();
+                this.dejaEnvoyees = Math.max(this.dejaEnvoyees, lot.size());
             }
             try {
                 this.cible.ecrire(operations(lot));
@@ -276,6 +352,8 @@ public final class Ecrivain {
             premier = !this.serieEchecs;
             this.serieEchecs = true;
             enAttente = this.file.size();
+            this.enEcriture = 0;
+            this.verrou.notifyAll();
         }
         if (premier) {
             dire("écriture en base impossible (" + e + "), nouvel essai dans " + this.delaiRetente.toSeconds()
@@ -283,34 +361,39 @@ public final class Ecrivain {
         }
     }
 
-    /** Le lot est validé : il quitte la file, ses rappels partent vers le fil du serveur (sauf à l'arrêt, où {@link #vider} s'en charge). */
+    /**
+     * Le lot est validé : il quitte la file, ses rappels partent vers le fil du serveur. À l'arrêt ils restent pour
+     * {@link #vider}, qui les lance sur son fil. Si {@code vider} a déjà rendu la main, personne ne peut plus les lancer :
+     * chaque opération qui avait un rappel est journalisée.
+     */
     private void valide(List<Entree> lot) {
         List<Rappel> aPoster = new ArrayList<>();
-        boolean tardif;
-        int sansRappel = 0;
+        List<Entree> sansRappel = new ArrayList<>();
         synchronized (this.verrou) {
             for (int i = 0; i < lot.size(); i++) {
                 this.file.pollFirst();
             }
             this.serieEchecs = false;
-            tardif = this.etat == Etat.ARRETE;
+            this.enEcriture = 0;
+            this.dejaEnvoyees = 0;
+            boolean tardif = this.etat == Etat.ARRETE;
             for (Entree entree : lot) {
                 if (entree.apres() == null) {
                     continue;
                 }
                 if (tardif) {
-                    sansRappel++;
+                    sansRappel.add(entree);
                     continue;
                 }
                 this.aRappeler.addLast(entree.apres());
-                if (this.etat != Etat.VIDAGE) {
+                if (this.etat == Etat.EN_MARCHE) {
                     aPoster.add(entree.apres());
                 }
             }
             this.verrou.notifyAll();
         }
-        if (tardif) {
-            dire("lot écrit après la fin de l'attente à l'arrêt, " + sansRappel + " rappel(s) non lancé(s)");
+        for (Entree entree : sansRappel) {
+            dire("opération écrite après la fin de l'attente à l'arrêt, rappel non lancé : " + entree.op());
         }
         for (Rappel rappel : aPoster) {
             try {

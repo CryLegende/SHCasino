@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -40,6 +41,54 @@ class EcrivainTest {
         }
     }
 
+    /** Écrit comme la base, mais le premier lot reste en route (sans réponse) jusqu'à {@link #liberer()}. */
+    static final class CibleBloquante implements Ecrivain.Cible {
+        final CountDownLatch enRoute = new CountDownLatch(1);
+        private final CountDownLatch liberation = new CountDownLatch(1);
+        private final AtomicInteger appels = new AtomicInteger();
+        final List<Operation> ecrites = new CopyOnWriteArrayList<>();
+
+        public void ecrire(List<Operation> lot) throws SQLException {
+            if (appels.getAndIncrement() == 0) {
+                enRoute.countDown();
+                try {
+                    liberation.await();
+                } catch (InterruptedException e) {
+                    throw new SQLException("interrompu", e);
+                }
+            }
+            ecrites.addAll(lot);
+        }
+
+        void liberer() {
+            liberation.countDown();
+        }
+
+        /** Libère le lot en route après {@code ms} millisecondes, depuis un autre fil. */
+        void libererDans(long ms) {
+            Thread t = new Thread(() -> {
+                try {
+                    Thread.sleep(ms);
+                } catch (InterruptedException ignoree) {
+                    // rien
+                }
+                liberer();
+            });
+            t.setDaemon(true);
+            t.start();
+        }
+    }
+
+    /** Valide puis répond par une erreur : la réponse « validé » s'est perdue en route. */
+    static final class CibleReponsePerdue implements Ecrivain.Cible {
+        final List<Operation> ecrites = new CopyOnWriteArrayList<>();
+
+        public void ecrire(List<Operation> lot) throws SQLException {
+            ecrites.addAll(lot);
+            throw new SQLException("réponse perdue");
+        }
+    }
+
     static Operation g(long id) {
         return new Operation.GainDuSolde(id);
     }
@@ -52,6 +101,11 @@ class EcrivainTest {
             }
             Thread.sleep(5);
         }
+    }
+
+    static Thread.State awaitEtat(Ecrivain e) throws InterruptedException {
+        attendre(() -> e.etatDuFil() == Thread.State.TERMINATED, "le fil d'écriture s'arrête");
+        return e.etatDuFil();
     }
 
     @Test void ordreGardeEtRappelApresEcriture() throws Exception {
@@ -300,6 +354,109 @@ class EcrivainTest {
         assertEquals(1, avertissements.size());
         assertTrue(avertissements.get(0).contains("GainDuSolde[id=1234]"), avertissements.get(0));
         assertTrue(avertissements.get(0).contains("refus"), avertissements.get(0));
+    }
+
+    @Test void unLotEnRouteALEcheanceEstAttenduEtSesRappelsTournentSurLeFilAppelant() throws Exception {
+        CibleBloquante cible = new CibleBloquante();
+        List<Runnable> serveur = new CopyOnWriteArrayList<>();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, serveur::add, avertissements::add, VITE, Duration.ofSeconds(10));
+        e.demarrer();
+        AtomicReference<Thread> fil = new AtomicReference<>();
+        AtomicBoolean ecritAvant = new AtomicBoolean();
+        AtomicInteger rappels = new AtomicInteger();
+        e.ajouter(g(11), () -> {
+            fil.set(Thread.currentThread());
+            ecritAvant.set(cible.ecrites.contains(g(11)));
+            rappels.incrementAndGet();
+        });
+        assertTrue(cible.enRoute.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        e.ajouter(g(12));
+        e.ajouter(g(13));
+        cible.libererDans(300);
+        long debut = System.nanoTime();
+        e.vider(Duration.ofMillis(100));
+        assertTrue(Duration.ofNanos(System.nanoTime() - debut).toMillis() >= 250, "vider a attendu le lot en route");
+        assertEquals(1, rappels.get(), "le gain du lot validé après le délai est bien versé");
+        assertSame(Thread.currentThread(), fil.get(), "sur le fil qui appelle vider");
+        assertTrue(ecritAvant.get(), "après l'écriture");
+        assertEquals(List.of(g(11)), cible.ecrites, "aucun nouveau lot ne part une fois le délai écoulé");
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains("id=11]")), "rien de faux sur le lot validé : " + avertissements);
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=12]")), avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=13]")), avertissements.toString());
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains("peut-être")), avertissements.toString());
+        serveur.forEach(Runnable::run);
+        assertEquals(1, rappels.get());
+        assertEquals(Thread.State.TERMINATED, awaitEtat(e));
+    }
+
+    @Test void unLotSansReponseApresLaGraceEstJournalisePeutEtreEcritePuisSesRappelsSontJournalises() throws Exception {
+        CibleBloquante cible = new CibleBloquante();
+        List<Runnable> serveur = new CopyOnWriteArrayList<>();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, serveur::add, avertissements::add, VITE, Duration.ofMillis(100));
+        AtomicInteger rappels = new AtomicInteger();
+        // les deux premières opérations sont dans la file avant le départ : elles partent ensemble, dans le même lot
+        e.ajouter(g(21), rappels::incrementAndGet);
+        e.ajouter(new Operation.GainDuCree(22, new java.util.UUID(1, 2), 1_000, "partie", null, 5L), rappels::incrementAndGet);
+        e.demarrer();
+        assertTrue(cible.enRoute.await(5, java.util.concurrent.TimeUnit.SECONDS));
+        e.ajouter(g(23));
+        long debut = System.nanoTime();
+        e.vider(Duration.ofMillis(50));
+        assertTrue(Duration.ofNanos(System.nanoTime() - debut).toSeconds() < 5, "vider rend la main après la grâce");
+        assertEquals(0, rappels.get(), "sans réponse sûre, aucun rappel");
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("rappel non lancé")
+                && m.contains("GainDuSolde[id=21]")), avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuCree[id=22")),
+                avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("non écrite") && m.contains("GainDuSolde[id=23]")),
+                avertissements.toString());
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains("peut-être") && m.contains("id=23]")), avertissements.toString());
+        int avant = avertissements.size();
+        cible.liberer();
+        attendre(() -> avertissements.size() > avant, "le lot validé trop tard est journalisé");
+        attendre(() -> avertissements.stream().filter(m -> m.contains("écrite après la fin de l'attente")).count() == 2,
+                "une ligne par opération qui avait un rappel");
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("écrite après la fin de l'attente")
+                && m.contains("GainDuSolde[id=21]")), avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("écrite après la fin de l'attente")
+                && m.contains("GainDuCree[id=22")), avertissements.toString());
+        assertTrue(serveur.isEmpty(), "rien n'est confié au planificateur après l'arrêt");
+        assertEquals(0, rappels.get());
+    }
+
+    @Test void uneReponseValideePerdueNEstJamaisJournaliseeNonEcrite() throws Exception {
+        CibleReponsePerdue cible = new CibleReponsePerdue();
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        AtomicInteger rappels = new AtomicInteger();
+        Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add, VITE);
+        e.ajouter(g(31), rappels::incrementAndGet);
+        e.ajouter(g(32));
+        e.demarrer();
+        e.vider(Duration.ofMillis(300));
+        assertEquals(0, rappels.get());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuSolde[id=31]")),
+                avertissements.toString());
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuSolde[id=32]")),
+                avertissements.toString());
+        assertTrue(avertissements.stream().noneMatch(m -> m.contains("opération non écrite")), avertissements.toString());
+        assertTrue(cible.ecrites.contains(g(31)), "la base l'avait bien écrite : d'où le « peut-être »");
+    }
+
+    @Test void toutesLesOperationsRefuseesSontJournaliseesALArret() throws Exception {
+        CibleFactice cible = new CibleFactice(); cible.echecsRestants = Integer.MAX_VALUE;
+        List<String> avertissements = new CopyOnWriteArrayList<>();
+        Ecrivain e = new Ecrivain(cible, r -> {}, avertissements::add, VITE);
+        e.demarrer();
+        e.ajouter(g(41));
+        attendre(() -> cible.echecsRestants < Integer.MAX_VALUE, "premier essai refusé");
+        e.ajouter(g(42));
+        e.vider(Duration.ofMillis(100));
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("peut-être écrite") && m.contains("GainDuSolde[id=41]")),
+                avertissements.toString());
+        // 42 a pu partir avec le lot suivant ou pas : dans les deux cas il est journalisé
+        assertTrue(avertissements.stream().anyMatch(m -> m.contains("GainDuSolde[id=42]")), avertissements.toString());
     }
 
     @Test void synchronePourTestsEcritEtRappelleToutDeSuite() {
