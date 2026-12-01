@@ -6,6 +6,8 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
@@ -17,17 +19,19 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml et les deux
- * fichiers de jeu. Rien n'est gardé à moitié : une erreur dans un seul fichier lève une exception et le plugin continue
- * avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui n'échange la configuration qu'une fois tout lu).
+ * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml, les deux
+ * fichiers de jeu et modeles.yml. Rien n'est gardé à moitié : une erreur dans un seul fichier lève une exception et le
+ * plugin continue avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui n'échange la configuration qu'une fois tout
+ * lu).
  *
- * @param repos symboles montrés par une machine à sous au repos, de gauche à droite
+ * @param repos   symboles montrés par une machine à sous au repos, de gauche à droite
+ * @param modeles les modèles BDC qui sont des jeux, par identifiant, dans l'ordre de modeles.yml
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
-               Map<String, ProfilRoulette> profilsRoulette) {
+               Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles) {
 
     /**
-     * Lit les quatre fichiers de {@code dossier}, la copie du jar de config.yml et de messages.yml servant de valeurs par
+     * Lit les cinq fichiers de {@code dossier}, la copie du jar de config.yml et de messages.yml servant de valeurs par
      * défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
      * le profil ; les autres erreurs lèvent une exception qui nomme le fichier.
@@ -63,7 +67,10 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
         exiger(profilsRoulette.containsKey(settings.profilRouletteParDefaut()), ChargeurRoulette.FICHIER,
                 settings.profilRouletteParDefaut(), "machines.profil-roulette de config.yml le demande et le fichier ne l'écrit pas");
 
-        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette);
+        YamlConfiguration fichierModeles = fichierDeJeu(dossier, Modeles.FICHIER);
+        Map<String, Modele> modeles = Modeles.charger(fichierModeles, profilsRoulette);
+
+        return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles);
     }
 
     private static YamlConfiguration fichierDeJeu(File dossier, String nom) throws ProfilInvalide {

@@ -14,6 +14,8 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.entity.Player;
@@ -32,7 +34,7 @@ import java.util.logging.Level;
 public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
-    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER);
+    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt. Au pire, 10 s plus les 35 s d'attente du lot en route
@@ -79,6 +81,11 @@ public final class SHCasino extends JavaPlugin {
     /** Profils de roulette du fichier jeux/roulette.yml, dans l'ordre où il les écrit. */
     public Map<String, ProfilRoulette> profilsRoulette() {
         return this.contenu.profilsRoulette();
+    }
+
+    /** Les modèles BDC qui sont des jeux (modeles.yml), dans l'ordre où il les écrit ; sans danger sur n'importe quel fil. */
+    public Map<String, Modele> modeles() {
+        return this.contenu.modeles();
     }
 
     public Economie economie() {
@@ -162,10 +169,10 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /**
-     * Relit config.yml, messages.yml et les deux fichiers de jeu, la copie du jar servant de valeurs par défaut. Rien n'est
-     * échangé tant que tout n'est pas lu : un fichier illisible lève une exception qui le nomme, un profil de jeu refusé
-     * lève {@link ProfilInvalide} qui nomme le fichier et le profil, et la configuration en place reste alors active. La
-     * section base-de-donnees ne se relit qu'au démarrage.
+     * Relit config.yml, messages.yml, les deux fichiers de jeu et modeles.yml, la copie du jar servant de valeurs par
+     * défaut. Rien n'est échangé tant que tout n'est pas lu : un fichier illisible lève une exception qui le nomme, un
+     * profil de jeu ou un modèle refusé lève {@link ProfilInvalide} qui nomme le fichier et le profil ou le modèle, et la
+     * configuration en place reste alors active. La section base-de-donnees ne se relit qu'au démarrage.
      */
     public void recharger() throws Exception {
         this.contenu = Contenu.lire(getDataFolder(), this::getResource);

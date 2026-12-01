@@ -1,0 +1,218 @@
+package org.Cry_Legende.sHCasino.machines;
+
+import org.Cry_Legende.sHCasino.Settings;
+import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
+import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Lecture de modeles.yml : quels modèles BDC sont des jeux, et où sont leurs repères. Un fichier qui se contredit est
+ * refusé en entier, en nommant le modèle fautif ; le rechargement garde alors l'ancienne configuration.
+ */
+public final class Modeles {
+
+    /** Nom du fichier, dans le dossier du plugin et dans le jar. */
+    public static final String FICHIER = "modeles.yml";
+
+    public static final String MACHINE_A_SOUS = "machine-a-sous";
+    public static final String ROULETTE = "roulette";
+
+    /** Les jeux qu'un modèle peut porter. */
+    public static final List<String> JEUX = List.of(MACHINE_A_SOUS, ROULETTE);
+
+    private static final List<String> POSITIONS = List.of("gauche", "milieu", "droite");
+    private static final String SENS_INVERSE = "sens-inverse";
+    private static final String MEME_SENS = "meme-sens";
+
+    private Modeles() {
+    }
+
+    /**
+     * Lit tous les modèles du fichier, dans l'ordre où il les écrit. Un modèle refusé (jeu inconnu, durée nulle, repère
+     * illisible, rouleaux absents, roue qui se contredit, roue sur laquelle aucun profil de {@code profilsRoulette} ne
+     * tient) lève {@link ProfilInvalide}, dont le message nomme le fichier et le modèle.
+     */
+    public static Map<String, Modele> charger(YamlConfiguration fichier, Map<String, ProfilRoulette> profilsRoulette)
+            throws ProfilInvalide {
+        Map<String, Modele> modeles = new LinkedHashMap<>();
+        for (String id : fichier.getKeys(false)) {
+            ConfigurationSection s = fichier.getConfigurationSection(id);
+            if (s == null) {
+                throw refus(id, "n'est pas décrit");
+            }
+            String jeu = texte(s, id, "jeu");
+            if (!JEUX.contains(jeu)) {
+                throw refus(id, "a le jeu « " + jeu + " », qui n'existe pas (" + String.join(", ", JEUX) + ")");
+            }
+            String animation = texte(s, id, "animation");
+            int duree = duree(s, id);
+            double etiquette = positif(s, id, "etiquette-hauteur");
+            List<Modele.FenetreRouleau> rouleaux = jeu.equals(MACHINE_A_SOUS) ? rouleaux(s, id) : List.of();
+            Modele.RoueDessinee roue = jeu.equals(ROULETTE) ? roue(s, id) : null;
+            Modele.BilleDessinee bille = jeu.equals(ROULETTE) ? bille(s, id) : null;
+            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille);
+            if (roue != null && profilsPossibles(modele, profilsRoulette).isEmpty()) {
+                throw refus(id, "a une roue sur laquelle aucun profil de " + ChargeurRoulette.FICHIER + " ne tient");
+            }
+            modeles.put(id, modele);
+        }
+        return Collections.unmodifiableMap(modeles);
+    }
+
+    /**
+     * Les identifiants des profils de roulette (dans l'ordre de leur fichier) dont toutes les cases sont peintes sur la
+     * roue de ce modèle ; vide pour un modèle sans roue.
+     */
+    public static List<String> profilsPossibles(Modele modele, Map<String, ProfilRoulette> profilsRoulette) {
+        if (modele.roue() == null) {
+            return List.of();
+        }
+        Set<String> peintes = Set.copyOf(modele.roue().cases());
+        List<String> possibles = new ArrayList<>();
+        for (ProfilRoulette profil : profilsRoulette.values()) {
+            if (peintes.containsAll(profil.roue().cases())) {
+                possibles.add(profil.id());
+            }
+        }
+        return List.copyOf(possibles);
+    }
+
+    /** Le profil que reçoit une machine neuve de ce jeu, d'après config.yml ; IllegalArgumentException pour un jeu inconnu. */
+    public static String profilParDefaut(String jeu, Settings settings) {
+        if (MACHINE_A_SOUS.equals(jeu)) {
+            return settings.profilSousParDefaut();
+        }
+        if (ROULETTE.equals(jeu)) {
+            return settings.profilRouletteParDefaut();
+        }
+        throw new IllegalArgumentException("le jeu « " + jeu + " » n'existe pas (" + String.join(", ", JEUX) + ")");
+    }
+
+    private static List<Modele.FenetreRouleau> rouleaux(ConfigurationSection s, String id) throws ProfilInvalide {
+        ConfigurationSection section = s.getConfigurationSection("rouleaux");
+        if (section == null || !section.getKeys(false).equals(Set.copyOf(POSITIONS))) {
+            throw refus(id, "doit décrire ses rouleaux gauche, milieu et droite");
+        }
+        List<Modele.FenetreRouleau> fenetres = new ArrayList<>();
+        for (String position : POSITIONS) {
+            String base = "rouleaux." + position;
+            fenetres.add(new Modele.FenetreRouleau(vecteur(s, id, base + ".centre"), positif(s, id, base + ".largeur"),
+                    positif(s, id, base + ".hauteur")));
+        }
+        return fenetres;
+    }
+
+    private static Modele.RoueDessinee roue(ConfigurationSection s, String id) throws ProfilInvalide {
+        if (s.getConfigurationSection("roue") == null) {
+            throw refus(id, "doit décrire sa roue");
+        }
+        Vecteur centre = vecteur(s, id, "roue.centre");
+        Vecteur axe = direction(s, id, "roue.axe").unitaire();
+        Vecteur angle0 = direction(s, id, "roue.angle-0");
+        Vecteur angle90 = direction(s, id, "roue.angle-90");
+        String ecrit = s.getString("roue.cases");
+        if (ecrit == null || ecrit.isBlank()) {
+            throw refus(id, "n'a pas de roue.cases");
+        }
+        List<String> cases = List.of(ecrit.trim().split("\\s+"));
+        try {
+            new Roue(cases);
+        } catch (IllegalArgumentException e) {
+            throw refus(id, "a des roue.cases refusées, " + e.getMessage());
+        }
+        Double premiere = nombreOuNull(s, "roue.angle-premiere-case");
+        if (premiere == null) {
+            throw refus(id, "a pour roue.angle-premiere-case une valeur illisible (un nombre attendu)");
+        }
+        String rotation = texte(s, id, "roue.rotation");
+        boolean inverse;
+        if (rotation.equals(SENS_INVERSE)) {
+            inverse = true;
+        } else if (rotation.equals(MEME_SENS)) {
+            inverse = false;
+        } else {
+            throw refus(id, "a la roue.rotation « " + rotation + " », qui n'existe pas (" + SENS_INVERSE + ", " + MEME_SENS + ")");
+        }
+        return new Modele.RoueDessinee(centre, axe, angle0, angle90, cases, premiere, inverse);
+    }
+
+    private static Modele.BilleDessinee bille(ConfigurationSection s, String id) throws ProfilInvalide {
+        if (s.getConfigurationSection("bille") == null) {
+            throw refus(id, "doit décrire sa bille");
+        }
+        return new Modele.BilleDessinee(positif(s, id, "bille.taille"), positif(s, id, "bille.hauteur"),
+                positif(s, id, "bille.hauteur-piste"), positif(s, id, "bille.rayon-piste"), positif(s, id, "bille.rayon-case"));
+    }
+
+    private static int duree(ConfigurationSection s, String id) throws ProfilInvalide {
+        Double lu = nombreOuNull(s, "duree-animation-ticks");
+        if (lu == null || lu != Math.rint(lu) || Math.abs(lu) > Integer.MAX_VALUE) {
+            throw refus(id, "a pour duree-animation-ticks une valeur illisible (un nombre entier attendu)");
+        }
+        int duree = lu.intValue();
+        if (duree < 1) {
+            throw refus(id, "a une duree-animation-ticks de " + duree + ", il en faut au moins 1");
+        }
+        return duree;
+    }
+
+    /** Un repère de trois nombres (x, y, z) sous {@code cle}. */
+    private static Vecteur vecteur(ConfigurationSection s, String id, String cle) throws ProfilInvalide {
+        Double x = nombreOuNull(s, cle + ".x");
+        Double y = nombreOuNull(s, cle + ".y");
+        Double z = nombreOuNull(s, cle + ".z");
+        if (x == null || y == null || z == null) {
+            throw refus(id, "a un repère " + cle + " illisible (x, y et z attendus)");
+        }
+        return new Vecteur(x, y, z);
+    }
+
+    /** Une direction : un repère qui n'est pas nul. */
+    private static Vecteur direction(ConfigurationSection s, String id, String cle) throws ProfilInvalide {
+        Vecteur v = vecteur(s, id, cle);
+        if (!(v.longueur() > 0)) {
+            throw refus(id, "a un repère " + cle + " nul, il lui faut une direction");
+        }
+        return v;
+    }
+
+    private static String texte(ConfigurationSection s, String id, String cle) throws ProfilInvalide {
+        String valeur = s.getString(cle);
+        if (valeur == null || valeur.isBlank()) {
+            throw refus(id, "n'a pas de " + cle);
+        }
+        return valeur.trim();
+    }
+
+    private static double positif(ConfigurationSection s, String id, String cle) throws ProfilInvalide {
+        Double valeur = nombreOuNull(s, cle);
+        if (valeur == null) {
+            throw refus(id, "a pour " + cle + " une valeur illisible (un nombre attendu)");
+        }
+        if (valeur <= 0) {
+            throw refus(id, "a pour " + cle + " " + ProfilInvalide.nombre(BigDecimal.valueOf(valeur))
+                    + ", il faut un nombre supérieur à 0");
+        }
+        return valeur;
+    }
+
+    /** Le nombre écrit sous {@code cle}, ou null quand il manque, n'est pas un nombre ou n'est pas fini. */
+    private static Double nombreOuNull(ConfigurationSection s, String cle) {
+        return s.get(cle) instanceof Number n && Double.isFinite(n.doubleValue()) ? n.doubleValue() : null;
+    }
+
+    private static ProfilInvalide refus(String id, String detail) {
+        return ProfilInvalide.duFichier(FICHIER, "le modèle « " + id + " » " + detail);
+    }
+}
