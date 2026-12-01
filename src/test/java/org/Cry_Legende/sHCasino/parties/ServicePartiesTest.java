@@ -622,6 +622,41 @@ class ServicePartiesTest {
         assertEquals(0, gains.totalDu(A));
     }
 
+    /**
+     * Le gain d'une partie interrompue après le règlement de la caisse n'est dit inscrit que s'il l'est vraiment : le gain dû
+     * d'un autre joueur, déjà là, ne compte pas pour lui. Ici l'inscription du gain lève une Error, la ligne de console doit
+     * dire qu'il est à rendre à la main.
+     */
+    @Test void ceQuUnAutreJoueurDoitDejaNeFaitPasPasserLeGainPourInscrit() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lots::add);
+        NoClassDefFoundError erreur = new NoClassDefFoundError("org/Cry_Legende/sHCasino/gains/GainDuLigne");
+        int[] appels = {0};
+        gains = new GainsDus(ecrivain, comptes, () -> {
+            if (appels[0]++ > 0) {
+                throw erreur;
+            }
+            return 1L;
+        }, m -> { });
+        gains.creer(B, 700_000, "partie", null);
+        assertEquals(1, gains.enAttente(), "un gain dû d'un autre joueur est déjà là");
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge,
+                Tirage.suite(GAGNE_X5), () -> horloge.ms, () -> true, "opale", journal::add);
+        Machine m = machine(1);
+        assertSame(erreur, assertThrows(NoClassDefFoundError.class,
+                () -> s.jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi())));
+        assertEquals(0, gains.totalDu(A), "le gain du joueur n'est inscrit nulle part");
+        assertEquals(1, gains.enAttente());
+        assertEquals(500_000L, comptes.solde(A));
+        assertFalse(m.occupee());
+        assertFalse(verrous.joue(A));
+        assertTrue(journal.stream().anyMatch(l -> l.contains("la caisse est déjà réglée") && l.contains("verrous rendus")
+                && l.contains("le gain de " + Prix.ecrire(2_500_000) + " n'est PAS inscrit dans les gains dus")
+                && l.contains("à rendre au joueur à la main")), journal.toString());
+        assertTrue(journal.stream().noneMatch(l -> l.contains("est inscrit dans les gains dus")), journal.toString());
+    }
+
     /** Une Error de l'écrivain pendant l'écriture d'une partie gagnée : le gain dû est déjà en mémoire, les verrous se rendent. */
     @Test void uneErreurDeLEcritureApresLeReglementRendLesVerrous() throws Exception {
         caisses.de(ILE).deposer(100_000_000);

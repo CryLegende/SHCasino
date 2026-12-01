@@ -32,6 +32,7 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
+import org.Cry_Legende.sHCasino.menus.Menu;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.menus.Menus;
 import org.Cry_Legende.sHCasino.parties.Confirmations;
@@ -339,25 +340,43 @@ public final class SHCasino extends JavaPlugin {
     public void onDisable() {
         this.pret = false;
         try {
-            // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
-            if (this.aveuglement != null) {
-                this.aveuglement.shutdown();
-            }
+            // aucun menu ne reste ouvert sans le plugin pour annuler les clics : ses objets ne se prendraient plus
+            fermerLesMenus();
         } finally {
             try {
-                if (this.ecrivain != null) {
-                    this.ecrivain.vider(ATTENTE_ARRET);
+                // les joueurs aveuglés par une fenêtre ouverte retrouvent la vue (null si onEnable s'est arrêté avant de le créer)
+                if (this.aveuglement != null) {
+                    this.aveuglement.shutdown();
                 }
             } finally {
                 try {
-                    if (this.verrou != null) {
-                        this.verrou.close();
+                    if (this.ecrivain != null) {
+                        this.ecrivain.vider(ATTENTE_ARRET);
                     }
                 } finally {
-                    if (this.base != null) {
-                        this.base.close();
+                    try {
+                        if (this.verrou != null) {
+                            this.verrou.close();
+                        }
+                    } finally {
+                        if (this.base != null) {
+                            this.base.close();
+                        }
                     }
                 }
+            }
+        }
+    }
+
+    /** Ferme chez chaque joueur en ligne le menu du plugin qu'il a ouvert ; un joueur dont la fermeture lève n'arrête pas les autres. */
+    private void fermerLesMenus() {
+        for (Player joueur : getServer().getOnlinePlayers()) {
+            try {
+                if (joueur.getOpenInventory().getTopInventory().getHolder(false) instanceof Menu) {
+                    joueur.closeInventory();
+                }
+            } catch (RuntimeException e) {
+                getLogger().log(Level.WARNING, "menu de " + joueur.getName() + " pas fermé à l'arrêt", e);
             }
         }
     }

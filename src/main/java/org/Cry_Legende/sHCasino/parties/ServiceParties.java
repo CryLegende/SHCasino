@@ -192,7 +192,9 @@ public final class ServiceParties {
             Operation.PartieJouee partie = new Operation.PartieJouee(id, machine.id(), machine.ile(), joueur,
                     Modeles.MACHINE_A_SOUS, mise, taxe, gain, resultat(profil, tire), this.horloge.getAsLong());
             caisse.payerSurReserve(gainMax, gain);
+            // les gains dus déjà là se comptent avec l'étape : rien de ce qui suit (encaisser, lignes, machine) ne peut les fausser
             avancement.gain = gain;
+            avancement.dusAvant = this.gains.enAttente();
             avancement.etape = Etape.REGLEE;   // la réserve est rendue et le gain sorti de la caisse : rien de la caisse ne se défait plus
             caisse.encaisser(mise - taxe);
             List<Operation> lignes = new ArrayList<>(3);
@@ -202,7 +204,6 @@ public final class ServiceParties {
                 machine.record(new Machine.RecordGain(gain, joueur, partie.date()));
                 lignes.add(machine.instantane(this.serveur));
             }
-            avancement.dusAvant = this.gains.enAttente();
             Long gainDu = ecrire(joueur, gain, partie.id(), lignes);
             Fin fin = new Fin(joueur, machine, profil, tire, mise, gain, partie.id());
             try {
@@ -242,7 +243,7 @@ public final class ServiceParties {
         Etape etape = Etape.VERROUILLEE;
         /** Gain sorti de la caisse (valable dès {@code REGLEE}). */
         long gain;
-        /** Nombre de gains dus avant l'écriture de la partie (valable dès {@code REGLEE}). */
+        /** Nombre de gains dus déjà inscrits quand la caisse a payé le gain (valable dès {@code REGLEE}). */
         int dusAvant;
         boolean reserveRendue;
         boolean verrousRendus;
