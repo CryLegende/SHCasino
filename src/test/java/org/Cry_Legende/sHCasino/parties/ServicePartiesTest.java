@@ -5,6 +5,7 @@ import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.argent.ComptesFactices;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
+import org.Cry_Legende.sHCasino.caisse.Taxe;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
@@ -275,6 +276,7 @@ class ServicePartiesTest {
         assertEquals(Refus.SOLDE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
         assertEquals(0, caisse().reserve());
         assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "rien n'est pris au joueur");
         assertFalse(m.occupee());
         assertTrue(lots.isEmpty());
     }
@@ -286,6 +288,8 @@ class ServicePartiesTest {
         Machine m = machine(1);
         assertEquals(Refus.SOLDE, service().jouer(A, m, classique(), SANS_CONFIRMATION, 28, new Suivi()).refus());
         assertEquals(0, caisse().reserve());
+        assertEquals(100_000_000, caisse().solde());
+        assertEquals(1_000_000L, comptes.solde(A), "rien n'est pris au joueur");
         assertEquals(1, journal.size());
         assertTrue(lots.isEmpty());
         assertFalse(m.occupee());
@@ -353,6 +357,35 @@ class ServicePartiesTest {
         gains.connexion(A);
         gains.connexion(A);
         assertEquals(3_000_000L, comptes.solde(A));
+    }
+
+    /**
+     * Partie gagnée dont le versement est refusé à la fin, puis lève à la connexion suivante : le gain reste dû, sans
+     * jamais être versé ni perdu, puis il est payé une seule fois.
+     */
+    @Test void unGainDontLeVersementEchoueResteDuEtNEstPayeQuUneFois() throws Exception {
+        caisses.de(ILE).deposer(100_000_000);
+        comptes.soldes.put(A, 1_000_000L);
+        Machine m = machine(1);
+        Suivi suivi = new Suivi();
+        service(GAGNE_X5).jouer(A, m, classique(), SANS_CONFIRMATION, 28, suivi);
+        comptes.refuseDepot = true;
+        horloge.toutFinir();
+        assertEquals(List.of(false), suivi.versements);
+        assertFalse(m.occupee());
+        assertEquals(500_000L, comptes.solde(A));
+        assertEquals(2_500_000, gains.totalDu(A));
+        comptes.refuseDepot = false;
+        comptes.planteDepot = true;
+        gains.connexion(A);
+        assertEquals(500_000L, comptes.solde(A));
+        assertEquals(2_500_000, gains.totalDu(A), "l'économie a levé : toujours dû");
+        comptes.planteDepot = false;
+        gains.connexion(A);
+        gains.connexion(A);
+        assertEquals(3_000_000L, comptes.solde(A));
+        assertEquals(0, gains.totalDu(A));
+        assertEquals(0, (3_000_000 - 1_000_000) + (caisse().solde() - 100_000_000) + 10_000, "joueur + caisse + taxe = 0");
     }
 
     /** solder() ne fait rien pour un gain déjà payé : la fin rend quand même les verrous (ledger phase 1). */
@@ -493,16 +526,40 @@ class ServicePartiesTest {
         assertEquals(2, lots.size());
     }
 
-    // --- l'argent ne se crée ni ne se perd -------------------------------------------------------------------------
+    // --- l'argent ne se crée ni ne se perd, même en panne ----------------------------------------------------------
+
+    static final BigDecimal TAXE = new BigDecimal("2");
 
     /**
-     * Des centaines de parties au hasard (quatre joueurs, deux mises, des joueurs qui partent et reviennent, des
-     * caisses qui s'épuisent) : après chaque action, ce que les joueurs ont gagné ou perdu, plus ce que la caisse a gagné
-     * ou perdu, plus les taxes, plus les gains encore dus, font zéro.
+     * 3 000 actions au hasard (quatre joueurs, deux mises, des joueurs qui partent et reviennent, des parties qui se
+     * terminent, une caisse qui s'épuise), et à chaque action des pannes tirées au hasard : retrait de la mise refusé
+     * (10 %) ou qui lève (10 %), versement refusé (1/6) ou qui lève (1/6), tirage qui lève (1/15), écriture en base qui
+     * lève (1/12). Après chaque action, ce que les joueurs ont gagné ou perdu, plus ce que la caisse a gagné ou perdu, plus
+     * la taxe des parties acceptées, plus les gains encore dus, font zéro, et rien n'est réservé dans la caisse. À la fin,
+     * pannes coupées et tout le monde revenu : tout est payé, aucune machine n'est occupée, aucun joueur n'est pris.
      */
-    @Test void lArgentNeSeCreeNiNeSePerdSurDeNombreusesParties() throws Exception {
+    @Test void lArgentNeSeCreeNiNeSePerdMemeAvecDesPannes() throws Exception {
         Random hasard = new Random(20_261_201L);
-        ServiceParties s = service(borne -> hasard.nextInt(borne));
+        boolean[] tirageEnPanne = {false};
+        boolean[] ecritureEnPanne = {false};
+        int[] ecrituresRatees = {0};
+        Ecrivain ecrivain = Ecrivain.synchronePourTests(lot -> {
+            if (ecritureEnPanne[0]) {
+                ecrituresRatees[0]++;
+                throw new IllegalStateException("base absente");
+            }
+            lots.add(lot);
+        });
+        List<String> journalGains = new ArrayList<>();
+        gains = new GainsDus(ecrivain, comptes, () -> horloge.ms, journalGains::add);
+        Tirage tirage = borne -> {
+            if (tirageEnPanne[0]) {
+                throw new IllegalStateException("tirage en panne");
+            }
+            return hasard.nextInt(borne);
+        };
+        ServiceParties s = new ServiceParties(caisses, comptes, gains, ecrivain, verrous, confirmations, horloge, tirage,
+                () -> horloge.ms, () -> true, "opale", journal::add);
         ProfilSous profil = classique();
         UUID[] joueurs = {A, B, new UUID(2, 3), new UUID(2, 4)};
         Map<UUID, Long> depart = new HashMap<>();
@@ -514,55 +571,101 @@ class ServicePartiesTest {
         long caisseDepart = 12_000_000;
         Machine[] machines = {machine(1, 10_000), machine(2, 10_000), machine(3, 100_000)};
         Map<Refus, Integer> refus = new EnumMap<>(Refus.class);
-        int acceptees = 0, gagnees = 0;
-        for (int tour = 0; tour < 2_000; tour++) {
+        long taxes = 0;
+        int acceptees = 0, gagnees = 0, tiragesRates = 0, misesRefusees = 0;
+        for (int tour = 0; tour < 3_000; tour++) {
             horloge.ms += 100 + hasard.nextInt(400);
+            comptes.refuseRetrait = hasard.nextInt(10) == 0;
+            comptes.planteRetrait = hasard.nextInt(10) == 0;
+            comptes.refuseDepot = hasard.nextInt(6) == 0;
+            comptes.planteDepot = hasard.nextInt(6) == 0;
+            tirageEnPanne[0] = hasard.nextInt(15) == 0;
+            ecritureEnPanne[0] = hasard.nextInt(12) == 0;
             UUID joueur = joueurs[hasard.nextInt(joueurs.length)];
             int action = hasard.nextInt(20);
             if (action == 0) {
                 comptes.horsLigne.add(joueur);
             } else if (action == 1) {
                 comptes.horsLigne.remove(joueur);
-                gains.connexion(joueur);
+                connecter(joueur);
             } else if (action < 6) {
                 horloge.toutFinir();
             } else {
                 Machine m = machines[hasard.nextInt(machines.length)];
-                ServiceParties.Resultat r = s.jouer(joueur, m, profil, SANS_CONFIRMATION, 28, new Suivi());
-                if (r.accepte()) {
-                    acceptees++;
-                    gagnees += r.gain() > 0 ? 1 : 0;
-                } else {
-                    refus.merge(r.refus(), 1, Integer::sum);
+                long avant = comptes.solde(joueur);
+                boolean retraitEnPanne = comptes.refuseRetrait || comptes.planteRetrait;
+                try {
+                    ServiceParties.Resultat r = s.jouer(joueur, m, profil, SANS_CONFIRMATION, 28, new Suivi());
+                    if (r.accepte()) {
+                        acceptees++;
+                        gagnees += r.gain() > 0 ? 1 : 0;
+                        taxes += Taxe.sur(r.mise(), TAXE);
+                    } else {
+                        refus.merge(r.refus(), 1, Integer::sum);
+                        assertEquals(avant, comptes.solde(joueur), "un refus ne prend rien, au tour " + tour);
+                        if (r.refus() == Refus.SOLDE && retraitEnPanne && avant >= m.mise()) {
+                            misesRefusees++;
+                        }
+                    }
+                } catch (IllegalStateException e) {
+                    assertEquals("tirage en panne", e.getMessage());
+                    tiragesRates++;
                 }
             }
-            assertEquals(0, bilan(joueurs, depart, caisseDepart), "au tour " + tour);
+            assertEquals(0, bilan(joueurs, depart, caisseDepart, taxes), "au tour " + tour);
             assertEquals(0, caisse().reserve(), "au tour " + tour);
         }
+        comptes.refuseRetrait = false;
+        comptes.planteRetrait = false;
+        comptes.refuseDepot = false;
+        comptes.planteDepot = false;
+        tirageEnPanne[0] = false;
+        ecritureEnPanne[0] = false;
         horloge.toutFinir();
         for (UUID j : joueurs) {
             comptes.horsLigne.remove(j);
             gains.connexion(j);
         }
-        assertEquals(0, bilan(joueurs, depart, caisseDepart), "à la fin");
+        assertEquals(0, bilan(joueurs, depart, caisseDepart, taxes), "à la fin");
+        assertEquals(0, caisse().reserve(), "aucune réserve ne reste");
+        assertEquals(0, gains.enAttente(), "tout est payé");
         for (UUID j : joueurs) {
             assertEquals(0, gains.totalDu(j), "tout est payé");
+            assertFalse(verrous.joue(j), "aucun joueur ne reste pris");
         }
+        for (Machine m : machines) {
+            assertFalse(m.occupee(), "aucune machine ne reste occupée");
+        }
+        // les pannes ont bien eu lieu, et sur les parties
         assertTrue(acceptees > 300 && gagnees > 30 && gagnees < acceptees, acceptees + " parties, " + gagnees + " gagnées");
+        assertTrue(tiragesRates > 10, tiragesRates + " tirages en panne");
+        assertTrue(misesRefusees > 10, misesRefusees + " mises refusées ou en panne");
+        assertTrue(ecrituresRatees[0] > 10, ecrituresRatees[0] + " écritures en panne");
+        assertTrue(journalGains.stream().filter(l -> l.contains("non versé")).count() > 5, journalGains.toString());
+        assertTrue(journalGains.stream().anyMatch(l -> l.contains("non versé") && l.contains("économie en panne")),
+                "des versements ont levé");
+        assertTrue(journal.stream().anyMatch(l -> l.contains("son écriture a levé")), "des parties gagnées ou perdues sans écriture");
         assertTrue(refus.containsKey(Refus.TOUR_EN_COURS) && refus.containsKey(Refus.OCCUPEE), refus.toString());
         assertTrue(refus.containsKey(Refus.MAINTENU), refus.toString());
     }
 
-    /** Joueurs + caisse + taxes + gains dus, chacun depuis le départ : zéro si l'argent ne s'est ni créé ni perdu. */
-    long bilan(UUID[] joueurs, Map<UUID, Long> depart, long caisseDepart) {
-        long total = caisse().solde() - caisseDepart;
+    /** La connexion d'un joueur pendant une panne d'écriture lève (rien n'est payé, tout reste dû) : c'est une panne attendue. */
+    void connecter(UUID joueur) {
+        try {
+            gains.connexion(joueur);
+        } catch (IllegalStateException e) {
+            assertEquals("base absente", e.getMessage());
+        }
+    }
+
+    /**
+     * Joueurs + caisse + taxes des parties acceptées + gains dus, chacun depuis le départ : zéro si l'argent ne s'est ni
+     * créé ni perdu. La taxe vient des parties acceptées, pas des lignes écrites : une écriture en panne n'y change rien.
+     */
+    long bilan(UUID[] joueurs, Map<UUID, Long> depart, long caisseDepart, long taxes) {
+        long total = caisse().solde() - caisseDepart + taxes;
         for (UUID j : joueurs) {
             total += comptes.solde(j) - depart.get(j) + gains.totalDu(j);
-        }
-        for (Operation op : ecrites()) {
-            if (op instanceof Operation.PartieJouee p) {
-                total += p.taxe();
-            }
         }
         return total;
     }
