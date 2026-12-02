@@ -282,4 +282,18 @@ public class TrajetCascadeTest {
             }
         }
     }
+
+    /** Un multiplicateur tourné d'un quart de tour garde le centre de sa ligne là où il était à l'horizontale. */
+    @org.junit.jupiter.api.Test
+    void unMultiplicateurVerticalResteCentre() {
+        float e = 0.42f;
+        org.bukkit.util.Transformation t = RenduCascade.transformation(e, -90);
+        org.joml.Vector3f centre = new org.joml.Vector3f(0, RenduCascade.HAUTEUR_LIGNE * e / 2, 0);
+        org.joml.Vector3f tourne = t.getLeftRotation().transform(new org.joml.Vector3f(centre)).add(t.getTranslation());
+        org.junit.jupiter.api.Assertions.assertEquals(centre.x, tourne.x, 1e-6);
+        org.junit.jupiter.api.Assertions.assertEquals(centre.y, tourne.y, 1e-6);
+        // le début du texte (le ×, à gauche) part vers le haut
+        org.joml.Vector3f debut = t.getLeftRotation().transform(new org.joml.Vector3f(-1, 0, 0));
+        org.junit.jupiter.api.Assertions.assertTrue(debut.y > 0.99f, "le début du texte va en haut : " + debut);
+    }
 }

@@ -465,10 +465,16 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
          * @param pulsationTicks    durée d'une pulsation, en ticks, au moins 2
          */
         public record Bacs(double taille, int distance, List<Integer> couleurs, int fond, int couleurGagnant, int fondGagnant,
-                           int pulsations, double pulsationEchelle, int pulsationTicks) {
+                           int pulsations, double pulsationEchelle, int pulsationTicks, double rotation) {
 
             public Bacs {
                 couleurs = List.copyOf(couleurs);
+            }
+
+            /** Des multiplicateurs écrits à l'horizontale. */
+            public Bacs(double taille, int distance, List<Integer> couleurs, int fond, int couleurGagnant, int fondGagnant,
+                        int pulsations, double pulsationEchelle, int pulsationTicks) {
+                this(taille, distance, couleurs, fond, couleurGagnant, fondGagnant, pulsations, pulsationEchelle, pulsationTicks, 0);
             }
 
             /** La couleur du texte du bac {@code bac} (de 0 à 8) : selon sa distance au centre. */
@@ -562,7 +568,9 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         Cascade.Bacs textes = new Cascade.Bacs(plusQueZero(c, bacs + "taille", 2), entier(c, bacs + "distance", 1, 64), couleurs,
                 couleur(c, bacs + "fond"), rgb(bacs + "couleur-gagnant", texte(c, bacs + "couleur-gagnant").trim()),
                 couleur(c, bacs + "fond-gagnant"), entier(c, bacs + "pulsations", 0, 10),
-                decimal(c, bacs + "pulsation-echelle", 1, 3), pulsationTicks);
+                decimal(c, bacs + "pulsation-echelle", 1, 3), pulsationTicks,
+                // absent (un fichier d'avant) : à l'horizontale
+                c.contains(bacs + "rotation") ? decimal(c, bacs + "rotation", -180, 180) : 0);
         return new Cascade(new Cascade.Bille(nonVide(c, bille + "objet"), plusQueZero(c, bille + "grossissement", 10)), rythme, textes,
                 entier(c, "cascade.tension.rangee", 0, Chemin.RANGEES - 1), rafale(c, fete));
     }

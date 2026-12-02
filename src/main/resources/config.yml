@@ -328,8 +328,11 @@ cascade:
     # La bille tombe dans son bac
     bac: "BLOCK_NOTE_BLOCK_BELL;0.8;1.0"
   bacs:
-    # Taille du multiplicateur écrit sous chaque bac (1 = la taille du nom d'un joueur) : une face de bac ne fait que 2,4 pixels
-    taille: 0.28
+    # Taille du multiplicateur écrit sous chaque bac (1 = la taille du nom d'un joueur) : une face de bac fait 2,4 pixels de large
+    # et 4,4 de haut, le texte écrit à la verticale y tient jusqu'à 0.5
+    taille: 0.42
+    # Sens du multiplicateur, en degrés sur la face du bac : -90 = à la verticale, le × en haut ; 0 = à l'horizontale
+    rotation: -90
     # Distance en blocs à laquelle il se lit
     distance: 8
     # Couleur du texte, du bac du centre vers ceux du bord, écrites #RRGGBB (cinq : vert au centre, rouge au bord)
@@ -339,15 +342,15 @@ cascade:
       - "#F7C81C"
       - "#F5801F"
       - "#E2333A"
-    # Fond du texte, écrit #AARRGGBB
-    fond: "#B0000000"
+    # Fond du texte, écrit #AARRGGBB (#00000000 = aucun fond)
+    fond: "#00000000"
     # Le bac où la bille est tombée s'allume : couleur du texte (#RRGGBB) et fond (#AARRGGBB), jusqu'à la partie suivante
     couleur-gagnant: "#FFFFFF"
     fond-gagnant: "#E0FFB000"
     # Combien de fois il grossit puis revient quand la bille y tombe (0 = jamais)
     pulsations: 3
     # Sa taille au plus fort d'une pulsation, en multiple de sa taille (de 1 à 3)
-    pulsation-echelle: 1.6
+    pulsation-echelle: 1.3
     # Durée d'une pulsation, grossir puis revenir, en ticks
     pulsation-ticks: 6
   tension:

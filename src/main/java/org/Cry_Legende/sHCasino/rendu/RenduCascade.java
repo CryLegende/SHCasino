@@ -445,13 +445,29 @@ public final class RenduCascade implements Listener {
         TextDisplay affichage = vue.bacs[bac];
         affichage.text(texte.colorIfAbsent(TextColor.color(rgb)));
         affichage.setBackgroundColor(Color.fromARGB(allume ? reglages.fondGagnant() : reglages.fond()));
-        taille(affichage, (float) reglages.taille(), 0);
+        taille(affichage, (float) reglages.taille(), 0, reglages.rotation());
     }
 
-    private static void taille(TextDisplay affichage, float e, int glissement) {
-        affichage.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(e, e, e), new Quaternionf()));
+    /** Hauteur d'une ligne de texte d'un text_display à la taille 1, en blocs (10 pixels de police à 0,025 bloc). */
+    static final float HAUTEUR_LIGNE = 0.25f;
+
+    /**
+     * La taille {@code e} du multiplicateur, tourné de {@code rotation} degrés sur la face du bac (-90 : à la verticale, le
+     * début du texte, le ×, en haut) autour du centre de sa ligne : le texte tourné reste centré là où il l'était à l'horizontale.
+     */
+    private static void taille(TextDisplay affichage, float e, int glissement, double rotation) {
+        affichage.setTransformation(transformation(e, rotation));
         affichage.setInterpolationDelay(0);
         affichage.setInterpolationDuration(glissement);
+    }
+
+    /** La transformation d'un multiplicateur de taille {@code e} tourné de {@code rotation} degrés autour du centre de sa ligne. */
+    static Transformation transformation(float e, double rotation) {
+        Quaternionf tour = new Quaternionf().rotateZ((float) Math.toRadians(rotation));
+        // le centre de la ligne, au-dessus du point d'ancrage (le bas du texte) : il ne bouge pas quand le texte tourne
+        Vector3f centre = new Vector3f(0, HAUTEUR_LIGNE * e / 2, 0);
+        Vector3f decalage = new Vector3f(centre).sub(tour.transform(new Vector3f(centre)));
+        return new Transformation(decalage, tour, new Vector3f(e, e, e), new Quaternionf());
     }
 
     // --- la bille qui tombe -----------------------------------------------------------------------------------------------
@@ -970,7 +986,7 @@ public final class RenduCascade implements Listener {
         int montee = Math.max(1, periode / 2);
         float taille = (float) reglages.taille();
         taille(vue.bacs[chute.bac], grossir ? taille * (float) reglages.pulsationEchelle() : taille,
-                grossir ? montee : Math.max(1, periode - montee));
+                grossir ? montee : Math.max(1, periode - montee), reglages.rotation());
         Object changements = this.paquets.changements(vue.bacs[chute.bac], vue.ids[BAC + chute.bac]);
         if (changements != null) {
             envoyerAuChunk(vue, changements);

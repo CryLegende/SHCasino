@@ -426,7 +426,10 @@ class SettingsTest {
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.5f, 0.9f), c.chute().rebondSon());
         assertEquals(1.6f, c.chute().rebondHauteurFin());
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_BELL", 0.8f, 1.0f), c.chute().bacSon());
-        assertEquals(0.28, c.bacs().taille(), 1e-9);
+        assertEquals(0.42, c.bacs().taille(), 1e-9);
+        // à la verticale, le × en haut, sans fond
+        assertEquals(-90, c.bacs().rotation(), 1e-9);
+        assertEquals(0, c.bacs().fond());
         assertEquals(8, c.bacs().distance());
         assertEquals(List.of(0x38C24C, 0xA2D62E, 0xF7C81C, 0xF5801F, 0xE2333A), c.bacs().couleurs());
         assertEquals(3, c.bacs().pulsations());
