@@ -227,6 +227,25 @@ public final class Reglages {
     }
 
     /** Le réglage est fait et écrit : ce qui le suit ne peut plus le défaire (l'affichage dit lui-même ses pannes). */
+    /**
+     * Pile ou Face : allume ou éteint le jeu contre la caisse de cette table, écrit dans ses options ({@code option}, « oui » ou
+     * « non ») ; {@code actif} dit ce qu'il est avant le clic (son option, ou le réglage par défaut du serveur). Refusé comme
+     * {@link #changerMise}.
+     */
+    public Issue basculerOption(Machine m, String option, boolean actif) {
+        FilPrincipal.verifier("option d'une table");
+        if (m.retiree()) {
+            return new Issue(Echec.RETIREE, 0, 0);
+        }
+        if (m.occupee()) {
+            return new Issue(Echec.PARTIE_EN_COURS, 0, 0);
+        }
+        m.option(option, actif ? "non" : "oui");
+        this.ecrivain.ajouter(m.instantane(this.serveur));
+        prevenir(m);
+        return FAIT;
+    }
+
     private void prevenir(Machine m) {
         try {
             this.apresReglage.accept(m);

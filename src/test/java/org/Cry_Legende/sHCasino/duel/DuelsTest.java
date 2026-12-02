@@ -847,4 +847,104 @@ class DuelsTest {
         assertEquals(Duel.Cote.FACE, Duel.Cote.PILE.autre());
         assertThrows(IllegalArgumentException.class, () -> Duel.Cote.de("tranche"));
     }
+
+    // --- contre la caisse ------------------------------------------------------------------------------------------------
+
+    /** Face, ×1,9 : une mise de 5 000 rapporte 9 500, la caisse reçoit 4 900 (la mise moins la taxe de 2 %). */
+    final Duels.Pari pari = new Duels.Pari(M, Duel.Cote.FACE, PERMISES, 190, REGLES);
+
+    @Test
+    void contreLaCaisseGagneeEstPayeeALAtterrissage() {
+        Duels d = duels(1);
+        caisses.de(ILE).deposer(10_000_000);
+        long avant = total();
+        assertNull(d.contreLaCaisse(A, "LAPRAI", "la caisse", table, pari, DUREE));
+        assertEquals(DEPART - M, comptes.solde(A));
+        Operation.PartieJouee partie = ecrites(Operation.PartieJouee.class).getLast();
+        assertEquals(950_000, partie.gain());
+        assertEquals(10_000, partie.taxe());
+        assertEquals("caisse:face", partie.resultat());
+        assertEquals(1, ecrites(Operation.GainDuCree.class).size());
+        assertEquals(10_000_000 - 950_000 + 490_000, caisse().solde());
+        assertEquals(0, caisse().reserve());
+        Duel duel = d.duel(table);
+        assertEquals(Duel.Phase.LANCER, duel.phase());
+        assertTrue(duel.reglement().contreLaCaisse());
+        assertEquals(A, duel.reglement().gagnant());
+        assertEquals(950_000, duel.reglement().gainAffiche());
+        assertEquals("la caisse", duel.nomAdversaire());
+        assertTrue(table.occupee());
+        assertEquals(1, suivi.acceptes);
+        assertEquals(avant, total());
+        horloge.toutFinir();
+        assertEquals(DEPART - M + 950_000, comptes.solde(A));
+        assertEquals(List.of(true), suivi.versements);
+        assertEquals(avant, total());
+        horloge.toutFinir();
+        assertEquals(Duel.Phase.REPOS, d.duel(table).phase());
+        assertTrue(d.duJoueur(A).isEmpty());
+        assertFalse(table.occupee());
+    }
+
+    @Test
+    void contreLaCaissePerdueLaCaisseGardeLaMise() {
+        Duels d = duels(0);
+        caisses.de(ILE).deposer(10_000_000);
+        long avant = total();
+        assertNull(d.contreLaCaisse(A, "LAPRAI", "la caisse", table, pari, DUREE));
+        assertEquals(DEPART - M, comptes.solde(A));
+        assertEquals(10_000_000 + 490_000, caisse().solde());
+        assertEquals(0, caisse().reserve());
+        assertTrue(ecrites(Operation.GainDuCree.class).isEmpty());
+        assertEquals(0, ecrites(Operation.PartieJouee.class).getLast().gain());
+        assertEquals(Duels.CAISSE, d.duel(table).reglement().gagnant());
+        assertEquals(M, d.duel(table).reglement().gainAffiche());
+        horloge.toutFinir();
+        assertEquals(List.of(true), suivi.versements);
+        assertEquals(DEPART - M, comptes.solde(A));
+        assertEquals(avant, total());
+        horloge.toutFinir();
+        assertEquals(Duel.Phase.REPOS, d.duel(table).phase());
+    }
+
+    @Test
+    void contreUneCaisseQuiNeCouvrePasLeGainRienNeBouge() {
+        Duels d = duels(1);
+        caisses.de(ILE).deposer(900_000);
+        assertEquals(Refus.CAISSE, d.contreLaCaisse(A, "LAPRAI", "la caisse", table, pari, DUREE));
+        assertEquals(DEPART, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+        assertEquals(0, caisse().reserve());
+        assertEquals(Duel.Phase.REPOS, d.duel(table).phase());
+    }
+
+    @Test
+    void contreLaCaissePendantUnDuelOuvertEstRefuse() {
+        Duels d = duels(1);
+        caisses.de(ILE).deposer(10_000_000);
+        ouvrirA(d);
+        assertEquals(Refus.OCCUPEE, d.contreLaCaisse(B, "BOB", "la caisse", table, pari, DUREE));
+        assertEquals(DEPART, comptes.solde(B));
+        assertEquals(0, caisse().reserve());
+    }
+
+    @Test
+    void contreLaCaisseUneMiseRetireeOuUnMembreSontRefuses() {
+        Duels d = duels(1);
+        caisses.de(ILE).deposer(10_000_000);
+        assertEquals(Refus.MISE_RETIREE, d.contreLaCaisse(A, "LAPRAI", "la caisse", table,
+                new Duels.Pari(7_000_000, Duel.Cote.FACE, PERMISES, 190, REGLES), DUREE));
+        membres.add(A);
+        assertEquals(Refus.MEMBRE, d.contreLaCaisse(A, "LAPRAI", "la caisse", table, pari, DUREE));
+        assertEquals(DEPART, comptes.solde(A));
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test
+    void lePartageContreLaCaisse() {
+        Partage p = Partage.contreLaCaisse(500_000, 190, new BigDecimal("2"));
+        assertEquals(new Partage(500_000, 950_000, 0, 10_000, 0, 950_000, 490_000), p);
+        assertThrows(IllegalArgumentException.class, () -> Partage.contreLaCaisse(500_000, 100, new BigDecimal("2")));
+        assertThrows(IllegalArgumentException.class, () -> Partage.contreLaCaisse(0, 190, new BigDecimal("2")));
+    }
 }

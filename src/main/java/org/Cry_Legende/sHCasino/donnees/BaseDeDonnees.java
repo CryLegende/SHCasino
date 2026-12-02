@@ -270,6 +270,11 @@ public final class BaseDeDonnees implements AutoCloseable {
                     } else {
                         s.setString(17, couper(m.mises(), Sql.LARGEUR_MISES));
                     }
+                    if (m.options() == null) {
+                        s.setNull(18, Types.VARCHAR);
+                    } else {
+                        s.setString(18, couper(m.options(), Sql.LARGEUR_OPTIONS));
+                    }
                     s.executeUpdate();
                 }
                 case Operation.MachineSupprimee m -> {

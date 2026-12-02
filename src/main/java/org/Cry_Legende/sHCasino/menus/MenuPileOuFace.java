@@ -10,6 +10,7 @@ import org.Cry_Legende.sHCasino.duel.Partage;
 import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
@@ -65,6 +66,10 @@ public final class MenuPileOuFace extends Menu {
     private Component raison;
     /** Nombre de fois que le menu a été dessiné en entier : dit si un clic l'a déjà redessiné. */
     private int dessins;
+    /** Au repos : vrai quand le joueur a choisi de jouer contre la caisse plutôt qu'en duel. */
+    private boolean contreCaisse;
+    /** Ce que la caisse paie, en centièmes de la mise, tel que les boutons l'ont écrit (un rechargement qui le change refuse une fois). */
+    private int paieVue;
 
     public MenuPileOuFace(SHCasino plugin, Machine table, UUID joueur) {
         super(plugin.menuPileOuFace().duel().lignes(), plugin.messages().texte("menus.pile-ou-face.titre",
@@ -202,8 +207,10 @@ public final class MenuPileOuFace extends Menu {
                 variablesDuel(v, duel);
             }
             default -> {
-                nom = "menus.pile-ou-face.entete.nom-choix";
-                description = "menus.pile-ou-face.entete.description-choix";
+                boolean caisse = this.contreCaisse && JeuPileOuFace.contreCaisseActif(this.table, reglages);
+                nom = caisse ? "menus.pile-ou-face.entete.nom-caisse" : "menus.pile-ou-face.entete.nom-choix";
+                description = caisse ? "menus.pile-ou-face.entete.description-caisse" : "menus.pile-ou-face.entete.description-choix";
+                v.put("paie", JeuMachineASous.multiplicateur(reglages.contreCaisse().paieCentiemes()));
             }
         }
         poser(c.caseDe(ENTETE), objetSimple(c.objet(ENTETE, "objet"), t.texte(nom, v), avecRaison(ENTETE, t.lignesSansVides(description, v))), null);
@@ -251,12 +258,54 @@ public final class MenuPileOuFace extends Menu {
             }
             poser(config.casesMises().get(rang++), objet, e -> choisir((Player) e.getWhoClicked(), mise));
         }
+        boolean caisseOfferte = JeuPileOuFace.contreCaisseActif(this.table, reglages);
+        if (!caisseOfferte) {
+            this.contreCaisse = false;
+        }
+        int paie = reglages.contreCaisse().paieCentiemes();
+        this.paieVue = paie;
+        if (caisseOfferte) {
+            Map<String, String> vm = Map.of("paie", JeuMachineASous.multiplicateur(paie));
+            poserMode(c, t, "mode-duel", !this.contreCaisse, vm, false);
+            poserMode(c, t, "mode-caisse", this.contreCaisse, vm, true);
+        }
         for (Duel.Cote cote : Duel.Cote.values()) {
+            if (this.contreCaisse) {
+                Map<String, String> v = variablesCaisse(JeuPileOuFace.cote(t, cote), affichee, paie);
+                poser(c.caseDe(cote.id()), objetSimple(c.objet(cote.id(), "objet"), t.texte("menus.pile-ou-face.cote.nom", v),
+                        avecRaison(cote.id(), t.lignes("menus.pile-ou-face.cote.description-caisse", v))),
+                        e -> jouerContreCaisse((Player) e.getWhoClicked(), cote));
+                continue;
+            }
             Map<String, String> v = variablesCote(JeuPileOuFace.cote(t, cote), affichee, commission, s.taxePourcent());
             poser(c.caseDe(cote.id()), objetSimple(c.objet(cote.id(), "objet"), t.texte("menus.pile-ou-face.cote.nom", v),
                     avecRaison(cote.id(), t.lignes("menus.pile-ou-face.cote.description", v))),
                     e -> ouvrirDuel((Player) e.getWhoClicked(), cote));
         }
+    }
+
+    /** Un des deux boutons de mode (duel ou contre la caisse) : le mode choisi brille. */
+    private void poserMode(ConfigMenu c, Messages t, String bouton, boolean choisi, Map<String, String> v, boolean caisse) {
+        String cle = "menus.pile-ou-face." + bouton + ".";
+        ItemStack objet = objetSimple(c.objet(bouton, "objet"), t.texte(cle + (choisi ? "nom-choisi" : "nom"), v),
+                t.lignes(cle + "description", v));
+        if (choisi) {
+            ItemMeta meta = objet.getItemMeta();
+            meta.setEnchantmentGlintOverride(true);
+            objet.setItemMeta(meta);
+        }
+        poser(c.caseDe(bouton), objet, e -> choisirMode((Player) e.getWhoClicked(), caisse));
+    }
+
+    /** Pure : les variables d'un côté contre la caisse, {@code gain} = ce que la caisse paie si ce côté sort. */
+    static Map<String, String> variablesCaisse(String cote, long mise, int paieCentiemes) {
+        String gain;
+        try {
+            gain = Prix.ecrire(Math.multiplyExact(mise, (long) paieCentiemes) / 100);
+        } catch (ArithmeticException e) {
+            gain = "?";
+        }
+        return Map.of("cote", cote, "mise", Prix.ecrire(mise), "gain", gain, "paie", JeuMachineASous.multiplicateur(paieCentiemes));
     }
 
     private void dessinerAccepter(ConfigMenu c, Messages t, Settings s, Duel duel) {
@@ -353,6 +402,50 @@ public final class MenuPileOuFace extends Menu {
         if (affichee && this.dessins == avant && devant(cliqueur)) {
             dessiner();
         }
+    }
+
+    private void choisirMode(Player cliqueur, boolean caisse) {
+        this.contreCaisse = caisse;
+        this.plugin.sons().jouer(cliqueur, "clic");
+        dessiner();
+    }
+
+    /**
+     * Un côté contre la caisse : la pièce part tout de suite avec la mise choisie, aux réglages que le joueur a lus (mise
+     * encore permise, jeu encore proposé, même paie) ; sinon rien ne bouge et la raison s'écrit sur le bouton.
+     */
+    private void jouerContreCaisse(Player cliqueur, Duel.Cote cote) {
+        Settings s = this.plugin.settings();
+        Settings.PileOuFace reglages = s.pileOuFace();
+        List<Long> permises = JeuPileOuFace.misesPermises(this.table, reglages);
+        int paie = reglages.contreCaisse().paieCentiemes();
+        if (!permises.contains(this.choisie) || !JeuPileOuFace.contreCaisseActif(this.table, reglages) || paie != this.paieVue) {
+            reglagesChanges(cliqueur, cote.id(), permises, JeuPileOuFace.commission(this.table, reglages));
+            return;
+        }
+        Modele modele = this.plugin.modeles().get(this.table.modele());
+        if (modele == null || modele.piece() == null) {
+            refuser(cliqueur, cote.id(), Refus.INDISPONIBLE, this.choisie);
+            return;
+        }
+        long mise = this.choisie;
+        Refus refus;
+        try {
+            refus = this.plugin.duels().contreLaCaisse(this.joueur, cliqueur.getName(),
+                    this.plugin.messages().brut("noms.caisse", Map.of()), this.table,
+                    new Duels.Pari(mise, cote, permises, paie, Duels.Regles.de(s)), JeuPileOuFace.dureeLancer(modele, reglages.vol()));
+        } catch (RuntimeException e) {
+            // la réserve et la mise sont rendues avant que l'erreur ne remonte
+            this.plugin.getLogger().log(Level.WARNING, "partie contre la caisse de " + cliqueur.getName() + " sur la table "
+                    + this.table.id() + " pas jouée, sa mise lui est rendue", e);
+            refus = Refus.BASE;
+        }
+        if (refus == null) {
+            // les suites ferment les menus de la table et lancent la pièce
+            this.plugin.sons().jouer(cliqueur, "validation");
+            return;
+        }
+        refuser(cliqueur, cote.id(), refus, mise);
     }
 
     private void choisir(Player cliqueur, long mise) {

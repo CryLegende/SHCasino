@@ -107,6 +107,36 @@ public final class AccesIle {
         return this.superiorSkyblock ? Ssb.nombre() : 0;
     }
 
+    /**
+     * La banque de l'île vue par ce joueur, pour le guichet de la caisse : sortir de l'argent demande son droit de retrait de
+     * banque (WITHDRAW_MONEY), en mettre son droit de dépôt (DEPOSIT_MONEY) et la place sous le plafond de la banque. Les
+     * virements passent par les opérations d'administration de la banque (rien ne passe par le porte-monnaie du joueur) et se
+     * lisent dans son historique au nom du joueur. Fil du serveur.
+     */
+    public org.Cry_Legende.sHCasino.caisse.Guichet.Banque banque(Player joueur, UUID ile) {
+        if (!this.superiorSkyblock) {
+            return new org.Cry_Legende.sHCasino.caisse.Guichet.Banque() {
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec retirer(long montant) {
+                    return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INDISPONIBLE;
+                }
+
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec peutRecevoir(long montant) {
+                    return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INDISPONIBLE;
+                }
+
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec deposer(long montant) {
+                    return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INDISPONIBLE;
+                }
+            };
+        }
+        return Ssb.banque(joueur, ile);
+    }
+
+    /** Le solde de la banque de l'île, en centimes ; vide sans SuperiorSkyblock2 ou quand l'île n'existe plus. */
+    public java.util.OptionalLong soldeBanque(UUID ile) {
+        return this.superiorSkyblock ? Ssb.soldeBanque(ile) : java.util.OptionalLong.empty();
+    }
+
     /** Appels à SuperiorSkyblock2, dans une classe à part chargée seulement quand le plugin est là. */
     private static final class Ssb {
 
@@ -148,6 +178,75 @@ public final class AccesIle {
 
         static boolean existe(UUID id) {
             return SuperiorSkyblockAPI.getIslandByUUID(id) != null;
+        }
+
+        static java.util.OptionalLong soldeBanque(UUID id) {
+            Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+            if (ile == null) {
+                return java.util.OptionalLong.empty();
+            }
+            return java.util.OptionalLong.of(ile.getIslandBank().getBalance().movePointRight(2)
+                    .setScale(0, java.math.RoundingMode.DOWN).longValue());
+        }
+
+        static org.Cry_Legende.sHCasino.caisse.Guichet.Banque banque(Player joueur, UUID id) {
+            return new org.Cry_Legende.sHCasino.caisse.Guichet.Banque() {
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec retirer(long montant) {
+                    Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+                    if (ile == null) {
+                        return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INDISPONIBLE;
+                    }
+                    if (!droit(ile, joueur, "WITHDRAW_MONEY")) {
+                        return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_DROIT;
+                    }
+                    java.math.BigDecimal somme = java.math.BigDecimal.valueOf(montant, 2);
+                    if (ile.getIslandBank().getBalance().compareTo(somme) < 0) {
+                        return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INSUFFISANTE;
+                    }
+                    String refus = ile.getIslandBank().withdrawAdminMoney(joueur, somme).getFailureReason();
+                    return refus == null || refus.isEmpty() ? null : org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INSUFFISANTE;
+                }
+
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec peutRecevoir(long montant) {
+                    Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+                    if (ile == null) {
+                        return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_INDISPONIBLE;
+                    }
+                    if (!droit(ile, joueur, "DEPOSIT_MONEY")) {
+                        return org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_DROIT;
+                    }
+                    return ile.getIslandBank().canDepositMoney(java.math.BigDecimal.valueOf(montant, 2)) ? null
+                            : org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_PLEINE;
+                }
+
+                public org.Cry_Legende.sHCasino.caisse.Guichet.Echec deposer(long montant) {
+                    org.Cry_Legende.sHCasino.caisse.Guichet.Echec possible = peutRecevoir(montant);
+                    if (possible != null) {
+                        return possible;
+                    }
+                    Island ile = SuperiorSkyblockAPI.getIslandByUUID(id);
+                    String refus = ile.getIslandBank().depositAdminMoney(joueur, java.math.BigDecimal.valueOf(montant, 2)).getFailureReason();
+                    return refus == null || refus.isEmpty() ? null : org.Cry_Legende.sHCasino.caisse.Guichet.Echec.BANQUE_PLEINE;
+                }
+            };
+        }
+
+        /** Le chef a tous les droits ; un membre, ceux que son rang lui donne ; un droit inconnu ne se donne à personne. */
+        private static boolean droit(Island ile, Player joueur, String nom) {
+            SuperiorPlayer qui = SuperiorSkyblockAPI.getPlayer(joueur);
+            if (qui == null) {
+                return false;
+            }
+            SuperiorPlayer chef = ile.getOwner();
+            if (chef != null && chef.getUniqueId().equals(joueur.getUniqueId())) {
+                return true;
+            }
+            try {
+                IslandPrivilege privilege = IslandPrivilege.getByName(nom);
+                return privilege != null && ile.hasPermission(qui, privilege);
+            } catch (RuntimeException inconnu) {
+                return false;
+            }
         }
 
         static int nombre() {

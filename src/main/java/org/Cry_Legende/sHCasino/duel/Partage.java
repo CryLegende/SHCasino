@@ -44,4 +44,24 @@ public record Partage(long mise, long pot, long commission, long taxeChallenger,
         }
         return new Partage(mise, pot, commission, taxe, taxe, gain, part);
     }
+
+    /**
+     * Le partage d'une partie contre la caisse : le joueur mise {@code mise} centimes ; s'il gagne, la caisse lui paie
+     * {@code paieCentiemes} centièmes de sa mise (mise comprise, {@code gain} et {@code pot}) ; quoi qu'il arrive, elle reçoit sa
+     * mise moins la taxe du serveur ({@code part}). Aucune commission.
+     *
+     * @throws IllegalArgumentException quand la mise n'est pas positive ou que la caisse paierait une fois la mise ou moins
+     * @throws ArithmeticException      quand un montant dépasse ce qu'un long peut dire
+     */
+    public static Partage contreLaCaisse(long mise, int paieCentiemes, BigDecimal taxePourcent) {
+        if (mise <= 0) {
+            throw new IllegalArgumentException("la mise d'une partie contre la caisse doit être positive (" + mise + " donné)");
+        }
+        if (paieCentiemes <= 100) {
+            throw new IllegalArgumentException("la caisse doit payer plus d'une fois la mise (" + paieCentiemes + " centièmes donnés)");
+        }
+        long gain = Math.multiplyExact(mise, (long) paieCentiemes) / 100;
+        long taxe = Taxe.sur(mise, taxePourcent);
+        return new Partage(mise, gain, 0, taxe, 0, gain, mise - taxe);
+    }
 }

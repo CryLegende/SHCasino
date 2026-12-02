@@ -320,6 +320,15 @@ pile-ou-face:
   # eux ; la commission va quand même dans la caisse de l'île. Un clic sur une table ouverte ouvre alors le menu du duel à
   # tout le monde, et qui gère le casino y trouve un bouton vers le menu de la table. false = seuls les visiteurs jouent.
   membres-jouent: true
+  # Contre la caisse : le joueur choisit sa mise et son côté, la pièce tombe tout de suite, et la caisse de l'île le paie quand
+  # son côté sort (elle garde sa mise sinon, moins la taxe du serveur). Le propriétaire l'active ou l'éteint dans les réglages
+  # de sa table ; la caisse doit couvrir le gain avant que la pièce parte.
+  contre-la-caisse:
+    # Ce que la caisse paie quand le côté du joueur sort, en multiple de sa mise, mise comprise (1.9 rend 95 % aux joueurs ;
+    # la moitié de ce nombre doit rester entre retour.minimum et retour.maximum)
+    paie: 1.9
+    # Une table que son propriétaire n'a jamais réglée le propose
+    actif-par-defaut: true
   # Temps qu'un duel ouvert attend un adversaire avant d'être annulé (la mise revient), en secondes
   attente-secondes: 60
   # Temps du résultat affiché avant qu'un nouveau duel puisse s'ouvrir sur la table, en secondes

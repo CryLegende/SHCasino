@@ -31,6 +31,8 @@ class ReloadTest {
         ContenuTest.copierLivres(dossier);
         Contenu enPlace = Rechargeur.construire(dossier, ContenuTest::jar, null, null).contenu();
         ContenuTest.remplacer(dossier, "config.yml", "maximum: 97.5", "maximum: 90");
+        // le Pile ou Face contre la caisse (×1,9 = 95 %) se règle sous le nouveau maximum : c'est bien le profil qui refuse
+        ContenuTest.remplacer(dossier, "config.yml", "paie: 1.9", "paie: 1.7");
         ProfilInvalide e = assertThrows(ProfilInvalide.class, () -> Rechargeur.construire(dossier, ContenuTest::jar,
                 enPlace.settings().serveur(), enPlace.settings().base()));
         assertEquals(ChargeurSous.FICHIER, e.fichier());

@@ -7,6 +7,7 @@ import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.bukkit.entity.Player;
@@ -90,6 +91,13 @@ public final class MenuReglagesDuel extends Menu {
                 avecRaison("commission", t.lignes("menus.reglages-pile-ou-face.commission.description",
                         variablesCommission(commission, this.plugin.settings().taxePourcent())))),
                 e -> changerCommission((Player) e.getWhoClicked(), e.isRightClick()));
+        boolean caisse = JeuPileOuFace.contreCaisseActif(this.table, duel);
+        Map<String, String> paie = Map.of("paie", JeuMachineASous.multiplicateur(duel.contreCaisse().paieCentiemes()));
+        poser(c.caseDe("contre-caisse"), objetSimple(c.objet("contre-caisse", caisse ? "objet-active" : "objet-eteint"),
+                t.texte(caisse ? "menus.reglages-pile-ou-face.contre-caisse.nom-active" : "menus.reglages-pile-ou-face.contre-caisse.nom-eteinte", paie),
+                avecRaison("contre-caisse", t.lignes(caisse ? "menus.reglages-pile-ou-face.contre-caisse.description-active"
+                        : "menus.reglages-pile-ou-face.contre-caisse.description-eteinte", paie))),
+                e -> basculerCaisse((Player) e.getWhoClicked(), caisse));
         poser(c.caseDe("retour"), objetSimple(c.objet("retour", "objet"), t.texte("menus.reglages-pile-ou-face.retour.nom", Map.of()),
                 List.of()), e -> retourAuMenu((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.reglages-pile-ou-face.fermer.nom", Map.of()),
@@ -151,6 +159,13 @@ public final class MenuReglagesDuel extends Menu {
             return;
         }
         retour(joueur, "mise-" + mise, this.plugin.reglages().basculerMise(this.table, mise, this.plugin.settings().pileOuFace().mises()));
+    }
+
+    private void basculerCaisse(Player joueur, boolean actif) {
+        if (!MenuProprietaire.gere(this.plugin, this.table, joueur)) {
+            return;
+        }
+        retour(joueur, "contre-caisse", this.plugin.reglages().basculerOption(this.table, JeuPileOuFace.OPTION_CAISSE, actif));
     }
 
     private void changerCommission(Player joueur, boolean precedente) {

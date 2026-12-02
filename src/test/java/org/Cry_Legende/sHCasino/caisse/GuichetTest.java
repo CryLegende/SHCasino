@@ -535,4 +535,117 @@ class GuichetTest {
         assertTrue(lots.isEmpty());
         assertTrue(caisses.existante(ILE).isEmpty());
     }
+
+    // --- banque de l'île -------------------------------------------------------------------------------------------------
+
+    /** Une banque d'île des tests : un solde, un plafond, des droits, et une panne au dépôt si on la demande. */
+    static final class BanqueFactice implements Guichet.Banque {
+        long solde;
+        long plafond = Long.MAX_VALUE;
+        boolean droitRetrait = true, droitDepot = true, refuseAuDepot;
+
+        public Guichet.Echec retirer(long montant) {
+            if (!droitRetrait) {
+                return Guichet.Echec.BANQUE_DROIT;
+            }
+            if (solde < montant) {
+                return Guichet.Echec.BANQUE_INSUFFISANTE;
+            }
+            solde -= montant;
+            return null;
+        }
+
+        public Guichet.Echec peutRecevoir(long montant) {
+            if (!droitDepot) {
+                return Guichet.Echec.BANQUE_DROIT;
+            }
+            return solde + montant > plafond ? Guichet.Echec.BANQUE_PLEINE : null;
+        }
+
+        public Guichet.Echec deposer(long montant) {
+            if (refuseAuDepot) {
+                return Guichet.Echec.BANQUE_PLEINE;
+            }
+            solde += montant;
+            return null;
+        }
+    }
+
+    final BanqueFactice banque = new BanqueFactice();
+
+    List<Operation.MouvementCaisse> mouvements() {
+        return lots.stream().flatMap(List::stream).filter(Operation.MouvementCaisse.class::isInstance)
+                .map(Operation.MouvementCaisse.class::cast).toList();
+    }
+
+    @Test void depuisLaBanqueRemplitLaCaisse() {
+        banque.solde = 10_000_000;
+        Guichet.Issue i = guichet.depuisLaBanque(CHEF, ILE, 4_000_000, banque);
+        assertTrue(i.ok());
+        assertEquals(6_000_000, banque.solde);
+        assertEquals(4_000_000, caisses.existante(ILE).orElseThrow().solde());
+        assertEquals(1, mouvements().size());
+        assertEquals(4_000_000, mouvements().get(0).montant());
+        assertEquals(Guichet.RAISON_DEPUIS_BANQUE, mouvements().get(0).raison());
+    }
+
+    @Test void depuisLaBanqueSansDroitOuSansArgentRienNeBouge() {
+        banque.solde = 1_000_000;
+        assertEquals(Guichet.Echec.BANQUE_INSUFFISANTE, guichet.depuisLaBanque(CHEF, ILE, 4_000_000, banque).echec());
+        banque.droitRetrait = false;
+        banque.solde = 10_000_000;
+        assertEquals(Guichet.Echec.BANQUE_DROIT, guichet.depuisLaBanque(CHEF, ILE, 4_000_000, banque).echec());
+        assertEquals(10_000_000, banque.solde);
+        assertTrue(caisses.existante(ILE).isEmpty());
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test void versLaBanqueVideLaCaisseHorsDeLaReserve() {
+        caisses.de(ILE).deposer(5_000_000);
+        assertTrue(caisses.de(ILE).reserver(2_000_000));
+        Guichet.Issue i = guichet.versLaBanque(CHEF, ILE, 9_000_000, banque);
+        assertTrue(i.ok());
+        assertEquals(3_000_000, i.montant(), "la réserve des parties en cours reste dans la caisse");
+        assertEquals(Guichet.Plafond.RESERVE, i.plafond(9_000_000));
+        assertEquals(3_000_000, banque.solde);
+        assertEquals(2_000_000, caisses.de(ILE).solde());
+        assertEquals(-3_000_000, mouvements().get(0).montant());
+        assertEquals(Guichet.RAISON_VERS_BANQUE, mouvements().get(0).raison());
+    }
+
+    @Test void versUneBanquePleineOuSansDroitRienNeBouge() {
+        caisses.de(ILE).deposer(5_000_000);
+        banque.plafond = 1_000_000;
+        assertEquals(Guichet.Echec.BANQUE_PLEINE, guichet.versLaBanque(CHEF, ILE, 4_000_000, banque).echec());
+        banque.plafond = Long.MAX_VALUE;
+        banque.droitDepot = false;
+        assertEquals(Guichet.Echec.BANQUE_DROIT, guichet.versLaBanque(CHEF, ILE, 4_000_000, banque).echec());
+        assertEquals(5_000_000, caisses.de(ILE).solde());
+        assertEquals(0, banque.solde);
+        assertTrue(lots.isEmpty());
+    }
+
+    @Test void uneBanqueQuiRefuseAuDernierMomentRendLArgentALaCaisse() {
+        caisses.de(ILE).deposer(5_000_000);
+        banque.refuseAuDepot = true;
+        assertEquals(Guichet.Echec.BANQUE_PLEINE, guichet.versLaBanque(CHEF, ILE, 4_000_000, banque).echec());
+        assertEquals(5_000_000, caisses.de(ILE).solde());
+        assertEquals(0, banque.solde);
+        assertEquals(List.of(-4_000_000L, 4_000_000L), mouvements().stream().map(Operation.MouvementCaisse::montant).toList(),
+                "la sortie et son retour, chacun avec sa ligne");
+    }
+
+    @Test void uneBanqueQuiLeveNeFaitRienBouger() {
+        banque.solde = 10_000_000;
+        Guichet.Banque panne = new Guichet.Banque() {
+            public Guichet.Echec retirer(long montant) { throw new IllegalStateException("SuperiorSkyblock2 en panne"); }
+            public Guichet.Echec peutRecevoir(long montant) { throw new IllegalStateException("SuperiorSkyblock2 en panne"); }
+            public Guichet.Echec deposer(long montant) { throw new IllegalStateException("SuperiorSkyblock2 en panne"); }
+        };
+        assertEquals(Guichet.Echec.BANQUE_INDISPONIBLE, guichet.depuisLaBanque(CHEF, ILE, 1_000_000, panne).echec());
+        caisses.de(ILE).deposer(5_000_000);
+        assertEquals(Guichet.Echec.BANQUE_INDISPONIBLE, guichet.versLaBanque(CHEF, ILE, 1_000_000, panne).echec());
+        assertEquals(5_000_000, caisses.de(ILE).solde());
+        assertTrue(lots.isEmpty());
+    }
 }

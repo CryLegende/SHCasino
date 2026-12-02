@@ -162,7 +162,7 @@ class BaseDeDonneesTest {
                 + "record_gain, record_joueur, record_date, pose) VALUES (1, 'opale', 'ile_monde', 10, 64, -12, "
                 + "'casino_machine_classique', '" + ILE + "', TRUE, 500000, 'classique', 'La Rouge', 12500000, '" + JOUEUR
                 + "', 1700000000000, 1699000000000)"));
-        assertEquals(2, sql.miseAJour().size());
+        assertEquals(3, sql.miseAJour().size(), "mises, options et chef");
         ancienne.executer(sql.miseAJour());
         ancienne.executer(sql.miseAJour());
         Operation.MachineEcrite avec = new Operation.MachineEcrite(2, "opale", "ile_monde", 11, 64, 0, "casino_pile_ou_face", ILE,

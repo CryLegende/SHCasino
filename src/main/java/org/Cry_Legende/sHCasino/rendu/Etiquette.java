@@ -275,10 +275,18 @@ public final class Etiquette {
      */
     public record EtatDuel(boolean ouverte, String nom, Duel.Phase phase, long miseMin, long miseMax, int commission,
                            String joueur, Duel.Cote cote, long mise, int secondes, String adversaire, long pot,
-                           Duel.Cote sortie, String gagnant, long gain, String barre) {
+                           Duel.Cote sortie, String gagnant, long gain, String barre, boolean caisse) {
 
         public EtatDuel {
             barre = barre == null ? "" : barre;
+        }
+
+        /** Un état d'une table qui ne propose pas le jeu contre la caisse ({@code caisse} : au repos, la table le propose). */
+        public EtatDuel(boolean ouverte, String nom, Duel.Phase phase, long miseMin, long miseMax, int commission, String joueur,
+                        Duel.Cote cote, long mise, int secondes, String adversaire, long pot, Duel.Cote sortie, String gagnant,
+                        long gain, String barre) {
+            this(ouverte, nom, phase, miseMin, miseMax, commission, joueur, cote, mise, secondes, adversaire, pot, sortie,
+                    gagnant, gain, barre, false);
         }
 
         /** Un état sans barre. */
@@ -313,12 +321,13 @@ public final class Etiquette {
                 return new EtatDuel(table.ouverte(), nom, phase, 0, 0, 0, duel.nomChallenger(), null, 0, 0, duel.nomAdversaire(),
                         r == null ? 0 : r.partage().pot(), resultat ? r.sortie() : null,
                         resultat ? (challengerGagne ? duel.nomChallenger() : duel.nomAdversaire()) : null,
-                        resultat ? r.partage().gain() : 0);
+                        resultat ? r.gainAffiche() : 0);
             }
             default -> {
                 List<Long> permises = JeuPileOuFace.misesPermises(table, reglages);
                 return new EtatDuel(table.ouverte(), nom, Duel.Phase.REPOS, permises.get(0), permises.get(permises.size() - 1),
-                        JeuPileOuFace.commission(table, reglages), null, null, 0, 0, null, 0, null, null, 0);
+                        JeuPileOuFace.commission(table, reglages), null, null, 0, 0, null, 0, null, null, 0, "",
+                        JeuPileOuFace.contreCaisseActif(table, reglages));
             }
         }
     }
@@ -335,7 +344,7 @@ public final class Etiquette {
                 Map<String, String> v = Map.of("min", Prix.ecrireInsecable(etat.miseMin()), "max", Prix.ecrireInsecable(etat.miseMax()),
                         "commission", Duels.pourcent(etat.commission()));
                 ajouter(lignes, messages, etat.miseMin() == etat.miseMax() ? "etiquette.duel-mise" : "etiquette.duel-mises", v);
-                ajouter(lignes, messages, "etiquette.defier", Map.of());
+                ajouter(lignes, messages, etat.caisse() ? "etiquette.jouer-caisse" : "etiquette.defier", Map.of());
             }
             case OUVERT -> {
                 ajouter(lignes, messages, "etiquette.duel-ouvert", Map.of("joueur", etat.joueur(),

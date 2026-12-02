@@ -562,6 +562,10 @@ public final class MenuProprietaire extends Menu {
     /** La fenêtre de la caisse, avec sous l'état de la caisse la raison du montant qui vient d'être refusé (null : aucune). */
     private void ouvrirFenetre(Player joueur, Component raisonDuRefus) {
         List<Component> lignes = new ArrayList<>(this.plugin.messages().lignes("dialogue.caisse.titre", variables()));
+        java.util.OptionalLong banque = this.plugin.acces().soldeBanque(this.machine.ile());
+        if (banque.isPresent() && !this.plugin.messages().brut("dialogue.caisse.banque", Map.of()).isEmpty()) {
+            lignes.add(this.plugin.messages().texte("dialogue.caisse.banque", Map.of("banque", Prix.ecrire(banque.getAsLong()))));
+        }
         if (raisonDuRefus != null) {
             lignes.add(raisonDuRefus);
         }
@@ -597,9 +601,14 @@ public final class MenuProprietaire extends Menu {
                 e -> this.plugin.getLogger().log(Level.WARNING, "message de retrait de " + joueur.getName() + " pas envoyé", e));
         try {
             UUID id = joueur.getUniqueId();
-            issue = saisie.sens() == DialogueMontant.Sens.DEPOT
-                    ? this.plugin.guichet().deposer(id, this.machine.ile(), montant)
-                    : this.plugin.guichet().retirer(id, this.machine.ile(), montant, suite);
+            issue = switch (saisie.sens()) {
+                case DEPOT -> this.plugin.guichet().deposer(id, this.machine.ile(), montant);
+                case RETRAIT -> this.plugin.guichet().retirer(id, this.machine.ile(), montant, suite);
+                case DEPUIS_BANQUE -> this.plugin.guichet().depuisLaBanque(id, this.machine.ile(), montant,
+                        this.plugin.acces().banque(joueur, this.machine.ile()));
+                case VERS_BANQUE -> this.plugin.guichet().versLaBanque(id, this.machine.ile(), montant,
+                        this.plugin.acces().banque(joueur, this.machine.ile()));
+            };
         } catch (RuntimeException e) {
             this.plugin.getLogger().log(Level.WARNING, "caisse de l'île " + this.machine.ile() + " : opération de "
                     + joueur.getName() + " interrompue", e);
@@ -612,6 +621,11 @@ public final class MenuProprietaire extends Menu {
                 case SOLDE_JOUEUR -> "erreur.solde-joueur";
                 case CAISSE_VIDE -> "erreur.caisse-vide";
                 case ECRITURE -> "erreur.base";
+                case BANQUE_DROIT -> saisie.sens() == DialogueMontant.Sens.DEPUIS_BANQUE ? "erreur.banque-droit-retrait"
+                        : "erreur.banque-droit-depot";
+                case BANQUE_INSUFFISANTE -> "erreur.banque-insuffisante";
+                case BANQUE_PLEINE -> "erreur.banque-pleine";
+                case BANQUE_INDISPONIBLE -> "erreur.banque-indisponible";
                 case ILE_FERMEE -> null;
             };
             if (cle == null) {
@@ -622,8 +636,17 @@ public final class MenuProprietaire extends Menu {
             refuserMontant(joueur, this.plugin.messages().texte(cle, Map.of("montant", Prix.ecrire(montant))));
             return;
         }
-        if (saisie.sens() == DialogueMontant.Sens.DEPOT) {
-            this.plugin.messages().envoyer(joueur, "succes.depot",
+        if (saisie.sens() == DialogueMontant.Sens.DEPOT || saisie.sens() == DialogueMontant.Sens.DEPUIS_BANQUE) {
+            this.plugin.messages().envoyer(joueur, saisie.sens() == DialogueMontant.Sens.DEPOT ? "succes.depot" : "succes.depuis-banque",
+                    Map.of("montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
+            this.plugin.sons().jouer(joueur, "validation");
+        } else if (saisie.sens() == DialogueMontant.Sens.VERS_BANQUE) {
+            if (issue.plafond(montant) != Guichet.Plafond.AUCUN) {
+                this.plugin.messages().envoyer(joueur, issue.plafond(montant) == Guichet.Plafond.RESERVE
+                        ? "alerte.retrait-plafonne-reserve" : "alerte.retrait-plafonne",
+                        Map.of("montant", Prix.ecrire(issue.montant()), "reserve", Prix.ecrire(issue.reserve())));
+            }
+            this.plugin.messages().envoyer(joueur, "succes.vers-banque",
                     Map.of("montant", Prix.ecrire(issue.montant()), "solde", Prix.ecrire(issue.soldeCaisse())));
             this.plugin.sons().jouer(joueur, "validation");
         } else {

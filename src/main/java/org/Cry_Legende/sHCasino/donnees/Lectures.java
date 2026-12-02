@@ -56,7 +56,7 @@ public final class Lectures {
                     machines.add(new Operation.MachineEcrite(r.getLong(1), r.getString(2), r.getString(3), r.getInt(4),
                             r.getInt(5), r.getInt(6), r.getString(7), uuid(r.getString(8)), r.getBoolean(9), r.getLong(10),
                             r.getString(11), r.getString(12), r.getLong(13), uuid(r.getString(14)), recordDateLue,
-                            r.getLong(16), r.getString(17)));
+                            r.getLong(16), r.getString(17), r.getString(18)));
                 }
             }
         }

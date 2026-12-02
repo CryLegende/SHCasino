@@ -114,7 +114,15 @@ class MachineTest {
         Operation.MachineEcrite e = table.instantane("opale");
         assertEquals(new Operation.MachineEcrite(7, "opale", "superiorworld", 10, 64, -3, "casino_table_roulette", ILE, true,
                 500_000, "europeenne", null, 0, null, null, 1_000L), e, "le jeu ne s'écrit pas en base");
-        assertEquals(17, Operation.MachineEcrite.class.getRecordComponents().length, "une colonne de mises, pas de colonne de jeu");
+        assertEquals(18, Operation.MachineEcrite.class.getRecordComponents().length,
+                "une colonne de mises et une d'options, pas de colonne de jeu");
+
+        table.option("caisse", "non");
+        Operation.MachineEcrite avecOption = table.instantane("opale");
+        assertEquals("caisse=non", avecOption.options());
+        assertEquals("non", Machine.depuis(avecOption, "pile-ou-face").option("caisse"), "l'option se relit de la base");
+        table.option("caisse", null);
+        assertNull(table.instantane("opale").options(), "sans option, rien dans la colonne");
 
         Machine relue = Machine.depuis(e, "machine-a-sous");
         assertEquals("machine-a-sous", relue.jeu());

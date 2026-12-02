@@ -152,6 +152,15 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
 
     // --- règles pures ----------------------------------------------------------------------------------------------------
 
+    /** L'option d'une table qui dit si elle propose le jeu contre la caisse (« oui » ou « non »). */
+    public static final String OPTION_CAISSE = "caisse";
+
+    /** Vrai quand la table propose le jeu contre la caisse : son réglage, sinon pile-ou-face.contre-la-caisse.actif-par-defaut. */
+    public static boolean contreCaisseActif(Machine table, Settings.PileOuFace reglages) {
+        String option = table.option(OPTION_CAISSE);
+        return option == null ? reglages.contreCaisse().actifParDefaut() : "oui".equals(option);
+    }
+
     /** Les mises qu'un visiteur peut prendre sur cette table : le choix de son propriétaire, ou toutes celles du serveur. */
     public static List<Long> misesPermises(Machine table, Settings.PileOuFace reglages) {
         return Duels.misesPermises(table.mises(), reglages.mises());
@@ -268,7 +277,12 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         this.plugin.renduPileOuFace().tableChangee(table);
         Player challenger = this.plugin.getServer().getPlayer(duel.challenger());
         Player adversaire = this.plugin.getServer().getPlayer(duel.adversaire());
-        if (challenger != null) {
+        Duels.Reglement lance = duel.reglement();
+        if (challenger != null && lance != null && lance.contreLaCaisse()) {
+            this.plugin.sons().jouer(challenger, "lancement");
+            this.plugin.retours().resultat(challenger, Component.empty(), this.plugin.messages().texte("sous-titres.caisse-lancee",
+                    Map.of("cote", cote(this.plugin.messages(), duel.cote()), "gain", Prix.ecrire(lance.partage().gain()))));
+        } else if (challenger != null) {
             this.plugin.sons().jouer(challenger, "lancement");
             this.plugin.retours().resultat(challenger, Component.empty(), this.plugin.messages().texte("sous-titres.duel-accepte",
                     Map.of("adversaire", duel.nomAdversaire())));
@@ -296,7 +310,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         boolean challengerGagne = r.gagnant().equals(duel.challenger());
         String nomGagnant = challengerGagne ? duel.nomChallenger() : duel.nomAdversaire();
         String nomPerdant = challengerGagne ? duel.nomAdversaire() : duel.nomChallenger();
-        long gain = r.partage().gain();
+        long gain = r.gainAffiche();
         this.derniers.put(table.id(), Dernier.de(r.gagnant(), challengerGagne, duel.nomChallenger(), duel.nomAdversaire(), r.sortie(), gain));
         String cote = cote(messages, r.sortie());
         resultat(r.gagnant(), "gagne", Map.of("cote", cote, "gain", Prix.ecrire(gain), "adversaire", nomPerdant), "gain");

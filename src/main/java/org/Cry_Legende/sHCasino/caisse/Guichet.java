@@ -55,8 +55,36 @@ public final class Guichet {
         /** L'écriture en base n'est pas saine : rien n'a bougé. */
         ECRITURE,
         /** L'île n'a ni caisse ni machine (supprimée, ou inconnue) : un dépôt n'en crée pas la caisse, rien n'a bougé. */
-        ILE_FERMEE
+        ILE_FERMEE,
+        /** Le joueur n'a pas le droit de banque de l'île qu'il faut (retirer, ou déposer) : rien n'a bougé. */
+        BANQUE_DROIT,
+        /** La banque de l'île n'a pas ce montant : rien n'a bougé. */
+        BANQUE_INSUFFISANTE,
+        /** La banque de l'île ne peut pas recevoir ce montant (son plafond) : rien n'a bougé. */
+        BANQUE_PLEINE,
+        /** La banque de l'île ne répond pas (île disparue, SuperiorSkyblock2 absent ou qui refuse) : rien n'a bougé. */
+        BANQUE_INDISPONIBLE
     }
+
+    /**
+     * La banque de l'île vue par le guichet, pour un joueur : chaque appel vérifie ses droits et rend l'issue. Fil du serveur.
+     * Une banque qui lève vaut {@link Echec#BANQUE_INDISPONIBLE} et n'a rien fait (contrat).
+     */
+    public interface Banque {
+        /** Sort ce montant (centimes) de la banque, vers nulle part : null quand c'est fait, sinon l'échec (rien n'a bougé). */
+        Echec retirer(long montant);
+
+        /** Null quand la banque peut recevoir ce montant maintenant (droit et plafond), sinon l'échec. */
+        Echec peutRecevoir(long montant);
+
+        /** Met ce montant dans la banque : null quand c'est fait, sinon l'échec (rien n'a bougé). */
+        Echec deposer(long montant);
+    }
+
+    /** Raison du mouvement de caisse d'un virement depuis la banque de l'île (16 caractères au plus). */
+    public static final String RAISON_DEPUIS_BANQUE = "depuis-banque";
+    /** Raison du mouvement de caisse d'un virement vers la banque de l'île. */
+    public static final String RAISON_VERS_BANQUE = "vers-banque";
 
     /** Pourquoi un retrait a donné moins que demandé : la caisse n'avait pas plus, ou des parties en cours en retiennent une part. */
     public enum Plafond {
@@ -189,6 +217,108 @@ public final class Guichet {
             relancerSiErreur(e);
         }
         return new Issue(null, montant, caisse.solde());
+    }
+
+    /**
+     * Remplit la caisse de l'île depuis sa banque d'île : le montant sort d'abord de la banque (droit de retrait du joueur,
+     * solde de la banque), puis entre dans la caisse avec sa ligne de mouvement. Rien ne bouge sur un refus.
+     */
+    public Issue depuisLaBanque(UUID joueur, UUID ile, long montant, Banque banque) {
+        FilPrincipal.verifier("virement de la banque d'île vers la caisse");
+        Objects.requireNonNull(banque, "banque");
+        if (montant <= 0) {
+            return new Issue(Echec.MONTANT_NUL, 0, 0);
+        }
+        if (!this.ecritureSaine.getAsBoolean()) {
+            return new Issue(Echec.ECRITURE, 0, 0);
+        }
+        if (this.caisses.existante(ile).isEmpty() && !this.ileAvecMachines.test(ile)) {
+            return new Issue(Echec.ILE_FERMEE, 0, 0);
+        }
+        Echec sortie;
+        try {
+            sortie = banque.retirer(montant);
+        } catch (RuntimeException e) {
+            dire("virement de " + Prix.ecrire(montant) + " de la banque de l'île " + ile + " vers sa caisse refusé, la banque a levé " + e);
+            sortie = Echec.BANQUE_INDISPONIBLE;
+        }
+        if (sortie != null) {
+            return new Issue(sortie, 0, 0);
+        }
+        Caisse caisse = this.caisses.de(ile);
+        caisse.deposer(montant);
+        ecrireMouvement(joueur, ile, montant, caisse, RAISON_DEPUIS_BANQUE, "virement de " + Prix.ecrire(montant)
+                + " de la banque de l'île " + ile + " vers sa caisse par " + joueur);
+        return new Issue(null, montant, caisse.solde());
+    }
+
+    /**
+     * Verse dans la banque de l'île au plus {@code demande} de la caisse, et au plus ce qui est disponible (la réserve des
+     * parties en cours reste) : la banque doit pouvoir le recevoir (droit de dépôt du joueur, plafond), le montant sort de la
+     * caisse avec sa ligne de mouvement, puis entre dans la banque. Si la banque refuse au dernier moment, il revient dans la
+     * caisse, avec sa ligne.
+     */
+    public Issue versLaBanque(UUID joueur, UUID ile, long demande, Banque banque) {
+        FilPrincipal.verifier("virement de la caisse vers la banque d'île");
+        Objects.requireNonNull(banque, "banque");
+        if (demande <= 0) {
+            return new Issue(Echec.MONTANT_NUL, 0, 0);
+        }
+        if (!this.ecritureSaine.getAsBoolean()) {
+            return new Issue(Echec.ECRITURE, 0, 0);
+        }
+        Caisse caisse = this.caisses.existante(ile).orElse(null);
+        long montant = caisse == null ? 0 : Math.min(demande, caisse.disponible());
+        if (montant <= 0) {
+            return new Issue(Echec.CAISSE_VIDE, 0, caisse == null ? 0 : caisse.solde());
+        }
+        Echec possible;
+        try {
+            possible = banque.peutRecevoir(montant);
+        } catch (RuntimeException e) {
+            dire("virement de " + Prix.ecrire(montant) + " de la caisse de l'île " + ile + " vers sa banque refusé, la banque a levé " + e);
+            possible = Echec.BANQUE_INDISPONIBLE;
+        }
+        if (possible != null) {
+            return new Issue(possible, 0, caisse.solde());
+        }
+        long reserve = caisse.reserve();
+        if (!caisse.retirer(montant)) {
+            return new Issue(Echec.CAISSE_VIDE, 0, caisse.solde());
+        }
+        String quoi = "virement de " + Prix.ecrire(montant) + " de la caisse de l'île " + ile + " vers sa banque par " + joueur;
+        ecrireMouvement(joueur, ile, -montant, caisse, RAISON_VERS_BANQUE, quoi);
+        Echec entree;
+        try {
+            entree = banque.deposer(montant);
+        } catch (RuntimeException e) {
+            dire(quoi + " : la banque a levé " + e);
+            entree = Echec.BANQUE_INDISPONIBLE;
+        }
+        if (entree != null) {
+            // la banque a refusé après la sortie de la caisse : l'argent y revient, avec sa ligne
+            caisse.deposer(montant);
+            ecrireMouvement(joueur, ile, montant, caisse, RAISON_DEPUIS_BANQUE, quoi + " refusé par la banque, rendu à la caisse");
+            return new Issue(entree, 0, caisse.solde());
+        }
+        return new Issue(null, montant, caisse.solde(), reserve);
+    }
+
+    /** La ligne de mouvement d'un virement et le solde de la caisse, en un groupe ; une écriture qui échoue est dite à la console. */
+    private void ecrireMouvement(UUID joueur, UUID ile, long montant, Caisse caisse, String raison, String quoi) {
+        long date = this.horloge.getAsLong();
+        try {
+            if (!this.ecrivain.ajouter(List.of(
+                    new Operation.MouvementCaisse(Identifiants.prochain(), ile, joueur, montant, caisse.solde(), raison, date, chef(ile)),
+                    new Operation.SoldeCaisse(ile, caisse.solde(), date)), null)) {
+                dire(quoi + " pas écrit, l'écriture est arrêtée : la caisse ne l'a qu'en mémoire, le solde se réécrit au prochain"
+                        + " mouvement de cette caisse");
+            }
+        } catch (Throwable e) {
+            dire(quoi + " fait, mais son écriture a levé (" + e + ") : la caisse l'a en mémoire seulement, le solde se réécrit au"
+                    + " prochain mouvement de cette caisse");
+            relancerSiErreur(e);
+        }
     }
 
     /**

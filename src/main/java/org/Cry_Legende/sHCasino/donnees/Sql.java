@@ -25,6 +25,7 @@ final class Sql {
     static final int LARGEUR_RESULTAT = 64;
     static final int LARGEUR_RAISON = 16;
     static final int LARGEUR_MISES = 255;
+    static final int LARGEUR_OPTIONS = 128;
 
     final String machines;
     final String caisses;
@@ -69,12 +70,12 @@ final class Sql {
         this.mouvements = prefixe + "mouvements";
 
         this.ecrireMachine = "INSERT INTO " + this.machines + " (id, serveur, monde, x, y, z, modele, ile, ouverte, mise, "
-                + "profil, nom, record_gain, record_joueur, record_date, pose, mises) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+                + "profil, nom, record_gain, record_joueur, record_date, pose, mises, options) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
                 + "ON DUPLICATE KEY UPDATE id = VALUES(id), serveur = VALUES(serveur), monde = VALUES(monde), "
                 + "x = VALUES(x), y = VALUES(y), z = VALUES(z), modele = VALUES(modele), ile = VALUES(ile), "
                 + "ouverte = VALUES(ouverte), mise = VALUES(mise), profil = VALUES(profil), nom = VALUES(nom), "
                 + "record_gain = VALUES(record_gain), record_joueur = VALUES(record_joueur), "
-                + "record_date = VALUES(record_date), pose = VALUES(pose), mises = VALUES(mises)";
+                + "record_date = VALUES(record_date), pose = VALUES(pose), mises = VALUES(mises), options = VALUES(options)";
         this.supprimerMachine = "DELETE FROM " + this.machines + " WHERE id = ?";
         this.supprimerMachinesDeIle = "DELETE FROM " + this.machines + " WHERE ile = ?";
         this.ecrireCaisse = "INSERT INTO " + this.caisses + " (ile, solde, maj) VALUES (?,?,?) "
@@ -94,7 +95,7 @@ final class Sql {
                 + "chef = VALUES(chef)";
 
         this.lireMachines = "SELECT id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, record_gain, "
-                + "record_joueur, record_date, pose, mises FROM " + this.machines + " WHERE serveur = ? ORDER BY id";
+                + "record_joueur, record_date, pose, mises, options FROM " + this.machines + " WHERE serveur = ? ORDER BY id";
         this.lireCaisses = "SELECT ile, solde FROM " + this.caisses;
         this.lireGainsDus = "SELECT id, joueur, montant, raison, partie, cree FROM " + this.gainsDus + " ORDER BY id";
         String totaux = "SELECT COUNT(*), COALESCE(SUM(mise), 0), COALESCE(SUM(gain), 0), COALESCE(SUM(taxe), 0), "
@@ -122,6 +123,7 @@ final class Sql {
      */
     List<String> miseAJour() {
         return List.of("ALTER TABLE " + this.machines + " ADD COLUMN IF NOT EXISTS mises VARCHAR(" + LARGEUR_MISES + ") NULL",
+                "ALTER TABLE " + this.machines + " ADD COLUMN IF NOT EXISTS options VARCHAR(" + LARGEUR_OPTIONS + ") NULL",
                 "ALTER TABLE " + this.mouvements + " ADD COLUMN IF NOT EXISTS chef CHAR(36) NULL");
     }
 
@@ -134,7 +136,8 @@ final class Sql {
                         + "ouverte BOOLEAN NOT NULL DEFAULT FALSE, mise BIGINT NOT NULL, profil VARCHAR(" + LARGEUR_PROFIL
                         + ") NOT NULL, nom VARCHAR(" + LARGEUR_NOM + ") NULL, record_gain BIGINT NOT NULL DEFAULT 0, "
                         + "record_joueur CHAR(36) NULL, record_date BIGINT NULL, pose BIGINT NOT NULL, "
-                        + "mises VARCHAR(" + LARGEUR_MISES + ") NULL, UNIQUE KEY bloc (serveur, monde, x, y, z))" + OPTIONS_TABLE,
+                        + "mises VARCHAR(" + LARGEUR_MISES + ") NULL, options VARCHAR(" + LARGEUR_OPTIONS + ") NULL, "
+                        + "UNIQUE KEY bloc (serveur, monde, x, y, z))" + OPTIONS_TABLE,
                 "CREATE TABLE IF NOT EXISTS " + this.caisses + " (ile CHAR(36) PRIMARY KEY, solde BIGINT NOT NULL, "
                         + "maj BIGINT NOT NULL)" + OPTIONS_TABLE,
                 "CREATE TABLE IF NOT EXISTS " + this.parties + " (id BIGINT PRIMARY KEY, machine BIGINT NOT NULL, "

@@ -42,7 +42,11 @@ public final class DialogueMontant implements Listener {
     /** Ce que le joueur veut faire de son montant. */
     public enum Sens {
         DEPOT,
-        RETRAIT
+        RETRAIT,
+        /** De la banque de l'île vers la caisse. */
+        DEPUIS_BANQUE,
+        /** De la caisse vers la banque de l'île. */
+        VERS_BANQUE
     }
 
     /** Le choix du joueur : le bouton cliqué et le texte du champ, sans espaces autour (vide si rien n'a été tapé). */
@@ -84,6 +88,10 @@ public final class DialogueMontant implements Listener {
                 .action(DialogAction.customClick(Key.key(NAMESPACE, "caisse/" + jeton + "/depot"), null)).build();
         ActionButton retirer = ActionButton.builder(t.texte("dialogue.caisse.retirer", Map.of())).width(150)
                 .action(DialogAction.customClick(Key.key(NAMESPACE, "caisse/" + jeton + "/retrait"), null)).build();
+        ActionButton depuisBanque = ActionButton.builder(t.texte("dialogue.caisse.depuis-banque", Map.of())).width(150)
+                .action(DialogAction.customClick(Key.key(NAMESPACE, "caisse/" + jeton + "/depuis-banque"), null)).build();
+        ActionButton versBanque = ActionButton.builder(t.texte("dialogue.caisse.vers-banque", Map.of())).width(150)
+                .action(DialogAction.customClick(Key.key(NAMESPACE, "caisse/" + jeton + "/vers-banque"), null)).build();
         ActionButton annuler = ActionButton.builder(t.texte("dialogue.caisse.annuler", Map.of())).width(150)
                 .action(DialogBlindness.closeAction()).build();
         // gardée à l'écran après un clic : un montant refusé la remplace par la même fenêtre avec sa raison, sans clignoter
@@ -92,7 +100,7 @@ public final class DialogueMontant implements Listener {
                         .maxLength(24).build()))
                 .build();
         this.aveuglement.show(joueur, Dialog.create(f -> f.empty().base(base).type(DialogType.multiAction(
-                List.of(deposer, retirer), annuler, 2))));
+                List.of(deposer, retirer, depuisBanque, versBanque), annuler, 2))));
     }
 
     @EventHandler
@@ -134,6 +142,12 @@ public final class DialogueMontant implements Listener {
         String base = "caisse/" + jeton + "/";
         if (valeurDeCle.equals(base + "depot")) {
             return Sens.DEPOT;
+        }
+        if (valeurDeCle.equals(base + "depuis-banque")) {
+            return Sens.DEPUIS_BANQUE;
+        }
+        if (valeurDeCle.equals(base + "vers-banque")) {
+            return Sens.VERS_BANQUE;
         }
         return valeurDeCle.equals(base + "retrait") ? Sens.RETRAIT : null;
     }

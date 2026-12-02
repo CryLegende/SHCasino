@@ -65,11 +65,12 @@ public sealed interface Operation {
     /**
      * Une machine ou une roulette posée, avec son état : créée la première fois, mise à jour ensuite. {@code mises} : les mises
      * qu'une table de Pile ou Face autorise, en centimes, de la plus petite à la plus grande, séparées par des virgules
-     * (« 100000,500000 ») ; null = toutes celles de pile-ou-face.mises, et pour les autres jeux.
+     * (« 100000,500000 ») ; null = toutes celles de pile-ou-face.mises, et pour les autres jeux. {@code options} : les réglages
+     * de la machine qui n'ont pas de colonne à eux, « clé=valeur;clé=valeur » (« caisse=non ») ; null = aucun.
      */
     record MachineEcrite(long id, String serveur, String monde, int x, int y, int z, String modele, UUID ile,
                          boolean ouverte, long mise, String profil, String nom, long recordGain, UUID recordJoueur,
-                         Long recordDate, long pose, String mises) implements Operation {
+                         Long recordDate, long pose, String mises, String options) implements Operation {
         public MachineEcrite {
             Objects.requireNonNull(serveur, "serveur");
             Objects.requireNonNull(monde, "monde");
@@ -82,7 +83,15 @@ public sealed interface Operation {
                              boolean ouverte, long mise, String profil, String nom, long recordGain, UUID recordJoueur,
                              Long recordDate, long pose) {
             this(id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, recordGain, recordJoueur, recordDate, pose,
-                    null);
+                    null, null);
+        }
+
+        /** Une machine sans options. */
+        public MachineEcrite(long id, String serveur, String monde, int x, int y, int z, String modele, UUID ile,
+                             boolean ouverte, long mise, String profil, String nom, long recordGain, UUID recordJoueur,
+                             Long recordDate, long pose, String mises) {
+            this(id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, recordGain, recordJoueur, recordDate, pose,
+                    mises, null);
         }
     }
 

@@ -30,6 +30,8 @@ noms:
     noir: "noir"
     vert: "vert"
   pile-ou-face: "Pile ou Face"
+  # La caisse de l'île quand on joue contre elle au Pile ou Face (« perdu contre la caisse »)
+  caisse: "la caisse"
   # Les deux côtés de la pièce
   cotes:
     pile: "Pile"
@@ -48,6 +50,9 @@ succes:
   commande-caisse-retiree: "&7Caisse de &f{joueur} &7diminuée de &a{montant}&7, elle contient &e{solde}&7."
   # {montant} = ce que le propriétaire a mis, {solde} = ce que la caisse contient ensuite
   depot: "&7Caisse remplie de &a{montant}&7, elle contient &e{solde}&7."
+  # Virements avec la banque de l'île (fenêtre de la caisse). {montant}, {solde} = la caisse après
+  depuis-banque: "&7Caisse remplie de &a{montant} &7depuis la banque de l'île, elle contient &e{solde}&7."
+  vers-banque: "&a{montant} &7versés dans la banque de l'île, la caisse contient &e{solde}&7."
   # {montant} = ce qui lui est versé
   retrait: "&7Retiré de la caisse &8• &a+{montant} Monnaie &7(/money)"
   # Fin d'une partie gagnée, une fois le gain versé. {symboles} = les trois symboles, {multiplicateur} = le multiple de la
@@ -148,6 +153,12 @@ erreur:
   jeu-indisponible: "&7Ce jeu n'est pas encore disponible."
   solde-joueur: "&7Tu n'as pas &c{montant} &7Monnaie."
   caisse-vide: "&7La caisse n'a rien de disponible."
+  # Virements avec la banque de l'île
+  banque-droit-retrait: "&7Ton rang ne peut pas &cretirer &7de la banque de l'île."
+  banque-droit-depot: "&7Ton rang ne peut pas &cdéposer &7dans la banque de l'île."
+  banque-insuffisante: "&7La banque de l'île n'a pas &c{montant}&7."
+  banque-pleine: "&7La banque de l'île ne peut pas recevoir &c{montant}&7, elle est à son plafond."
+  banque-indisponible: "&7La banque de l'île ne répond pas, réessaie dans un instant."
   montant-nul: "&7Indique un montant plus grand que &c0&7."
   base: "&7La base de données ne répond pas, réessaie dans un instant."
   # Pile ou Face : éteindre la dernière mise permise
@@ -197,6 +208,8 @@ sous-titres:
   duel-accepte: "&f{adversaire} &7relève ton défi"
   # Au lancer, à celui qui relève le défi. {joueur}
   duel-releve: "&7Tu relèves le défi de &f{joueur}"
+  # Au lancer d'une partie contre la caisse, au joueur. {cote} = son côté, {gain} = ce que la caisse lui paie s'il sort
+  caisse-lancee: "&7La pièce tourne &8· &f{cote} &7te rapporte &a{gain}"
 
 # Étiquette au-dessus d'une machine à sous ouverte, une ligne par clé dans cet ordre, courtes pour tenir côte à côte. {nom} =
 # le nom donné par le propriétaire (la ligne manque quand il n'en a pas donné), {mise} = sa mise, {max} = le plus gros multiple
@@ -230,6 +243,8 @@ etiquette:
   duel-mises: "&7Mises &e{min} &7à &e{max} &8· &7commission &e{commission}"
   duel-mise: "&7Mise &e{min} &8· &7commission &e{commission}"
   defier: "&aClic droit pour défier"
+  # Au repos, quand la table propose aussi le jeu contre la caisse
+  jouer-caisse: "&aClic droit &8· &7duel ou contre la caisse"
   # Duel ouvert. {joueur} = qui l'a ouvert, {cote} = son côté, {mise}
   duel-ouvert: "&f{joueur} &7prend &f{cote} &8· &7mise &e{mise}"
   # {autre} = le côté libre, {secondes} = le temps qui reste
@@ -522,6 +537,11 @@ menus:
         - "&7Le gagnant reçoit &a{gain}&7."
         - "{barre}"
         - "&8Encore {secondes} s pour relever le défi"
+      nom-caisse: "&6&lContre la caisse"
+      description-caisse:
+        - "&7Choisis ta mise, puis ton côté."
+        - "&7La pièce tombe tout de suite."
+        - "&7Si ton côté sort, la caisse te paie &a×{paie} &7ta mise."
       nom-mien: "&6Ton duel attend un adversaire"
       description-mien:
         - "&7Tu as pris &f{cote} &7pour &e{mise}&7."
@@ -544,6 +564,10 @@ menus:
         - "&7Mise &e{mise}"
         - "&7Si &f{cote} &7sort, tu reçois &a{gain}"
         - "&8Clic pour relever le défi"
+      description-caisse:
+        - "&7Mise &e{mise}"
+        - "&7Si &f{cote} &7sort, la caisse te paie &a{gain}"
+        - "&8Clic pour lancer la pièce"
       nom-pris: "&8{cote} &7pris par &f{joueur}"
       nom-mien: "&a{cote}&7, ton côté"
       nom-libre: "&8{cote}&7, en attente d'un adversaire"
@@ -553,6 +577,20 @@ menus:
         - "&7Ta mise de &e{mise} &7te revient."
     fermer:
       nom: "&cFermer le menu"
+    # Les deux façons de jouer, montrées quand la table propose aussi le jeu contre la caisse. {paie}
+    mode-duel:
+      nom: "&7Duel"
+      nom-choisi: "&a&lDuel"
+      description:
+        - "&7Contre un autre joueur, qui prend l'autre côté."
+        - "&8Clic pour jouer en duel"
+    mode-caisse:
+      nom: "&7Contre la caisse"
+      nom-choisi: "&a&lContre la caisse"
+      description:
+        - "&7Seul, la pièce tombe tout de suite."
+        - "&7La caisse paie &a×{paie} &7si ton côté sort."
+        - "&8Clic pour jouer contre la caisse"
     # Montré seulement à qui gère le casino de l'île
     gerer:
       nom: "&6Gérer la table"
@@ -584,6 +622,19 @@ menus:
         - "&7Ta caisse garde &e{part}&7, la taxe du serveur &e{taxe}&7."
         - "&8Clic gauche pour la suivante"
         - "&8Clic droit pour la précédente"
+    # Le jeu contre la caisse de la table, allumé ou éteint. {paie}
+    contre-caisse:
+      nom-active: "&aContre la caisse"
+      nom-eteinte: "&cContre la caisse"
+      description-active:
+        - "&a&lACTIVÉ"
+        - "&7Les joueurs peuvent jouer seuls contre ta caisse."
+        - "&7Elle paie &a×{paie} &7quand leur côté sort."
+        - "&8Clic pour l'éteindre"
+      description-eteinte:
+        - "&c&lÉTEINT"
+        - "&7Seuls les duels entre joueurs se jouent ici."
+        - "&8Clic pour l'activer"
     retour:
       nom: "&7Retour"
     fermer:
@@ -596,9 +647,14 @@ dialogue:
       - "&6&lCaisse de l'île"
       - "&7Elle paie les gains de toutes tes machines"
       - "&7Solde &e{solde} &8· &7disponible &a{disponible}"
+    # Le solde de la banque de l'île, sous l'état de la caisse (vide = la ligne ne se montre pas). {banque}
+    banque: "&7Banque de l'île &e{banque}"
     champ: "Montant"
     deposer: "&aDéposer"
     retirer: "&eRetirer"
+    # De la banque de l'île vers la caisse, et de la caisse vers la banque (droits de banque de l'île, plafond de la banque)
+    depuis-banque: "&aDepuis la banque d'île"
+    vers-banque: "&eVers la banque d'île"
     annuler: "&7Annuler"
   # Fenêtre du nom d'une machine : les lignes du titre, puis la raison du dernier refus sous elles
   nom:

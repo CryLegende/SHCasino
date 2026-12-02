@@ -4,8 +4,12 @@ import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.StringJoiner;
 import java.util.UUID;
 
 /**
@@ -34,6 +38,8 @@ public final class Machine {
     private String profil;
     private String nom;
     private List<Long> mises;
+    /** Les réglages sans colonne à eux (« caisse » → « non »), dans l'ordre de leur pose ; fil du serveur. */
+    private Map<String, String> options = Map.of();
     private RecordGain record;
     private volatile boolean occupee;
     /** Lu et écrit sous {@code synchronized (this)} seulement, avec l'ajout et le retrait du registre. */
@@ -90,8 +96,51 @@ public final class Machine {
             throw new IllegalArgumentException("la machine " + lue.id() + " n'est sur aucune île");
         }
         RecordGain record = lue.recordGain() > 0 ? new RecordGain(lue.recordGain(), lue.recordJoueur(), lue.recordDate()) : RecordGain.AUCUN;
-        return new Machine(lue.id(), new CleBloc(lue.monde(), lue.x(), lue.y(), lue.z()), lue.modele(), lue.ile(), lue.ouverte(),
-                lue.mise(), lue.profil(), lue.nom(), record, lue.pose(), jeu, misesLues(lue.mises()));
+        Machine machine = new Machine(lue.id(), new CleBloc(lue.monde(), lue.x(), lue.y(), lue.z()), lue.modele(), lue.ile(),
+                lue.ouverte(), lue.mise(), lue.profil(), lue.nom(), record, lue.pose(), jeu, misesLues(lue.mises()));
+        machine.options = optionsLues(lue.options());
+        return machine;
+    }
+
+    /** Les options écrites « clé=valeur;clé=valeur » ; ce qui ne se lit pas est laissé de côté, jamais la machine. */
+    static Map<String, String> optionsLues(String ecrit) {
+        if (ecrit == null || ecrit.isBlank()) {
+            return Map.of();
+        }
+        Map<String, String> lues = new LinkedHashMap<>();
+        for (String morceau : ecrit.split(";")) {
+            int egal = morceau.indexOf('=');
+            if (egal > 0 && egal < morceau.length() - 1) {
+                lues.put(morceau.substring(0, egal).trim(), morceau.substring(egal + 1).trim());
+            }
+        }
+        return Collections.unmodifiableMap(lues);
+    }
+
+    /** Les options écrites comme la base les garde ; null sans option. */
+    static String optionsEcrites(Map<String, String> options) {
+        if (options.isEmpty()) {
+            return null;
+        }
+        StringJoiner texte = new StringJoiner(";");
+        options.forEach((cle, valeur) -> texte.add(cle + "=" + valeur));
+        return texte.toString();
+    }
+
+    /** La valeur de cette option ; null quand la machine ne l'a pas. */
+    public String option(String cle) {
+        return this.options.get(cle);
+    }
+
+    /** Pose (ou retire, avec null) une option ; fil du serveur, comme les autres réglages. */
+    public void option(String cle, String valeur) {
+        Map<String, String> suite = new LinkedHashMap<>(this.options);
+        if (valeur == null) {
+            suite.remove(cle);
+        } else {
+            suite.put(cle, valeur);
+        }
+        this.options = Collections.unmodifiableMap(suite);
     }
 
     /** Les mises écrites « 100000,500000 » ; ce qui ne se lit pas est laissé de côté, jamais la machine. */
@@ -119,7 +168,7 @@ public final class Machine {
         return new Operation.MachineEcrite(this.id, serveur, this.bloc.monde(), this.bloc.x(), this.bloc.y(), this.bloc.z(),
                 this.modele, this.ile, this.ouverte, this.mise, this.profil, this.nom, this.record.gain(), this.record.joueur(),
                 this.record.date(), this.pose, this.mises.isEmpty() ? null
-                : String.join(",", this.mises.stream().map(String::valueOf).toList()));
+                : String.join(",", this.mises.stream().map(String::valueOf).toList()), optionsEcrites(this.options));
     }
 
     public long id() {

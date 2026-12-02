@@ -62,6 +62,19 @@ public final class Duels {
 
     private static final int TICKS_PAR_SECONDE = 20;
 
+    /** La caisse de l'île quand elle tient la place de l'adversaire (partie contre la caisse) : aucun joueur n'a ce numéro. */
+    public static final UUID CAISSE = new UUID(0L, 0L);
+
+    /** Ce que le joueur demande contre la caisse : sa mise et son côté, pris aux réglages qu'il a lus. */
+    public record Pari(long mise, Duel.Cote cote, List<Long> permises, int paieCentiemes, Regles regles) {
+
+        public Pari {
+            Objects.requireNonNull(cote, "cote");
+            Objects.requireNonNull(regles, "regles");
+            permises = List.copyOf(permises);
+        }
+    }
+
     /** Ce que les règles du serveur disent d'un duel, pris à son ouverture et gardé jusqu'à sa fin. */
     public record Regles(BigDecimal taxePourcent, int attenteSecondes, int resultatSecondes) {
 
@@ -84,9 +97,22 @@ public final class Duels {
         }
     }
 
-    /** Le tirage réglé. {@code gainDu} : le numéro du gain dû du gagnant. */
+    /**
+     * Le tirage réglé. {@code gainDu} : le numéro du gain dû du gagnant ; 0 quand aucun joueur n'est payé (la caisse a gagné).
+     * Contre la caisse, {@link #CAISSE} tient la place de l'adversaire.
+     */
     public record Reglement(Duel.Cote sortie, UUID gagnant, UUID perdant, Partage partage, long partieChallenger,
                             long partieAdversaire, long gainDu) {
+
+        /** Vrai pour une partie contre la caisse. */
+        public boolean contreLaCaisse() {
+            return CAISSE.equals(this.gagnant) || CAISSE.equals(this.perdant);
+        }
+
+        /** Ce que le gagnant reçoit : le gain du joueur, ou la mise que la caisse garde quand elle gagne. */
+        public long gainAffiche() {
+            return CAISSE.equals(this.gagnant) ? this.partage.mise() : this.partage.gain();
+        }
     }
 
     /** Ce que les joueurs voient et lisent d'un duel. Fil du serveur ; ce qui est levé ici est journalisé et ne change aucun argent. */
@@ -361,6 +387,125 @@ public final class Duels {
         return null;
     }
 
+    // --- contre la caisse -----------------------------------------------------------------------------------------------
+
+    /**
+     * Contre la caisse, sur une table au repos : la caisse réserve le gain, la mise du joueur est prise, le côté tiré, et tout
+     * est réglé en UN groupe d'écriture ({@link GainsDus#regler}) : la partie, le gain dû s'il gagne, le solde de la caisse. La
+     * pièce part comme pour un duel relevé, la caisse tenant la place de l'adversaire ({@link #CAISSE}, sous {@code nomCaisse}).
+     * La taxe du serveur est prise sur ce que la caisse reçoit. Null quand la pièce part, sinon le refus (rien n'a bougé).
+     *
+     * @throws RuntimeException ou {@link Error} seulement si le règlement n'a pas pu s'écrire : la réserve est rendue à la
+     *                          caisse et la mise au joueur avant que l'erreur reparte
+     */
+    public Refus contreLaCaisse(UUID joueur, String nom, String nomCaisse, Machine table, Pari pari, int dureeLancerTicks) {
+        FilPrincipal.verifier("partie contre la caisse");
+        Objects.requireNonNull(joueur, "joueur");
+        Objects.requireNonNull(pari, "pari");
+        if (this.pause.getAsBoolean()) {
+            return Refus.PAUSE;
+        }
+        if (!this.ecritureSaine.getAsBoolean()) {
+            return Refus.BASE;
+        }
+        if (this.arrete || table.retiree() || !table.ouverte()) {
+            return Refus.INDISPONIBLE;
+        }
+        Duel duel = duel(table);
+        if (duel.phase() != Duel.Phase.REPOS) {
+            // un duel attend, ou une pièce est en l'air : une seule pièce par table
+            return Refus.OCCUPEE;
+        }
+        if (!this.visiteur.test(joueur, table.ile())) {
+            return Refus.MEMBRE;
+        }
+        if (this.parJoueur.containsKey(joueur)) {
+            return Refus.DUEL_EN_COURS;
+        }
+        long mise = pari.mise();
+        if (!pari.permises().contains(mise)) {
+            return Refus.MISE_RETIREE;
+        }
+        Partage partage;
+        try {
+            partage = Partage.contreLaCaisse(mise, pari.paieCentiemes(), pari.regles().taxePourcent());
+        } catch (RuntimeException e) {
+            dire("partie contre la caisse refusée sur la table " + table.id() + ", sa mise de " + Prix.ecrire(mise)
+                    + " ne se partage pas (" + e + ")");
+            return Refus.INDISPONIBLE;
+        }
+        long gain = partage.gain();
+        Caisse caisse = this.caisses.existante(table.ile()).orElse(null);
+        if (caisse == null || caisse.disponible() < gain) {
+            return Refus.CAISSE;
+        }
+        if (!assez(joueur, mise, table)) {
+            return Refus.SOLDE;
+        }
+        if (!caisse.reserver(gain)) {
+            return Refus.CAISSE;
+        }
+        if (!prendre(joueur, mise, table)) {
+            caisse.liberer(gain);
+            return Refus.SOLDE;
+        }
+        Duel.Cote sortie;
+        try {
+            sortie = this.tirage.entier(2) == 0 ? Duel.Cote.PILE : Duel.Cote.FACE;
+        } catch (RuntimeException e) {
+            caisse.liberer(gain);
+            rendreLaMise(joueur, mise, table, e);
+            dire("le côté de la partie contre la caisse de la table " + table.id() + " n'a pas pu être tiré (" + e + ")");
+            return Refus.INDISPONIBLE;
+        }
+        boolean gagne = sortie == pari.cote();
+        long paye = gagne ? gain : 0;
+        long partie = Identifiants.prochain();
+        long date = this.horloge.getAsLong();
+        long soldeApres;
+        List<GainsDus.GainDu> nes;
+        try {
+            soldeApres = Math.addExact(Math.subtractExact(caisse.solde(), paye), partage.part());
+            List<Operation> avec = List.of(
+                    new Operation.PartieJouee(partie, table.id(), table.ile(), joueur, Modeles.PILE_OU_FACE, mise,
+                            partage.taxeChallenger(), paye, "caisse:" + sortie.id(), date),
+                    new Operation.SoldeCaisse(table.ile(), soldeApres, date));
+            nes = this.gains.regler(List.of(), gagne
+                    ? List.of(new GainsDus.Nouveau(joueur, gain, ServiceParties.RAISON_PARTIE, partie)) : List.of(), avec);
+        } catch (RuntimeException | Error e) {
+            // regler valide avant de rien changer : la réserve revient à la caisse, la mise au joueur
+            caisse.liberer(gain);
+            rendreLaMise(joueur, mise, table, e);
+            dire("la partie contre la caisse de la table " + table.id() + " n'a pas pu se régler (" + e + ")");
+            throw e;
+        }
+        try {
+            caisse.payerSurReserve(gain, paye);
+            caisse.encaisser(partage.part());
+            if (caisse.solde() != soldeApres) {
+                dire("caisse de l'île " + table.ile() + " à " + Prix.ecrire(caisse.solde()) + " après la partie contre la caisse"
+                        + " de la table " + table.id() + ", " + Prix.ecrire(soldeApres) + " écrit en base");
+            }
+        } catch (RuntimeException e) {
+            dire("caisse de l'île " + table.ile() + " pas réglée en mémoire après la partie contre la caisse de la table "
+                    + table.id() + " (" + e + ") : la base a reçu un solde de " + Prix.ecrire(soldeApres)
+                    + " que la mémoire n'a pas, la prochaine écriture de cette caisse le remplacera");
+        }
+        // le duel passe par son ouverture sans la montrer (rien n'est tenu), puis la pièce part
+        duel.ouvrir(joueur, nom, pari.cote(), mise, 0, pari.regles(), 0);
+        duel.lancer(CAISSE, nomCaisse, new Reglement(sortie, gagne ? joueur : CAISSE, gagne ? CAISSE : joueur, partage, partie,
+                0, gagne ? nes.getFirst().id() : 0), dureeLancerTicks);
+        this.parJoueur.put(joueur, duel);
+        table.occupee(true);
+        long numeroLance = duel.numero();
+        boolean planifie = planifier(dureeLancerTicks, () -> atterrir(duel, numeroLance), duel);
+        prevenir(duel, "lancé contre la caisse", () -> this.suites.accepte(duel));
+        if (!planifie) {
+            atterrir(duel, numeroLance);
+        }
+        return null;
+    }
+
     // --- annulation ----------------------------------------------------------------------------------------------------
 
     /** Celui qui a ouvert son duel l'annule : sa mise lui revient une fois, vrai. Tout autre cas : faux, rien. */
@@ -458,7 +603,10 @@ public final class Duels {
         long id = reglement.gainDu();
         Consumer<Boolean> reponse = verse -> prevenir(duel, "versement", () -> this.suites.versement(duel, verse));
         try {
-            if (!this.gains.du(id)) {
+            if (id <= 0) {
+                // la caisse a gagné : aucun joueur à payer
+                reponse.accept(true);
+            } else if (!this.gains.du(id)) {
                 // revenu pendant la pièce en l'air : sa connexion l'a déjà payé, rien ne le paie une deuxième fois
                 reponse.accept(true);
             } else {

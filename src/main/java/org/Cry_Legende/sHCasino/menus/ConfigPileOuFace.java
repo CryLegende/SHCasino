@@ -27,8 +27,9 @@ public record ConfigPileOuFace(ConfigMenu duel, List<Integer> casesMises, Materi
 
     public static final String FICHIER = "menus/pile-ou-face.yml";
     /** Les boutons que chaque menu doit écrire. */
-    public static final List<String> BOUTONS_DUEL = List.of("entete", "pile", "face", "annuler", "fermer", "gerer");
-    public static final List<String> BOUTONS_REGLAGES = List.of("entete", "commission", "retour", "fermer");
+    public static final List<String> BOUTONS_DUEL = List.of("entete", "pile", "face", "annuler", "fermer", "gerer", "mode-duel",
+            "mode-caisse");
+    public static final List<String> BOUTONS_REGLAGES = List.of("entete", "commission", "retour", "fermer", "contre-caisse");
 
     public ConfigPileOuFace {
         casesMises = List.copyOf(casesMises);

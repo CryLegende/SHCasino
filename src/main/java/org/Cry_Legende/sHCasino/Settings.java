@@ -169,9 +169,11 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param ticDernieresSecondes un tic chaque seconde de ces dernières secondes d'attente, pour celui qui a ouvert le duel
      *                             (0 = aucun)
      * @param membresJouent       les membres de l'île, le chef compris, défient et relèvent les duels des tables de leur île
+     * @param contreCaisse        le jeu contre la caisse de l'île, à côté du duel
      */
     public record PileOuFace(List<Long> mises, List<Integer> commissions, int commissionParDefaut, int attenteSecondes,
-                             int resultatSecondes, Vol vol, PieceEnAttente attente, int ticDernieresSecondes, boolean membresJouent) {
+                             int resultatSecondes, Vol vol, PieceEnAttente attente, int ticDernieresSecondes, boolean membresJouent,
+                             ContreCaisse contreCaisse) {
 
         /** Le plus de mises qu'un propriétaire peut avoir à activer (les cases de son menu). */
         public static final int MISES_MAX = 7;
@@ -187,6 +189,15 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param pasTicks  la pièce change de position tous les ce nombre de ticks (le client glisse de l'une à l'autre)
      */
     public record PieceEnAttente(boolean actif, double hauteur, int tourTicks, int pasTicks) {
+    }
+
+    /**
+     * Le Pile ou Face contre la caisse (section pile-ou-face.contre-la-caisse).
+     *
+     * @param paieCentiemes  ce que la caisse paie quand le côté du joueur sort, en centièmes de sa mise (190 = ×1,9)
+     * @param actifParDefaut une table que son propriétaire n'a jamais réglée le propose
+     */
+    public record ContreCaisse(int paieCentiemes, boolean actifParDefaut) {
     }
 
     /**
@@ -389,11 +400,11 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe), fete(c),
+                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete(c),
                 booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c));
     }
 
-    private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe) {
+    private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe, BigDecimal retourMinimum, BigDecimal retourMaximum) {
         List<Long> mises = mises(c, "pile-ou-face.mises");
         if (mises.size() > PileOuFace.MISES_MAX) {
             throw new IllegalArgumentException("pile-ou-face.mises propose " + mises.size() + " mises, " + PileOuFace.MISES_MAX
@@ -421,7 +432,28 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                     + " moins de 150 pour que le client la voie tourner dans le bon sens");
         }
         return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol, pieceEnAttente(c),
-                entier(c, "pile-ou-face.tic-dernieres-secondes", 0), booleen(c, "pile-ou-face.membres-jouent"));
+                entier(c, "pile-ou-face.tic-dernieres-secondes", 0), booleen(c, "pile-ou-face.membres-jouent"),
+                contreCaisse(c, retourMinimum, retourMaximum));
+    }
+
+    /**
+     * Contre la caisse : la caisse paie de plus d'une fois à moins de deux fois la mise (deux décimales au plus), et ce que le
+     * jeu rend aux joueurs (la moitié de ce qu'elle paie, une chance sur deux) reste entre retour.minimum et retour.maximum.
+     */
+    private static ContreCaisse contreCaisse(ConfigurationSection c, BigDecimal retourMinimum, BigDecimal retourMaximum) {
+        String cle = "pile-ou-face.contre-la-caisse.";
+        BigDecimal paie = nombre(c, cle + "paie");
+        if (paie.scale() > 2 || paie.compareTo(BigDecimal.ONE) <= 0 || paie.compareTo(BigDecimal.valueOf(2)) >= 0) {
+            throw new IllegalArgumentException(cle + "paie doit aller de plus de 1 à moins de 2, deux décimales au plus ("
+                    + paie.toPlainString() + " lu)");
+        }
+        BigDecimal retour = paie.multiply(BigDecimal.valueOf(50));
+        if (retour.compareTo(retourMinimum) < 0 || retour.compareTo(retourMaximum) > 0) {
+            throw new IllegalArgumentException(cle + "paie (" + paie.toPlainString() + ") rend " + retour.stripTrailingZeros()
+                    .toPlainString() + " % aux joueurs, hors de retour.minimum (" + retourMinimum.toPlainString()
+                    + ") et retour.maximum (" + retourMaximum.toPlainString() + ")");
+        }
+        return new ContreCaisse(paie.movePointRight(2).intValueExact(), booleen(c, cle + "actif-par-defaut"));
     }
 
     /** La pièce qui flotte : chaque pas tourne de moins de 150 degrés, pour que le client la voie tourner dans le bon sens. */

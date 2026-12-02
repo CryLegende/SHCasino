@@ -33,6 +33,13 @@ duel:
     gerer:
       case: 18
       objet: COMPARATOR
+    # Jouer en duel contre un autre joueur, ou contre la caisse de l'île (montrés quand la table propose les deux)
+    mode-duel:
+      case: 2
+      objet: IRON_SWORD
+    mode-caisse:
+      case: 6
+      objet: CHEST
   # Une case par mise activée, dans l'ordre de pile-ou-face.mises de config.yml (7 cases, autant que de mises possibles)
   cases-mises:
     - 10
@@ -60,6 +67,11 @@ reglages:
     retour:
       case: 18
       objet: PAPER
+    # Le jeu contre la caisse : un interrupteur qui prend la couleur de son état
+    contre-caisse:
+      case: 24
+      objet-active: LIME_DYE
+      objet-eteint: RED_DYE
     # Fermer le menu
     fermer:
       case: 26
