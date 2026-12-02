@@ -516,12 +516,40 @@ class MessagesTest {
         }
     }
 
-    /** Le joueur est tutoyé partout. */
+    /**
+     * Les textes de la boutique du casino et de l'explication d'un nouveau propriétaire sont écrits au vouvoiement, comme les autres
+     * menus du serveur (demande de Cry) ; tout le reste du casino tutoie.
+     */
+    static boolean enVous(String cle) {
+        return cle.startsWith("erreur.boutique-") || cle.startsWith("menus.boutique.") || cle.startsWith("dialogue.boutique.")
+                || cle.startsWith("dialogue.accueil.") || cle.startsWith("info.accueil-") || cle.equals("succes.boutique-achat")
+                || cle.startsWith("menus.proprietaire.aide.") || cle.startsWith("menus.proprietaire.boutique.")
+                || cle.equals("menus.proprietaire.etape-suivante") || cle.equals("menus.proprietaire.infos.proprietaire-ne-joue-pas")
+                || cle.startsWith("menus.gains.boutique.");
+    }
+
+    /** Le joueur est tutoyé partout, sauf dans la boutique et l'explication du casino (voir {@link #enVous}). */
     @Test
     void personneNEstVouvoye() throws Exception {
-        String texte = new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8);
-        for (String vous : List.of("Indiquez", "Cliquez", "Attendez", "Réessayez", " vous ", " votre ", " vos ")) {
-            assertFalse(texte.contains(vous), vous);
+        YamlConfiguration livre = new YamlConfiguration();
+        livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
+        List<String> textes = new java.util.ArrayList<>();
+        for (String cle : livre.getKeys(true)) {
+            if (enVous(cle) || enVous(cle + ".")) {
+                continue;
+            }
+            Object valeur = livre.get(cle);
+            if (valeur instanceof String texte) {
+                textes.add(texte);
+            } else if (valeur instanceof List<?> lignes) {
+                lignes.forEach(ligne -> textes.add(String.valueOf(ligne)));
+            }
+        }
+        assertTrue(textes.size() > 300, "les textes du casino se lisent : " + textes.size());
+        for (String texte : textes) {
+            for (String vous : List.of("Indiquez", "Cliquez", "Attendez", "Réessayez", " vous ", " votre ", " vos ")) {
+                assertFalse(texte.contains(vous), vous + " dans " + texte);
+            }
         }
     }
 
