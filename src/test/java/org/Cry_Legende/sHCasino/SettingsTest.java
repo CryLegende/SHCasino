@@ -408,4 +408,89 @@ class SettingsTest {
         cinq.set("pile-ou-face.commissions", List.of(5, 10));
         assertEquals(List.of(5, 10), Settings.lire(cinq).pileOuFace().commissions());
     }
+
+    // ---- Cascade ----
+
+    @Test
+    void laCascadeLivreeSeLit() throws Exception {
+        Settings s = Settings.lire(jar());
+        assertEquals("normale", s.profilCascadeParDefaut());
+        Settings.Cascade c = s.cascade();
+        assertEquals("minecraft:snowball", c.bille().objet());
+        assertEquals(1.6, c.bille().grossissement(), 1e-9);
+        assertEquals(4, c.chute().tremieTicks());
+        assertEquals(3, c.chute().lacherTicks());
+        assertEquals(5, c.chute().rebondTicks());
+        assertEquals(1.1, c.chute().rebondHauteur(), 1e-9);
+        assertEquals(1, c.chute().pasTicks());
+        assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.5f, 0.9f), c.chute().rebondSon());
+        assertEquals(1.6f, c.chute().rebondHauteurFin());
+        assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_BELL", 0.8f, 1.0f), c.chute().bacSon());
+        assertEquals(0.28, c.bacs().taille(), 1e-9);
+        assertEquals(8, c.bacs().distance());
+        assertEquals(List.of(0x38C24C, 0xA2D62E, 0xF7C81C, 0xF5801F, 0xE2333A), c.bacs().couleurs());
+        assertEquals(3, c.bacs().pulsations());
+        assertEquals(6, c.bacs().pulsationTicks());
+        assertEquals(5, c.tensionRangee());
+    }
+
+    /** Le texte d'un bac prend la couleur de sa distance au centre : le vert au milieu, le rouge sur les bords, des deux côtés. */
+    @Test
+    void laCouleurDUnBacSuitSaDistanceAuCentre() throws Exception {
+        Settings.Cascade.Bacs bacs = Settings.lire(jar()).cascade().bacs();
+        assertEquals(0x38C24C, bacs.couleur(4));
+        assertEquals(0xA2D62E, bacs.couleur(3));
+        assertEquals(bacs.couleur(3), bacs.couleur(5));
+        assertEquals(0xE2333A, bacs.couleur(0));
+        assertEquals(0xE2333A, bacs.couleur(8));
+        assertEquals(0xF5801F, bacs.couleur(1));
+    }
+
+    @Test
+    void uneCascadeMalReglee() throws Exception {
+        for (String[] faux : new String[][]{
+                {"cascade.chute.rebond-ticks", "0", "cascade.chute.rebond-ticks"},
+                {"cascade.chute.rebond-ticks", "41", "cascade.chute.rebond-ticks"},
+                {"cascade.chute.lacher-ticks", "0", "cascade.chute.lacher-ticks"},
+                {"cascade.chute.tremie-ticks", "-1", "cascade.chute.tremie-ticks"},
+                {"cascade.chute.pas-ticks", "11", "cascade.chute.pas-ticks"},
+                {"cascade.chute.rebond-hauteur", "9", "cascade.chute.rebond-hauteur"},
+                {"cascade.bille.grossissement", "0", "cascade.bille.grossissement"},
+                {"cascade.bille.objet", " ", "cascade.bille.objet"},
+                {"cascade.sons.rebond", "BLOCK_NOTE_BLOCK_HAT", "cascade.sons.rebond"},
+                {"cascade.sons.rebond-hauteur-fin", "3", "cascade.sons.rebond-hauteur-fin"},
+                {"cascade.bacs.taille", "0", "cascade.bacs.taille"},
+                {"cascade.bacs.distance", "0", "cascade.bacs.distance"},
+                {"cascade.bacs.fond", "noir", "cascade.bacs.fond"},
+                {"cascade.bacs.couleur-gagnant", "#FFF", "cascade.bacs.couleur-gagnant"},
+                {"cascade.bacs.pulsations", "11", "cascade.bacs.pulsations"},
+                {"cascade.bacs.pulsation-echelle", "0.5", "cascade.bacs.pulsation-echelle"},
+                {"cascade.bacs.pulsation-ticks", "1", "cascade.bacs.pulsation-ticks"},
+                {"cascade.tension.rangee", "8", "cascade.tension.rangee"},
+                {"cascade.tension.rangee", "-1", "cascade.tension.rangee"},
+                {"machines.profil-cascade", " ", "machines.profil-cascade"}}) {
+            YamlConfiguration c = jar();
+            c.set(faux[0], faux[1].matches("-?\\d+(\\.\\d+)?") ? (Object) Double.valueOf(faux[1]).doubleValue() : faux[1]);
+            String message = refus(c);
+            assertTrue(message.contains(faux[2]), faux[0] + " = " + faux[1] + " : " + message);
+        }
+    }
+
+    @Test
+    void lesCouleursDesBacsSontCinqEtLisibles() throws Exception {
+        YamlConfiguration quatre = jar();
+        quatre.set("cascade.bacs.couleurs", List.of("#38C24C", "#A2D62E", "#F7C81C", "#F5801F"));
+        assertTrue(refus(quatre).contains("cascade.bacs.couleurs") && refus(quatre).contains("5 couleurs"), refus(quatre));
+        YamlConfiguration illisible = jar();
+        illisible.set("cascade.bacs.couleurs", List.of("#38C24C", "#A2D62E", "jaune", "#F5801F", "#E2333A"));
+        assertTrue(refus(illisible).contains("cascade.bacs.couleurs") && refus(illisible).contains("#RRGGBB"), refus(illisible));
+    }
+
+    @Test
+    void uneCascadeAbsenteDuFichierDuServeurReprendLaCopieDuJar() throws Exception {
+        YamlConfiguration serveur = new YamlConfiguration();
+        serveur.setDefaults(jar());
+        assertEquals(5, Settings.lire(serveur).cascade().chute().rebondTicks());
+        assertEquals("normale", Settings.lire(serveur).profilCascadeParDefaut());
+    }
 }

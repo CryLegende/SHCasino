@@ -694,15 +694,18 @@ public final class RenduCascade implements Listener {
         for (Machine machine : machines) {
             Vue vue = this.vues.get(machine.id());
             Object apparition = vue == null ? null : vue.apparition;
-            if (apparition != null) {
-                envoyer(joueur, apparition);
-                if (Affichage.retirerApresEnvoi(this.arrete, vue, this.vues.get(machine.id()))) {
-                    // la machine est partie, ou le plugin s'arrête, pendant l'envoi : son retrait a pu passer avant
-                    envoyer(joueur, vue.retrait);
-                } else if (vue.apparition != apparition) {
-                    // la bille ou l'étiquette ont changé pendant l'envoi, ce changement a pu passer avant : tout repart
-                    envoyer(joueur, vue.retrait);
-                    envoyer(joueur, vue.apparition);
+            if (vue != null) {
+                // une Cascade fermée et au repos n'a rien à montrer : pas d'apparition, et pas de vue à reconstruire
+                if (apparition != null) {
+                    envoyer(joueur, apparition);
+                    if (Affichage.retirerApresEnvoi(this.arrete, vue, this.vues.get(machine.id()))) {
+                        // la machine est partie, ou le plugin s'arrête, pendant l'envoi : son retrait a pu passer avant
+                        envoyer(joueur, vue.retrait);
+                    } else if (vue.apparition != apparition) {
+                        // la bille ou l'étiquette ont changé pendant l'envoi, ce changement a pu passer avant : tout repart
+                        envoyer(joueur, vue.retrait);
+                        envoyer(joueur, vue.apparition);
+                    }
                 }
             } else if (modeleDessine(machine) != null && this.plugin.pont() != null) {
                 UUID id = joueur.getUniqueId();
@@ -920,7 +923,10 @@ public final class RenduCascade implements Listener {
         return texte;
     }
 
-    /** Fil du serveur : un seul paquet groupé qui montre la bille quand elle l'est, l'étiquette et les multiplicateurs quand ils le sont. */
+    /**
+     * Fil du serveur : un seul paquet groupé qui montre la bille quand elle l'est, l'étiquette et les multiplicateurs quand ils le
+     * sont ; null quand la machine est fermée et au repos : il n'y a rien à montrer.
+     */
     private Object apparition(Vue vue) {
         List<Object> paquets = new ArrayList<>(2 * ENTITES);
         if (vue.billeMontree) {
@@ -929,7 +935,7 @@ public final class RenduCascade implements Listener {
         if (vue.ouverte) {
             paquets.addAll(apparitionEtiquettes(vue));
         }
-        return this.paquets.groupe(paquets);
+        return paquets.isEmpty() ? null : this.paquets.groupe(paquets);
     }
 
     /** Fil du serveur : l'apparition de l'étiquette au-dessus du centre du bloc et des neuf multiplicateurs devant leurs bacs. */

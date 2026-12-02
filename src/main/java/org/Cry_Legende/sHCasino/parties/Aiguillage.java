@@ -61,8 +61,7 @@ public final class Aiguillage implements Listener {
         Role role = modele == null ? null : this.plugin.acces().role(joueur, machine.ile()).orElse(null);
         // le jeu gardé sur la machine, le même que celui de son retrait (modeles.yml rechargé à chaud ne les sépare pas)
         Optional<Jeu> jeu = modele == null ? Optional.empty() : this.plugin.jeux().du(machine, modele.jeu());
-        boolean membresJouent = modele != null && Modeles.PILE_OU_FACE.equals(modele.jeu())
-                && this.plugin.settings().pileOuFace().membresJouent();
+        boolean membresJouent = membresJouent(modele, this.plugin.settings());
         Routage.Action action = Routage.decider(new Routage.Situation(pret, modele != null, role,
                 machine != null && machine.ouverte(), jeu.isPresent(), clic.accroupi(), membresJouent));
         switch (action) {
@@ -83,6 +82,14 @@ public final class Aiguillage implements Listener {
                 }
             }
         }
+    }
+
+    /**
+     * Les membres de l'île jouent-ils sur leurs propres machines de ce modèle ? Seulement au Pile ou Face, quand
+     * pile-ou-face.membres-jouent le permet : une machine à sous, une roulette ou une Cascade ne se joue jamais depuis son île.
+     */
+    static boolean membresJouent(Modele modele, org.Cry_Legende.sHCasino.Settings settings) {
+        return modele != null && Modeles.PILE_OU_FACE.equals(modele.jeu()) && settings.pileOuFace().membresJouent();
     }
 
     /**

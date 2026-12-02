@@ -25,6 +25,17 @@ class GagnantsTest {
         assertTrue(g.derniers(8).isEmpty());
     }
 
+    /** Une part de la mise rendue (un bac de la Cascade sous ×1) n'est pas un gain : elle n'entre pas dans les derniers gains. */
+    @Test void unePartDeLaMiseNEstPasUnGain() {
+        Gagnants g = new Gagnants(id -> "Nina");
+        g.accept(partie(7, NINA, 40, 1));
+        assertTrue(g.derniers(7).isEmpty(), "×0,4 de la mise");
+        g.accept(partie(7, NINA, 99, 2));
+        assertTrue(g.derniers(7).isEmpty(), "un centime de moins que la mise");
+        g.accept(partie(7, NINA, 100, 3));
+        assertEquals(java.util.List.of(new Gagnants.Gain("Nina", 100, 3)), g.derniers(7), "la mise rendue est un gain");
+    }
+
     @Test void dixGainsAuPlusParMachineEtUneMachineRetireeSOublie() {
         Gagnants g = new Gagnants(id -> "Nina");
         for (int i = 1; i <= 15; i++) {

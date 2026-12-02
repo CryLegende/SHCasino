@@ -113,4 +113,78 @@ class FicheGainsTest {
             assertFalse(contenu.messages().brut(cle, Map.of("nom", "X", "page", "1", "pages", "2")).isEmpty(), cle);
         }
     }
+
+    // ---- Cascade ----
+
+    private static List<String> objetsCascade(Contenu contenu) {
+        return contenu.gains().objetsCascade().stream().map(Enum::name).toList();
+    }
+
+    /** La fiche d'une Cascade : un bac par entrée, de gauche à droite, avec son gain et sa chance en pourcent. */
+    @Test void laCascadeMontreSesNeufBacsAvecLeurGainEtLeurChance() {
+        var profil = contenu.profilsCascade().get("normale");
+        FicheGains.Fiche f = FicheGains.cascade(contenu.messages(), profil, objetsCascade(contenu));
+        assertEquals(9, f.entrees().size());
+        List<String> noms = f.entrees().stream().map(e -> plat(e.nom())).toList();
+        assertEquals(List.of("Bac 1 • ×11", "Bac 2 • ×3", "Bac 3 • ×1,2", "Bac 4 • ×0,7", "Bac 5 • ×0,4", "Bac 6 • ×0,7", "Bac 7 • ×1,2",
+                "Bac 8 • ×3", "Bac 9 • ×11"), noms);
+        List<String> chances = f.entrees().stream().map(e -> plat(e.description())).toList();
+        assertTrue(chances.get(0).contains("0,39 %") && chances.get(0).contains("1 sur 256"), chances.get(0));
+        assertTrue(chances.get(1).contains("3,13 %") && chances.get(1).contains("1 sur 32"), chances.get(1));
+        assertTrue(chances.get(2).contains("10,94 %"), chances.get(2));
+        assertTrue(chances.get(3).contains("21,88 %"), chances.get(3));
+        assertTrue(chances.get(4).contains("27,34 %") && chances.get(4).contains("1 sur 4"), chances.get(4));
+        assertEquals(chances.get(0), chances.get(8), "les bacs se répondent de part et d'autre du centre");
+        assertEquals(chances.get(3), chances.get(5));
+    }
+
+    /** Un bac qui paie moins que la mise le dit : il rend une part, ce n'est pas un gain. */
+    @Test void unBacSousLaMiseDitQuIlNeRendQuUnePart() {
+        FicheGains.Fiche f = FicheGains.cascade(contenu.messages(), contenu.profilsCascade().get("normale"), objetsCascade(contenu));
+        for (int bac = 0; bac < 9; bac++) {
+            boolean sous = contenu.profilsCascade().get("normale").multiplicateurCentiemes(bac) < 100;
+            assertEquals(sous, plat(f.entrees().get(bac).description()).contains("Rend une part de la mise"), "bac " + (bac + 1));
+        }
+    }
+
+    @Test void lEnteteDeLaCascadeDitLeRetourLaChanceDeGagnerEtLePlusGrosGain() {
+        FicheGains.Fiche f = FicheGains.cascade(contenu.messages(), contenu.profilsCascade().get("risquee"), objetsCascade(contenu));
+        String entete = plat(f.description());
+        assertTrue(entete.contains("Rend 95 %"), entete);
+        assertTrue(entete.contains("1 partie sur 3 rend au moins la mise"), entete);
+        assertTrue(entete.contains("Plus gros gain ×27"), entete);
+        assertTrue(plat(f.nom()).contains("Risquée"), plat(f.nom()));
+        String tout = f.entrees().stream().map(e -> plat(e.nom()) + " " + plat(e.description())).reduce("", (a, b) -> a + "\n" + b);
+        assertFalse(tout.contains("{") || tout.contains(" : "), tout);
+    }
+
+    /** Chaque bac montre l'objet de sa couleur : du centre au bord, vert, jaune, rouge, des deux côtés. */
+    @Test void lesBacsPrennentLObjetDeLeurDistanceAuCentre() {
+        FicheGains.Fiche f = FicheGains.cascade(contenu.messages(), contenu.profilsCascade().get("douce"), objetsCascade(contenu));
+        assertEquals("RED_CONCRETE", f.entrees().get(0).objet());
+        assertEquals("RED_CONCRETE", f.entrees().get(8).objet());
+        assertEquals("GREEN_CONCRETE", f.entrees().get(4).objet());
+        assertEquals("YELLOW_CONCRETE", f.entrees().get(2).objet());
+        assertEquals(contenu.gains().objetDuBac(5), org.bukkit.Material.LIME_CONCRETE);
+    }
+
+    @Test void leFichierDesGainsRefuseUneListeDObjetsDeCascadeIncomplete() throws Exception {
+        String livre = new String(ContenuTest.jar(ConfigGains.FICHIER).readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+        YamlConfiguration court = new YamlConfiguration();
+        court.loadFromString(livre.replace("  - RED_CONCRETE\n", ""));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ConfigGains.lire(court));
+        assertTrue(e.getMessage().contains("objets-cascade") && e.getMessage().contains("5 objets"), e.getMessage());
+        YamlConfiguration inconnu = new YamlConfiguration();
+        inconnu.loadFromString(livre.replace("  - RED_CONCRETE", "  - BOULE_ROUGE"));
+        e = assertThrows(IllegalArgumentException.class, () -> ConfigGains.lire(inconnu));
+        assertTrue(e.getMessage().contains("objets-cascade") && e.getMessage().contains("BOULE_ROUGE"), e.getMessage());
+    }
+
+    @Test void lesChancesSEcriventALaFrancaise() {
+        assertEquals("0,39 %", FicheGains.pourcentChance(1.0 / 256));
+        assertEquals("3,13 %", FicheGains.pourcentChance(8.0 / 256));
+        assertEquals("27,34 %", FicheGains.pourcentChance(70.0 / 256));
+        assertEquals("50 %", FicheGains.pourcentChance(0.5));
+        assertEquals("100 %", FicheGains.pourcentChance(1));
+    }
 }

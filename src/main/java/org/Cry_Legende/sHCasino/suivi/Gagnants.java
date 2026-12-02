@@ -13,8 +13,8 @@ import java.util.function.Function;
 
 /**
  * Les 10 derniers gains de chaque machine, gardés en mémoire (ils repartent à zéro au redémarrage) pour la fiche des gains.
- * Il lit les parties au moment où elles entrent dans la file d'écriture, comme {@link Suivi} : une partie sans gain n'y laisse
- * rien. Fil du serveur.
+ * Il lit les parties au moment où elles entrent dans la file d'écriture, comme {@link Suivi} : une partie sans gain, ou qui rend moins que sa
+ * mise, n'y laisse rien. Fil du serveur.
  */
 public final class Gagnants implements Consumer<Operation> {
 
@@ -35,7 +35,8 @@ public final class Gagnants implements Consumer<Operation> {
 
     @Override
     public synchronized void accept(Operation op) {
-        if (op instanceof Operation.PartieJouee p && p.gain() > 0) {
+        // un gain sous la mise n'est pas un gain : la part qu'un bac de la Cascade rend ne figure pas parmi les derniers gains
+        if (op instanceof Operation.PartieJouee p && p.gain() > 0 && p.gain() >= p.mise()) {
             String joueur = this.nom.apply(p.joueur());
             ArrayDeque<Gain> gains = this.parMachine.computeIfAbsent(p.machine(), id -> new ArrayDeque<>());
             gains.addFirst(new Gain(joueur == null ? p.joueur().toString() : joueur, p.gain(), p.date()));

@@ -74,7 +74,7 @@ public final class FicheGains {
         for (int bac = 0; bac < Chemin.BACS; bac++) {
             int centiemes = profil.multiplicateurCentiemes(bac);
             Map<String, String> v = Map.of("bac", String.valueOf(bac + 1), "multiple", multiple(centiemes),
-                    "chance", pourcentChance(profil.chance(bac)), "sur", Prix.ecrireEntier(Chemin.CHEMINS / Chemin.chemins(bac)));
+                    "chance", pourcentChance(profil.chance(bac)), "sur", Prix.ecrireEntier(surCombien(profil.chance(bac))));
             String cle = centiemes >= 100 ? "menus.gains.ligne-cascade" : "menus.gains.ligne-cascade-rendu";
             String objet = objets.get(Math.abs(bac - (Chemin.BACS - 1) / 2));
             entrees.add(new Entree(objet, m.texte(cle + ".nom", v), m.lignes(cle + ".description", v)));
@@ -86,7 +86,7 @@ public final class FicheGains {
     }
 
     /** Une chance en pourcent à la française, deux décimales au plus et sans zéros inutiles : 0,39 %, 3,13 %, 27,34 %. */
-    static String pourcentChance(double chance) {
+    public static String pourcentChance(double chance) {
         BigDecimal pourcent = BigDecimal.valueOf(chance).movePointRight(2).setScale(2, RoundingMode.HALF_UP);
         return pourcent.stripTrailingZeros().toPlainString().replace('.', ',') + " %";
     }
