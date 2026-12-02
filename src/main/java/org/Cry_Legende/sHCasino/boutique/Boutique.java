@@ -223,41 +223,42 @@ public final class Boutique {
         boolean eclatsPris = false;
         boolean argentPris = false;
         boolean pointsPris = false;
-        if (prix.eclats() > 0) {
-            if (!acheteur.retirerEclats(prix.eclats())) {
-                return Issue.de(Refus.ECLATS);
-            }
-            eclatsPris = true;
-        }
-        if (prix.argent() > 0) {
-            boolean pris;
-            try {
-                pris = this.argent.retirer(joueur, prix.argent());
-            } catch (RuntimeException e) {
-                this.avertir.accept("achat de " + acheteur.nom() + " : l'économie a levé en prenant la Monnaie (" + e + ")");
-                pris = false;
-            }
-            if (!pris) {
-                rendre(acheteur, prix, eclatsPris, false, false);
-                return Issue.de(Refus.PAIEMENT);
-            }
-            argentPris = true;
-        }
         OptionalLong pointsAvant = OptionalLong.empty();
-        if (prix.points() > 0) {
-            pointsAvant = acheteur.points();
-            if (!lancer(r.points().commande(), acheteur, prix.points(), modele)) {
-                rendre(acheteur, prix, eclatsPris, argentPris, false);
-                return Issue.de(Refus.PAIEMENT);
+        try {
+            if (prix.eclats() > 0) {
+                if (!acheteur.retirerEclats(prix.eclats())) {
+                    return Issue.de(Refus.ECLATS);
+                }
+                eclatsPris = true;
             }
-            pointsPris = true;
-        }
-        if (!lancer(r.livraison(), acheteur, prix.points(), modele)) {
-            this.avertir.accept("achat de " + acheteur.nom() + " : la commande de livraison de " + modele + " a échoué, tout est rendu");
+            if (prix.argent() > 0) {
+                if (!this.argent.retirer(joueur, prix.argent())) {
+                    rendre(acheteur, prix, eclatsPris, false, false);
+                    return Issue.de(Refus.PAIEMENT);
+                }
+                argentPris = true;
+            }
+            if (prix.points() > 0) {
+                pointsAvant = acheteur.points();
+                if (!lancer(r.points().commande(), acheteur, prix.points(), modele)) {
+                    rendre(acheteur, prix, eclatsPris, argentPris, false);
+                    return Issue.de(Refus.PAIEMENT);
+                }
+                pointsPris = true;
+            }
+            if (!lancer(r.livraison(), acheteur, prix.points(), modele)) {
+                this.avertir.accept("achat de " + acheteur.nom() + " : la commande de livraison de " + modele + " a échoué, tout est rendu");
+                rendre(acheteur, prix, eclatsPris, argentPris, pointsPris);
+                return Issue.de(Refus.LIVRAISON);
+            }
+        } catch (RuntimeException e) {
+            // un paiement qui lève (économie en panne…) ne laisse rien de pris : ce qui l'a été est rendu
+            this.avertir.accept("achat de " + acheteur.nom() + " : " + e + ", tout est rendu");
             rendre(acheteur, prix, eclatsPris, argentPris, pointsPris);
-            return Issue.de(Refus.LIVRAISON);
+            return Issue.de(Refus.PAIEMENT);
         }
 
+        // la décoration est donnée : plus rien ne se défait, même si la suite lève
         this.limites.enregistrer(joueur, ile, maintenant);
         Operation.AchatBoutique achat = new Operation.AchatBoutique(Identifiants.prochain(), joueur, ile, modele, prix.argent(),
                 prix.points(), prix.eclats(), maintenant);

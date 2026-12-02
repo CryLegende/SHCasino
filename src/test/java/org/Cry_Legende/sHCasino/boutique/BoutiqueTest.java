@@ -47,6 +47,8 @@ class BoutiqueTest {
         int eclats = 3;
         boolean placeLibre = true;
         int eclatsRendus;
+        /** Les lectures de points qui réussissent avant que la suivante ne lève (-1 : aucune ne lève). */
+        int lecturesAvantPanne = -1;
 
         AcheteurFactice(UUID id, String nom) {
             this.id = id;
@@ -57,7 +59,15 @@ class BoutiqueTest {
         @Override public String nom() { return nom; }
         @Override public Optional<UUID> ile() { return Optional.ofNullable(ile); }
         @Override public boolean gereLeCasino(UUID ile) { return gere; }
-        @Override public OptionalLong points() { return points; }
+        @Override public OptionalLong points() {
+            if (lecturesAvantPanne == 0) {
+                throw new IllegalStateException("PlaceholderAPI en panne");
+            }
+            if (lecturesAvantPanne > 0) {
+                lecturesAvantPanne--;
+            }
+            return points;
+        }
         @Override public int eclats() { return eclats; }
         @Override public boolean placeLibre() { return placeLibre; }
 
@@ -304,6 +314,19 @@ class BoutiqueTest {
         assertEquals(List.of("shjobsadmin points remove Nina 500", "blockdisplaycreator custom-block give casino_machine_classique Nina 1 silent",
                 "shjobsadmin points give Nina 500"), console.lancees);
         assertTrue(ecrites.isEmpty());
+        assertTrue(limites.attente(NINA, ILE, maintenant.get() + 1, reglages.limite()).libre());
+    }
+
+    @Test void uneLectureDePointsQuiLeveApresLesPaiementsRendToutDeSuite() {
+        // la vérification lit les points une fois ; la lecture d'avant la commande, après la Monnaie et les éclats pris, lève
+        nina.lecturesAvantPanne = 1;
+        Boutique.Issue issue = boutique.acheter(nina, MODELE);
+        assertEquals(Refus.PAIEMENT, issue.refus());
+        assertEquals(1_200_000_000L, comptes.soldes.get(NINA), "la Monnaie est rendue");
+        assertEquals(3, nina.eclats, "les éclats sont rendus");
+        assertTrue(console.lancees.isEmpty(), "ni points retirés ni décoration donnée");
+        assertTrue(ecrites.isEmpty());
+        assertEquals(1, avertissements.size());
         assertTrue(limites.attente(NINA, ILE, maintenant.get() + 1, reglages.limite()).libre());
     }
 
