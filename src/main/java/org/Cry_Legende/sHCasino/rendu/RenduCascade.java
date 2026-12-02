@@ -445,6 +445,7 @@ public final class RenduCascade implements Listener {
         TextDisplay affichage = vue.bacs[bac];
         affichage.text(texte.colorIfAbsent(TextColor.color(rgb)));
         affichage.setBackgroundColor(Color.fromARGB(allume ? reglages.fondGagnant() : reglages.fond()));
+        affichage.setShadowed(reglages.ombre());
         taille(affichage, (float) reglages.taille(), 0, reglages.rotation());
     }
 

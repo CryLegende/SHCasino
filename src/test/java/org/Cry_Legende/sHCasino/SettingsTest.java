@@ -426,21 +426,23 @@ class SettingsTest {
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.5f, 0.9f), c.chute().rebondSon());
         assertEquals(1.6f, c.chute().rebondHauteurFin());
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_BELL", 0.8f, 1.0f), c.chute().bacSon());
-        assertEquals(0.42, c.bacs().taille(), 1e-9);
+        assertEquals(0.36, c.bacs().taille(), 1e-9);
         // à la verticale, le × en haut, sans fond
         assertEquals(-90, c.bacs().rotation(), 1e-9);
         assertEquals(0, c.bacs().fond());
         assertEquals(8, c.bacs().distance());
-        assertEquals(List.of(0x38C24C, 0xA2D62E, 0xF7C81C, 0xF5801F, 0xE2333A), c.bacs().couleurs());
+        assertEquals(List.of(0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF), c.bacs().couleurs());
+        assertTrue(c.bacs().ombre());
         assertEquals(3, c.bacs().pulsations());
         assertEquals(6, c.bacs().pulsationTicks());
         assertEquals(5, c.tensionRangee());
     }
 
-    /** Le texte d'un bac prend la couleur de sa distance au centre : le vert au milieu, le rouge sur les bords, des deux côtés. */
+    /** Le texte d'un bac prend la couleur de sa distance au centre, la même des deux côtés. */
     @Test
-    void laCouleurDUnBacSuitSaDistanceAuCentre() throws Exception {
-        Settings.Cascade.Bacs bacs = Settings.lire(jar()).cascade().bacs();
+    void laCouleurDUnBacSuitSaDistanceAuCentre() {
+        Settings.Cascade.Bacs bacs = new Settings.Cascade.Bacs(0.36, 8, List.of(0x38C24C, 0xA2D62E, 0xF7C81C, 0xF5801F, 0xE2333A),
+                0, 0xFFFFFF, 0, 3, 1.3, 6, -90, true);
         assertEquals(0x38C24C, bacs.couleur(4));
         assertEquals(0xA2D62E, bacs.couleur(3));
         assertEquals(bacs.couleur(3), bacs.couleur(5));
