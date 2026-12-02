@@ -155,7 +155,7 @@ class SettingsTest {
     void sonsLivres() throws Exception {
         var sons = Settings.lire(jar()).sons();
         assertEquals(Set.of("lancement", "arret-rouleau", "gain", "gros-gain", "perte", "refus", "jeton",
-                "rien-ne-va-plus", "tic", "piece", "validation", "clic", "navigation"), sons.keySet());
+                "rien-ne-va-plus", "tic", "piece", "validation", "clic", "navigation", "rendu"), sons.keySet());
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.6f, 1.6f), sons.get("tic"));
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), sons.get("gain"));
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 0.6f, 1.0f), sons.get("refus"));

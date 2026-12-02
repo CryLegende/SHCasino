@@ -90,6 +90,8 @@ machines:
   profil-machine-a-sous: classique
   # Profil de roulette d'une roulette neuve (jeux/roulette.yml)
   profil-roulette: europeenne
+  # Profil de Cascade d'une Cascade neuve (jeux/cascade.yml)
+  profil-cascade: normale
 
 taxe:
   # Part de chaque mise prélevée sur la part du propriétaire, en pourcent ; l'argent prélevé disparaît
@@ -295,6 +297,66 @@ tension:
   # Son d'un battement de cœur, entendu depuis la machine
   battement: "BLOCK_NOTE_BLOCK_BASEDRUM;1.0;0.6"
 
+# Cascade : le visiteur lâche une bille dans la trémie, elle rebondit de picot en picot sur huit rangées, à gauche ou à droite à
+# pile ou face, et tombe dans un des neuf bacs, qui paie son multiple de la mise (jeux/cascade.yml). Un bac qui paie moins que la
+# mise en rend une part : ce n'est pas un gain, aucune fête. À partir de ×1 le gain passe par les mêmes paliers fete.paliers que les
+# machines à sous. Les textes sont dans messages.yml (resultat-cascade, etiquette.cascade-bac), les repères de chaque modèle dans
+# modeles.yml. Une partie dure en tout 3 à 4 secondes, la tension comprise.
+cascade:
+  bille:
+    # Objet que montre la bille (un objet de Minecraft), toujours tourné vers celui qui la regarde
+    objet: "minecraft:snowball"
+    # Taille de la bille, en multiple du côté de son cube dans modeles.yml (cascade.bille-cote)
+    grossissement: 1.6
+  chute:
+    # Temps que met la bille à descendre de l'entrée de la trémie à sa gorge, en ticks (un modèle sans gorge ne s'en sert pas)
+    tremie-ticks: 4
+    # Temps de sa chute, du lâcher de la trémie au premier picot, en ticks
+    lacher-ticks: 3
+    # Temps d'un rebond, d'un picot au suivant, en ticks : huit rebonds par partie
+    rebond-ticks: 5
+    # Hauteur de l'arc d'un rebond, en pixels du modèle
+    rebond-hauteur: 1.1
+    # La bille change de place tous les ce nombre de ticks (1 = 20 fois par seconde, le client glisse d'une place à la suivante)
+    pas-ticks: 1
+  # Sons de la bille, entendus depuis la machine par les joueurs proches, écrits « NOM;volume;hauteur »
+  sons:
+    # Chaque rebond
+    rebond: "BLOCK_NOTE_BLOCK_HAT;0.5;0.9"
+    # Hauteur du son au dernier rebond : elle monte de la hauteur de rebond à celle-ci, d'un rebond à l'autre (de 0.5 à 2)
+    rebond-hauteur-fin: 1.6
+    # La bille tombe dans son bac
+    bac: "BLOCK_NOTE_BLOCK_BELL;0.8;1.0"
+  bacs:
+    # Taille du multiplicateur écrit sous chaque bac (1 = la taille du nom d'un joueur) : une face de bac ne fait que 2,4 pixels
+    taille: 0.28
+    # Distance en blocs à laquelle il se lit
+    distance: 8
+    # Couleur du texte, du bac du centre vers ceux du bord, écrites #RRGGBB (cinq : vert au centre, rouge au bord)
+    couleurs:
+      - "#38C24C"
+      - "#A2D62E"
+      - "#F7C81C"
+      - "#F5801F"
+      - "#E2333A"
+    # Fond du texte, écrit #AARRGGBB
+    fond: "#B0000000"
+    # Le bac où la bille est tombée s'allume : couleur du texte (#RRGGBB) et fond (#AARRGGBB), jusqu'à la partie suivante
+    couleur-gagnant: "#FFFFFF"
+    fond-gagnant: "#E0FFB000"
+    # Combien de fois il grossit puis revient quand la bille y tombe (0 = jamais)
+    pulsations: 3
+    # Sa taille au plus fort d'une pulsation, en multiple de sa taille (de 1 à 3)
+    pulsation-echelle: 1.6
+    # Durée d'une pulsation, grossir puis revenir, en ticks
+    pulsation-ticks: 6
+  tension:
+    # À partir de cette rangée de picots (0 en haut, 7 en bas), quand la bille peut encore atteindre un bac qui paie le seuil
+    # d'un palier de tension.paliers, les rangées qui restent ralentissent comme le troisième rouleau d'une machine à sous,
+    # le cœur bat et le modèle joue son animation de tension (modeles.yml, animations-tension). L'attente de plus de chaque palier
+    # est son « ticks », répartie sur les rebonds qui restent.
+    rangee: 5
+
 roulette:
   # Durée de la prise des mises avant « Rien ne va plus », en secondes
   decompte-secondes: 20
@@ -486,6 +548,8 @@ sons:
   gros-gain: "UI_TOAST_CHALLENGE_COMPLETE;0.8;1.0"
   # Partie perdue
   perte: "BLOCK_NOTE_BLOCK_BASS;0.5;0.8"
+  # Partie qui rend une part de la mise sans la rendre toute (un bac de la Cascade sous ×1)
+  rendu: "BLOCK_NOTE_BLOCK_BASS;0.5;1.0"
   # Partie refusée, bouton impossible
   refus: "ENTITY_VILLAGER_NO;0.6;1.0"
   # Pose d'un jeton sur la roulette

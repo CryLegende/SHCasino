@@ -1,6 +1,8 @@
 package org.Cry_Legende.sHCasino;
 
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.cascade.ChargeurCascade;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
@@ -25,7 +27,7 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml, les deux
+ * Tout ce que les fichiers du dossier du plugin décrivent, lu d'un seul coup : config.yml, messages.yml, les trois
  * fichiers de jeu, modeles.yml, le menu du propriétaire, le tapis de la roulette et les menus du Pile ou Face. Rien n'est gardé à moitié : une erreur
  * dans un seul fichier lève une exception et le plugin continue avec ce qu'il avait (c'est {@link SHCasino#recharger()} qui
  * n'échange la configuration qu'une fois tout lu).
@@ -37,13 +39,14 @@ import java.util.function.Function;
  * @param tapis   disposition du tapis de mise d'une roulette (menus/tapis.yml)
  * @param pileOuFace disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml)
  * @param gains      disposition de la fiche des gains (menus/gains.yml)
+ * @param profilsCascade profils de la Cascade, dans l'ordre de jeux/cascade.yml
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
                Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles, ConfigMenu menuProprietaire,
-               ConfigTapis tapis, ConfigPileOuFace pileOuFace, ConfigGains gains) {
+               ConfigTapis tapis, ConfigPileOuFace pileOuFace, ConfigGains gains, Map<String, ProfilCascade> profilsCascade) {
 
     /**
-     * Lit les huit fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
+     * Lit les neuf fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
      * par défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
      * le profil, comme un profil de roulette par défaut qui ne tient pas sur la roue d'un modèle (le message nomme alors
@@ -80,6 +83,12 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
         exiger(profilsRoulette.containsKey(settings.profilRouletteParDefaut()), ChargeurRoulette.FICHIER,
                 settings.profilRouletteParDefaut(), "machines.profil-roulette de config.yml le demande et le fichier ne l'écrit pas");
 
+        YamlConfiguration fichierCascade = fichierDeJeu(dossier, ChargeurCascade.FICHIER);
+        Map<String, ProfilCascade> profilsCascade = ChargeurCascade.charger(fichierCascade, settings.retourMinimum(),
+                settings.retourMaximum());
+        exiger(profilsCascade.containsKey(settings.profilCascadeParDefaut()), ChargeurCascade.FICHIER,
+                settings.profilCascadeParDefaut(), "machines.profil-cascade de config.yml le demande et le fichier ne l'écrit pas");
+
         YamlConfiguration fichierModeles = fichierDeJeu(dossier, Modeles.FICHIER);
         Map<String, Modele> modeles = Modeles.charger(fichierModeles, profilsRoulette);
         Modeles.exigerProfilParDefaut(modeles, profilsRoulette, settings.profilRouletteParDefaut());
@@ -93,7 +102,7 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
         ConfigGains gains = menu(dossier, ressource, ConfigGains.FICHIER, ConfigGains::lire);
 
         return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis, pileOuFace,
-                gains);
+                gains, profilsCascade);
     }
 
     /** Un fichier de menu du dossier, avec la copie du jar en valeurs par défaut ; une erreur lève une exception qui le nomme. */

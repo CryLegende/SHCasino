@@ -29,6 +29,8 @@ import org.Cry_Legende.sHCasino.jeux.Tirage;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
+import org.Cry_Legende.sHCasino.jeux.cascade.ChargeurCascade;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
 import org.Cry_Legende.sHCasino.machines.Jeu;
@@ -91,7 +93,7 @@ import java.util.logging.Level;
 public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
-    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
+    private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, ChargeurCascade.FICHIER, Modeles.FICHIER,
             MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER, ConfigGains.FICHIER);
 
     /**
@@ -238,6 +240,11 @@ public final class SHCasino extends JavaPlugin {
     /** Les trois symboles d'une machine à sous au repos, de gauche à droite. */
     public List<Symbole> reposSous() {
         return this.contenu.repos();
+    }
+
+    /** Profils de Cascade du fichier jeux/cascade.yml, dans l'ordre où il les écrit. */
+    public Map<String, ProfilCascade> profilsCascade() {
+        return this.contenu.profilsCascade();
     }
 
     /** Profils de roulette du fichier jeux/roulette.yml, dans l'ordre où il les écrit. */

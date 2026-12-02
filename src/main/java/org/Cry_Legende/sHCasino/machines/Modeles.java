@@ -2,6 +2,7 @@ package org.Cry_Legende.sHCasino.machines;
 
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.cascade.Chemin;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
@@ -28,9 +29,10 @@ public final class Modeles {
     public static final String MACHINE_A_SOUS = "machine-a-sous";
     public static final String ROULETTE = "roulette";
     public static final String PILE_OU_FACE = "pile-ou-face";
+    public static final String CASCADE = "cascade";
 
     /** Les jeux qu'un modèle peut porter. */
-    public static final List<String> JEUX = List.of(MACHINE_A_SOUS, ROULETTE, PILE_OU_FACE);
+    public static final List<String> JEUX = List.of(MACHINE_A_SOUS, ROULETTE, PILE_OU_FACE, CASCADE);
 
     private static final List<String> POSITIONS = List.of("gauche", "milieu", "droite");
     private static final String SENS_INVERSE = "sens-inverse";
@@ -64,12 +66,14 @@ public final class Modeles {
             Modele.BilleDessinee bille = jeu.equals(ROULETTE) ? bille(s, id) : null;
             Modele.PieceDessinee piece = jeu.equals(PILE_OU_FACE) ? piece(s, id, duree) : null;
             Vecteur bac = jeu.equals(MACHINE_A_SOUS) && s.isConfigurationSection("bac") ? vecteur(s, id, "bac") : null;
-            java.util.Map<String, String> animationsFete = jeu.equals(MACHINE_A_SOUS) ? animationsParPalier(s, "animations-fete")
+            // la fête et la tension se jouent aussi sur le modèle d'une Cascade
+            boolean fete = jeu.equals(MACHINE_A_SOUS) || jeu.equals(CASCADE);
+            java.util.Map<String, String> animationsFete = fete ? animationsParPalier(s, "animations-fete") : java.util.Map.of();
+            java.util.Map<String, String> animationsTension = fete ? animationsParPalier(s, "animations-tension")
                     : java.util.Map.of();
-            java.util.Map<String, String> animationsTension = jeu.equals(MACHINE_A_SOUS)
-                    ? animationsParPalier(s, "animations-tension") : java.util.Map.of();
+            Modele.CascadeDessinee cascade = jeu.equals(CASCADE) ? cascade(s, id, duree) : null;
             Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece, bac, animationsFete,
-                    animationsTension);
+                    animationsTension, cascade);
             if (roue != null && profilsPossibles(modele, profilsRoulette).isEmpty()) {
                 throw refus(id, "a une roue sur laquelle aucun profil de " + ChargeurRoulette.FICHIER + " ne tient");
             }
@@ -132,6 +136,9 @@ public final class Modeles {
         }
         if (PILE_OU_FACE.equals(jeu)) {
             return String.valueOf(settings.pileOuFace().commissionParDefaut());
+        }
+        if (CASCADE.equals(jeu)) {
+            return settings.profilCascadeParDefaut();
         }
         throw new IllegalArgumentException("le jeu « " + jeu + " » n'existe pas (" + String.join(", ", JEUX) + ")");
     }
@@ -230,6 +237,82 @@ public final class Modeles {
                     + " (la pièce part pendant l'animation de clic)");
         }
         return new Modele.PieceDessinee(texture, centre, echelle, repos, dessus, axe, hauteurVol, lancement.intValue());
+    }
+
+    /**
+     * Le champ de picots d'une Cascade : le plan de la bille, la trémie, les huit rangées de picots et les neuf bacs. Le jeu en
+     * fixe le nombre (huit rebonds, neuf bacs) ; le modèle en donne les repères, qui doivent s'accorder : le centre de chaque bac
+     * est où la bille arrive après ses rebonds, à l'écart de picots près.
+     */
+    private static Modele.CascadeDessinee cascade(ConfigurationSection s, String id, int dureeAnimation) throws ProfilInvalide {
+        if (s.getConfigurationSection("cascade") == null) {
+            throw refus(id, "doit décrire sa cascade");
+        }
+        double planZ = nombre(s, id, "cascade.plan.z");
+        double xMin = nombre(s, id, "cascade.plan.x-min");
+        double xMax = nombre(s, id, "cascade.plan.x-max");
+        if (xMin >= xMax) {
+            throw refus(id, "a un cascade.plan.x-min (" + ProfilInvalide.nombre(BigDecimal.valueOf(xMin))
+                    + ") qui n'est pas plus petit que cascade.plan.x-max (" + ProfilInvalide.nombre(BigDecimal.valueOf(xMax)) + ")");
+        }
+        double cote = positif(s, id, "cascade.bille-cote");
+        Vecteur entree = vecteur(s, id, "cascade.tremie.entree");
+        Vecteur gorge = s.isConfigurationSection("cascade.tremie.gorge") ? vecteur(s, id, "cascade.tremie.gorge") : null;
+        Vecteur depart = vecteur(s, id, "cascade.tremie.depart");
+        Double lacher = nombreOuNull(s, "cascade.tremie.lacher-ticks");
+        if (lacher == null || lacher != Math.rint(lacher) || lacher < 0 || lacher > dureeAnimation) {
+            throw refus(id, "a pour cascade.tremie.lacher-ticks une valeur qui n'est pas un nombre entier de 0 à " + dureeAnimation
+                    + " (la trémie lâche la bille pendant l'animation de clic)");
+        }
+        double pasX = positif(s, id, "cascade.picots.pas-x");
+        double rayonPicot = positif(s, id, "cascade.picots.rayon");
+        List<?> ecrites = s.getList("cascade.picots.hauteurs");
+        if (ecrites == null || ecrites.size() != Chemin.RANGEES) {
+            throw refus(id, "doit écrire cascade.picots.hauteurs, la hauteur du picot de chacune de ses " + Chemin.RANGEES
+                    + " rangées" + (ecrites == null ? "" : " (" + ecrites.size() + " données)"));
+        }
+        List<Double> hauteurs = new ArrayList<>(Chemin.RANGEES);
+        for (Object ecrite : ecrites) {
+            if (!(ecrite instanceof Number n) || !Double.isFinite(n.doubleValue())) {
+                throw refus(id, "a pour cascade.picots.hauteurs une valeur illisible (« " + ecrite + " », un nombre attendu)");
+            }
+            hauteurs.add(n.doubleValue());
+        }
+        ConfigurationSection bacsEcrits = s.getConfigurationSection("cascade.bacs");
+        if (bacsEcrits == null || bacsEcrits.getKeys(false).size() != Chemin.BACS) {
+            throw refus(id, "doit décrire ses " + Chemin.BACS + " bacs, de 1 (le premier à gauche du joueur) à " + Chemin.BACS
+                    + " dans cascade.bacs");
+        }
+        List<Modele.Bac> bacs = new ArrayList<>(Chemin.BACS);
+        for (int k = 0; k < Chemin.BACS; k++) {
+            String cle = "cascade.bacs." + (k + 1);
+            if (!s.isConfigurationSection(cle)) {
+                throw refus(id, "n'a pas de bac " + (k + 1) + " dans cascade.bacs");
+            }
+            Vecteur centre = vecteur(s, id, cle + ".centre");
+            Vecteur etiquette = vecteur(s, id, cle + ".etiquette");
+            double attendu = depart.x() + (Chemin.BACS / 2 - k) * pasX;
+            if (Math.abs(centre.x() - attendu) > 0.05) {
+                throw refus(id, "a un bac " + (k + 1) + " centré en x = " + ProfilInvalide.nombre(BigDecimal.valueOf(centre.x()))
+                        + " quand la bille y arrive en x = " + ProfilInvalide.nombre(BigDecimal.valueOf(attendu))
+                        + " (le départ de la trémie et cascade.picots.pas-x)");
+            }
+            if (centre.x() < xMin || centre.x() > xMax) {
+                throw refus(id, "a un bac " + (k + 1) + " hors de cascade.plan (x-min à x-max)");
+            }
+            bacs.add(new Modele.Bac(centre, etiquette));
+        }
+        return new Modele.CascadeDessinee(planZ, xMin, xMax, cote, entree, gorge, depart, lacher.intValue(), pasX, rayonPicot,
+                hauteurs, bacs);
+    }
+
+    /** Un nombre fini sous {@code cle}, négatif ou non. */
+    private static double nombre(ConfigurationSection s, String id, String cle) throws ProfilInvalide {
+        Double valeur = nombreOuNull(s, cle);
+        if (valeur == null) {
+            throw refus(id, "a pour " + cle + " une valeur illisible (un nombre attendu)");
+        }
+        return valeur;
     }
 
     private static int duree(ConfigurationSection s, String id) throws ProfilInvalide {

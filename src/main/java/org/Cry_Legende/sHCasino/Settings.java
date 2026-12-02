@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHCasino;
 
+import org.Cry_Legende.sHCasino.jeux.cascade.Chemin;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
 import org.bukkit.configuration.Configuration;
@@ -50,17 +51,19 @@ import java.util.Set;
  * @param delaiReconciliationTicks attente après la mise en route avant cette remise en ordre, en ticks
  * @param attente         ce que les deux attentes (mises de la roulette, duel de Pile ou Face) ont en commun : la barre qui se vide
  * @param tension         la tension d'une machine à sous quand ses deux premiers rouleaux sont pareils, par gain possible
+ * @param cascade         ce qui se voit et s'entend d'une Cascade : la bille, ses rebonds, les multiplicateurs sous les bacs
+ * @param profilCascadeParDefaut le profil d'une Cascade neuve (jeux/cascade.yml)
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
-                       String profilSousParDefaut, String profilRouletteParDefaut, BigDecimal taxePourcent,
+                       String profilSousParDefaut, String profilRouletteParDefaut, String profilCascadeParDefaut, BigDecimal taxePourcent,
                        BigDecimal retourMinimum, BigDecimal retourMaximum, int grosGainMultiplicateur,
                        int decompteRouletteSecondes, int jetonsMaxParJoueur, int resultatRouletteSecondes,
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, double echelleEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
                        Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks,
-                       Attente attente, Tension tension) {
+                       Attente attente, Tension tension, Cascade cascade) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -392,6 +395,64 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                                 int battementDebutTicks, int battementFinTicks) {
     }
 
+    /**
+     * La Cascade (section cascade) : une bille lâchée de la trémie rebondit de picot en picot jusque dans un bac.
+     *
+     * @param bille   la bille que SHCasino dessine
+     * @param chute   le rythme et les sons de sa chute
+     * @param bacs    les multiplicateurs écrits sous les bacs
+     * @param tensionRangee la rangée de picots (0 en haut, 7 en bas) à partir de laquelle la tension se joue quand la bille peut
+     *                encore atteindre un bac qui paie un palier de tension.paliers
+     */
+    public record Cascade(Bille bille, Chute chute, Bacs bacs, int tensionRangee) {
+
+        /**
+         * @param objet         l'objet de Minecraft que montre la bille, toujours tourné vers celui qui la regarde
+         * @param grossissement sa taille, en multiple du côté de son cube dans modeles.yml, de plus de 0 à 10
+         */
+        public record Bille(String objet, double grossissement) {
+        }
+
+        /**
+         * @param tremieTicks     temps que met la bille à descendre de l'entrée à la gorge de la trémie
+         * @param lacherTicks     temps de sa chute du lâcher jusqu'au premier picot
+         * @param rebondTicks     temps d'un rebond, d'un picot au suivant
+         * @param rebondHauteur   hauteur de l'arc d'un rebond, en pixels du modèle
+         * @param pasTicks        la bille change de place tous les ce nombre de ticks, le client glisse de l'une à l'autre
+         * @param rebondSon       le son de chaque rebond, entendu depuis la machine
+         * @param rebondHauteurFin la hauteur du son au dernier rebond (elle monte d'un rebond à l'autre)
+         * @param bacSon          le son de la bille qui tombe dans son bac
+         */
+        public record Chute(int tremieTicks, int lacherTicks, int rebondTicks, double rebondHauteur, int pasTicks, Son rebondSon,
+                            float rebondHauteurFin, Son bacSon) {
+        }
+
+        /**
+         * @param taille            taille du texte d'un multiplicateur (1 = la taille du nom d'un joueur)
+         * @param distance          distance en blocs à laquelle il se lit
+         * @param couleurs          ses couleurs en RGB, du bac du centre à ceux du bord (cinq, comme les gains d'un profil)
+         * @param fond              le fond du texte, en ARGB
+         * @param couleurGagnant    la couleur du texte du bac où la bille est tombée, en RGB
+         * @param fondGagnant       son fond, en ARGB
+         * @param pulsations        combien de fois il grossit puis revient quand la bille y tombe
+         * @param pulsationEchelle  sa taille au plus fort d'une pulsation, en multiple de sa taille
+         * @param pulsationTicks    durée d'une pulsation, en ticks, au moins 2
+         */
+        public record Bacs(double taille, int distance, List<Integer> couleurs, int fond, int couleurGagnant, int fondGagnant,
+                           int pulsations, double pulsationEchelle, int pulsationTicks) {
+
+            public Bacs {
+                couleurs = List.copyOf(couleurs);
+            }
+
+            /** La couleur du texte du bac {@code bac} (de 0 à 8) : selon sa distance au centre. */
+            public int couleur(int bac) {
+                int centre = (Chemin.BACS - 1) / 2;
+                return this.couleurs.get(Math.abs(bac - centre));
+            }
+        }
+    }
+
     /** Les formes de feu d'artifice qu'un fichier peut écrire (FireworkEffect.Type). */
     public static final Set<String> FORMES_FEUX = Set.of("BALL", "BALL_LARGE", "STAR", "BURST", "CREEPER");
 
@@ -436,7 +497,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "machines.max-ouvertes-par-ile", 1),
                 mises, miseParDefaut,
                 nonVide(c, "machines.profil-machine-a-sous"), nonVide(c, "machines.profil-roulette"),
-                taxe, retourMinimum, retourMaximum,
+                nonVide(c, "machines.profil-cascade"), taxe, retourMinimum, retourMaximum,
                 entier(c, "gros-gain.multiplicateur", 1),
                 entier(c, "roulette.decompte-secondes", 1),
                 entier(c, "roulette.jetons-max-par-joueur", 1),
@@ -451,7 +512,31 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
                 sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete(c),
-                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c));
+                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c), cascade(c));
+    }
+
+    /** La section cascade : rythme, sons et textes sous les bacs ; chaque nombre a ses bornes, la clé fautive est nommée. */
+    private static Cascade cascade(ConfigurationSection c) {
+        String bille = "cascade.bille.";
+        String chute = "cascade.chute.";
+        int rebond = entier(c, chute + "rebond-ticks", 1, 40);
+        int pas = entier(c, chute + "pas-ticks", 1, 10);
+        Cascade.Chute rythme = new Cascade.Chute(entier(c, chute + "tremie-ticks", 0, 40), entier(c, chute + "lacher-ticks", 1, 40),
+                rebond, decimal(c, chute + "rebond-hauteur", 0, 8), pas, son(c, "cascade.sons.rebond"),
+                (float) decimal(c, "cascade.sons.rebond-hauteur-fin", 0.5, 2), son(c, "cascade.sons.bac"));
+        String bacs = "cascade.bacs.";
+        List<Integer> couleurs = couleursRgb(c, bacs + "couleurs");
+        if (couleurs.size() != (Chemin.BACS - 1) / 2 + 1) {
+            throw new IllegalArgumentException(bacs + "couleurs veut " + ((Chemin.BACS - 1) / 2 + 1) + " couleurs #RRGGBB, du bac du centre"
+                    + " vers ceux du bord (" + couleurs.size() + " lues)");
+        }
+        int pulsationTicks = entier(c, bacs + "pulsation-ticks", 2, 40);
+        Cascade.Bacs textes = new Cascade.Bacs(plusQueZero(c, bacs + "taille", 2), entier(c, bacs + "distance", 1, 64), couleurs,
+                couleur(c, bacs + "fond"), rgb(bacs + "couleur-gagnant", texte(c, bacs + "couleur-gagnant").trim()),
+                couleur(c, bacs + "fond-gagnant"), entier(c, bacs + "pulsations", 0, 10),
+                decimal(c, bacs + "pulsation-echelle", 1, 3), pulsationTicks);
+        return new Cascade(new Cascade.Bille(nonVide(c, bille + "objet"), plusQueZero(c, bille + "grossissement", 10)), rythme, textes,
+                entier(c, "cascade.tension.rangee", 0, Chemin.RANGEES - 1));
     }
 
     private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe, BigDecimal retourMinimum, BigDecimal retourMaximum) {

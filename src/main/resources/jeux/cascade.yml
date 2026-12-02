@@ -1,0 +1,26 @@
+# Profils de gains de la Cascade. Une bille lâchée en haut rebondit sur huit rangées de picots, à gauche ou à droite à pile ou
+# face, et tombe dans un des neuf bacs. Le bac du bord n'est atteint que par un chemin sur 256, celui du centre par 70 :
+# chances en 256es des bacs de gauche à droite, 1, 8, 28, 56, 70, 56, 28, 8, 1. Elles ne se règlent pas, seuls les gains se
+# règlent.
+# Un profil écrit les gains des bacs en multiples de la mise (deux décimales au plus), symétriques : cinq valeurs, du bord vers le
+# centre (le bac 1 vaut le bac 9, le bac 2 le bac 8, et ainsi de suite). Un gain sous 1 rend une part de la mise ; à 1 ou plus, la
+# partie est gagnée. Écrire au plus une décimale garde les multiplicateurs lisibles sous les bacs, dont les faces sont étroites.
+# Le plugin calcule le retour de chaque profil, la part des mises rendue en moyenne aux joueurs (la somme de chance du bac × son
+# gain) ; un profil hors de retour.minimum / retour.maximum (config.yml) refuse le rechargement, qui garde alors l'ancienne
+# configuration. La caisse de l'île doit couvrir le plus gros gain du profil × la mise avant d'accepter une partie.
+
+# Les profils (celui d'une machine neuve est profil-cascade dans config.yml)
+profils:
+  # Peu de risque, le bac du centre est le seul à rendre moins que la mise ; le plus gros gain est ×5. Retour 95,15625 %
+  douce:
+    nom: "Douce"
+    # Gains du bord vers le centre : bacs 1 et 9, 2 et 8, 3 et 7, 4 et 6, bac 5
+    multiplicateurs: [5, 2, 1.1, 1, 0.4]
+  # Le juste milieu, le plus gros gain est ×11. Retour 95,15625 %
+  normale:
+    nom: "Normale"
+    multiplicateurs: [11, 3, 1.2, 0.7, 0.4]
+  # Beaucoup de parties rendent peu, le plus gros gain est ×27. Retour 95 %
+  risquee:
+    nom: "Risquée"
+    multiplicateurs: [27, 4.3, 1.1, 0.4, 0.2]

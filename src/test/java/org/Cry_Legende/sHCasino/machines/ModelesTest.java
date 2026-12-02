@@ -39,10 +39,10 @@ class ModelesTest {
     }
 
     @Test
-    void leFichierLivreDecritLesCinqModeles() throws Exception {
+    void leFichierLivreDecritLesSeptModeles() throws Exception {
         Map<String, Modele> m = Modeles.charger(livre(Modeles.FICHIER), roulettes());
         assertEquals(List.of("casino_machine_classique", "casino_machine_compacte", "casino_table_roulette", "casino_roulette_seule",
-                        "casino_pile_ou_face"),
+                        "casino_pile_ou_face", "casino_cascade_a", "casino_cascade_b"),
                 List.copyOf(m.keySet()));
         Modele classique = m.get("casino_machine_classique");
         assertEquals(Modeles.MACHINE_A_SOUS, classique.jeu());
@@ -257,5 +257,120 @@ class ModelesTest {
     void leProfilParDefautDuPileOuFaceEstSaCommission() throws Exception {
         Settings s = Settings.lire(livre("config.yml"));
         assertEquals("5", Modeles.profilParDefaut("pile-ou-face", s));
+    }
+
+    // ---- Cascade ----
+
+    private static Modele cascade(String id) throws Exception {
+        return Modeles.charger(livre(Modeles.FICHIER), roulettes()).get(id);
+    }
+
+    @Test
+    void lesDeuxCascadesLivreesDecriventLeurChampEtLeursNeufBacs() throws Exception {
+        Modele a = cascade("casino_cascade_a");
+        assertEquals(Modeles.CASCADE, a.jeu());
+        assertEquals("clic", a.animation());
+        assertEquals(20, a.dureeAnimationTicks());
+        assertEquals(3.225, a.etiquetteHauteur());
+        assertTrue(a.rouleaux().isEmpty());
+        assertNull(a.roue());
+        Modele.CascadeDessinee c = a.cascade();
+        assertEquals(-2.95, c.planZ());
+        assertEquals(-11.4, c.xMin());
+        assertEquals(11.4, c.xMax());
+        assertEquals(1.3, c.billeCote());
+        assertEquals(0.65, c.rayonBille(), 1e-12);
+        assertEquals(new Vecteur(0, 40.5, -2.95), c.entree());
+        assertEquals(new Vecteur(0, 39.65, -2.95), c.gorge());
+        assertEquals(new Vecteur(0, 36.95, -2.95), c.depart());
+        assertEquals(6, c.lacherTicks());
+        assertEquals(2.4, c.pasX());
+        assertEquals(List.of(35.75, 33.55, 31.35, 29.15, 26.95, 24.75, 22.55, 20.35), c.hauteurs());
+        assertEquals(9, c.bacs().size());
+        assertEquals(new Vecteur(9.6, 20.55, -2.95), c.bacs().get(0).centre(), "le bac 1 est à la gauche du joueur, côté +x");
+        assertEquals(new Vecteur(9.6, 17.6, -4.8), c.bacs().get(0).etiquette());
+        assertEquals(new Vecteur(0, 20.55, -2.95), c.bacs().get(4).centre());
+        assertEquals(new Vecteur(-9.6, 17.6, -4.8), c.bacs().get(8).etiquette());
+        assertEquals("fete_gros", a.animationsFete().get("gros"));
+        assertEquals("tension_jackpot", a.animationsTension().get("jackpot"));
+
+        Modele b = cascade("casino_cascade_b");
+        assertEquals(22, b.dureeAnimationTicks());
+        assertNull(b.cascade().gorge(), "la Foraine n'a pas de gorge : la bille attend dans le bol");
+        assertEquals(new Vecteur(0, 34.55, -2.95), b.cascade().depart());
+        assertEquals(new Vecteur(-9.6, 18.15, -2.95), b.cascade().bacs().get(8).centre());
+    }
+
+    /** La bille posée sur un picot : son centre est à la hauteur du picot plus son rayon et celui de la bille, et la rangée 0 est le départ. */
+    @Test
+    void laBilleSurUnPicotEstPoseeSurSonRayon() throws Exception {
+        Modele.CascadeDessinee c = cascade("casino_cascade_a").cascade();
+        assertEquals(c.depart(), c.surLePicot(0, 0));
+        Vecteur rangee1 = c.surLePicot(1, 1);
+        assertEquals(1.2, rangee1.x(), 1e-12, "un demi-pas vers la gauche du joueur");
+        assertEquals(33.55 + 0.55 + 0.65, rangee1.y(), 1e-12);
+        assertEquals(-2.95, rangee1.z());
+        assertEquals(-3.6, c.surLePicot(3, -3).x(), 1e-12);
+        // la dernière rangée, juste avant la chute dans le bac : toujours entre les montants du cadre
+        for (int demiPas = -7; demiPas <= 7; demiPas += 2) {
+            double x = c.surLePicot(7, demiPas).x();
+            assertTrue(x >= c.xMin() && x <= c.xMax(), "x = " + x);
+        }
+    }
+
+    @Test
+    void leBacDeFinSeTrouveOuLaBilleArriveApresHuitRebonds() throws Exception {
+        // 8 rebonds tous à gauche : 8 demi-pas, c'est le centre du bac 1
+        for (String id : List.of("casino_cascade_a", "casino_cascade_b")) {
+            Modele.CascadeDessinee c = cascade(id).cascade();
+            for (int bac = 0; bac < 9; bac++) {
+                int demiPas = (4 - bac) * 2;
+                assertEquals(c.bacs().get(bac).centre().x(), c.depart().x() + demiPas * c.pasX() / 2, 1e-9, id + " bac " + (bac + 1));
+            }
+        }
+    }
+
+    private void refusCascade(java.util.function.Consumer<YamlConfiguration> casse, String... fragments) throws Exception {
+        YamlConfiguration y = livre(Modeles.FICHIER);
+        casse.accept(y);
+        ProfilInvalide e = refus(y);
+        assertEquals(Modeles.FICHIER, e.fichier());
+        assertTrue(e.getMessage().contains("casino_cascade_a"), e.getMessage());
+        for (String fragment : fragments) {
+            assertTrue(e.getMessage().contains(fragment), fragment + " dans " + e.getMessage());
+        }
+    }
+
+    @Test
+    void uneCascadeSansSonChampOuAvecUnChampFauxEstRefusee() throws Exception {
+        refusCascade(y -> y.set("casino_cascade_a.cascade", null), "cascade");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.picots.hauteurs", List.of(1, 2, 3)), "cascade.picots.hauteurs", "3 données");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.picots.hauteurs", List.of(1, 2, 3, 4, 5, 6, 7, "haut")), "cascade.picots.hauteurs");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.bacs.9", null), "9 bacs");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.bacs.5.etiquette.x", "près"), "cascade.bacs.5.etiquette");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.picots.pas-x", 0), "cascade.picots.pas-x");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.bille-cote", -1), "cascade.bille-cote");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.tremie.depart.y", "bas"), "cascade.tremie.depart");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.plan.x-min", 12), "x-min");
+    }
+
+    @Test
+    void unBacQuiNEstPasOuLaBilleArriveEstRefuse() throws Exception {
+        refusCascade(y -> y.set("casino_cascade_a.cascade.bacs.3.centre.x", 3.5), "bac 3", "4,8");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.picots.pas-x", 2.5), "bac 1");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.plan.x-max", 9), "hors de cascade.plan");
+    }
+
+    @Test
+    void unLacherEnDehorsDeLAnimationEstRefuse() throws Exception {
+        refusCascade(y -> y.set("casino_cascade_a.cascade.tremie.lacher-ticks", 21), "lacher-ticks", "20");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.tremie.lacher-ticks", -1), "lacher-ticks");
+        refusCascade(y -> y.set("casino_cascade_a.cascade.tremie.lacher-ticks", 2.5), "lacher-ticks");
+    }
+
+    @Test
+    void leProfilParDefautDeLaCascadeEstCeluiDeLaConfig() throws Exception {
+        Settings s = Settings.lire(livre("config.yml"));
+        assertEquals("normale", Modeles.profilParDefaut("cascade", s));
     }
 }

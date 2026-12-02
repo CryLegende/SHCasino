@@ -1,7 +1,9 @@
 package org.Cry_Legende.sHCasino.jeux.sous;
 
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.ProfilJeu;
 import org.Cry_Legende.sHCasino.jeux.Tirage;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -22,7 +24,7 @@ import java.util.Set;
  * <p>Le retour au joueur est calculé exactement sur les combinaisons de trois symboles, en entiers : un profil hors
  * de {@code retour.minimum} / {@code retour.maximum} n'existe pas. Un profil est immuable et se partage entre les fils.
  */
-public final class ProfilSous {
+public final class ProfilSous implements ProfilJeu<ResultatSous> {
 
     private static final int ROULEAUX = 3;
     private static final BigDecimal CENT = BigDecimal.valueOf(100);
@@ -165,12 +167,19 @@ public final class ProfilSous {
         return new BigDecimal(numerateur).divide(new BigDecimal(denominateur), MathContext.DECIMAL64).doubleValue();
     }
 
+    @Override
     public String id() {
         return id;
     }
 
+    @Override
     public String nom() {
         return nom;
+    }
+
+    @Override
+    public String jeu() {
+        return Modeles.MACHINE_A_SOUS;
     }
 
     public List<Symbole> symboles() {
@@ -198,6 +207,7 @@ public final class ProfilSous {
         return this.trois[symbole];
     }
 
+    @Override
     public int multiplicateurMaxCentiemes() {
         return multiplicateurMax;
     }
@@ -208,6 +218,7 @@ public final class ProfilSous {
     }
 
     /** Tire une partie : un symbole par rouleau, selon les poids, puis le gain de la combinaison. */
+    @Override
     public ResultatSous tirer(Tirage tirage) {
         int[] rouleaux = new int[ROULEAUX];
         for (int i = 0; i < ROULEAUX; i++) {
@@ -236,11 +247,18 @@ public final class ProfilSous {
         throw new IllegalStateException("aucun symbole pour la cible " + cible);
     }
 
+    /** « trois:charbon charbon charbon charbon » : la combinaison puis les symboles des trois rouleaux. */
+    @Override
+    public String ecrire(ResultatSous resultat) {
+        StringBuilder texte = new StringBuilder(resultat.combinaison());
+        for (int i : resultat.rouleaux()) {
+            texte.append(' ').append(this.symboles.get(i).id());
+        }
+        return texte.toString();
+    }
+
     /** Gain d'une mise pour un gain en centièmes de mise, arrondi au centime inférieur. */
     public static long gain(long miseCentimes, int multiplicateurCentiemes) {
-        if (miseCentimes < 0 || multiplicateurCentiemes < 0) {
-            throw new IllegalArgumentException("la mise et le gain ne peuvent pas être négatifs");
-        }
-        return Math.multiplyExact(miseCentimes, (long) multiplicateurCentiemes) / 100;
+        return ProfilJeu.gain(miseCentimes, multiplicateurCentiemes);
     }
 }

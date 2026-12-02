@@ -19,10 +19,12 @@ import java.util.List;
  * @param animationsFete      l'animation BDC que la fête d'une partie gagnée joue sur le modèle, par palier de fete.paliers ;
  *                            un palier absent ne joue rien sur le modèle
  * @param animationsTension   l'animation BDC que la tension joue sur le modèle, par palier de tension.paliers
+ * @param cascade             le champ de picots et les bacs d'une Cascade ; null pour les autres jeux
  */
 public record Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                      List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac,
-                     java.util.Map<String, String> animationsFete, java.util.Map<String, String> animationsTension) {
+                     java.util.Map<String, String> animationsFete, java.util.Map<String, String> animationsTension,
+                     CascadeDessinee cascade) {
 
     public Modele {
         rouleaux = List.copyOf(rouleaux);
@@ -30,22 +32,30 @@ public record Modele(String id, String jeu, String animation, int dureeAnimation
         animationsTension = animationsTension == null ? java.util.Map.of() : java.util.Map.copyOf(animationsTension);
     }
 
+    /** Un modèle qui n'est pas une Cascade. */
+    public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
+                  List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac,
+                  java.util.Map<String, String> animationsFete, java.util.Map<String, String> animationsTension) {
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, bac, animationsFete,
+                animationsTension, null);
+    }
+
     /** Un modèle sans animation de fête ni de tension. */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, bac, null, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, bac, null, null, null);
     }
 
     /** Un modèle sans bac. */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, null, null, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, null, null, null, null);
     }
 
     /** Un modèle sans pièce (machine à sous, roulette). */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null, null, null, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null, null, null, null, null);
     }
 
     /** La fenêtre d'un rouleau : son centre et sa taille. */
@@ -97,5 +107,56 @@ public record Modele(String id, String jeu, String animation, int dureeAnimation
      */
     public record PieceDessinee(String texture, Vecteur centre, Vecteur echelle, Rotation repos, String dessus, Vecteur axe,
                                 double hauteurVol, int lancementTicks) {
+    }
+
+    /**
+     * Le champ de picots d'une Cascade et ses neuf bacs, en pixels du modèle (le repère de modeles.yml : origine au centre du bloc
+     * au sol, façade vers -z). La bille que SHCasino dessine court dans le plan vertical {@code planZ}.
+     *
+     * @param planZ        le z du plan où court le centre de la bille, devant la face peinte des picots
+     * @param xMin         le plus à droite (le plus petit x) que la bille puisse aller : les montants du cadre
+     * @param xMax         le plus à gauche (le plus grand x) que la bille puisse aller
+     * @param billeCote    le côté du cube de la bille
+     * @param entree       où la bille apparaît, dans la trémie
+     * @param gorge        où elle attend, la trémie fermée ; null quand la trémie n'a pas de gorge
+     * @param depart       où elle tombe quand la trémie s'ouvre : posée sur le picot central de la rangée 0, c'est son premier rebond
+     * @param lacherTicks  le tick de l'animation de clic où la trémie s'ouvre et lâche la bille
+     * @param pasX         l'écart entre deux picots d'une rangée ; la bille dévie d'un demi-pas à chaque rebond
+     * @param rayonPicot   le rayon d'un picot
+     * @param hauteurs     la hauteur du picot de chaque rangée (de la rangée 0 en haut à la rangée 7)
+     * @param bacs         les neuf bacs, du premier à gauche du joueur (x le plus grand) au dernier à sa droite
+     */
+    public record CascadeDessinee(double planZ, double xMin, double xMax, double billeCote, Vecteur entree, Vecteur gorge,
+                                  Vecteur depart, int lacherTicks, double pasX, double rayonPicot, List<Double> hauteurs,
+                                  List<Bac> bacs) {
+
+        public CascadeDessinee {
+            hauteurs = List.copyOf(hauteurs);
+            bacs = List.copyOf(bacs);
+        }
+
+        /** Le rayon de la bille, la moitié de son cube. */
+        public double rayonBille() {
+            return this.billeCote / 2;
+        }
+
+        /**
+         * Le centre de la bille posée sur le picot de cette rangée, à ce nombre de demi-pas du centre (vers la gauche du joueur
+         * quand il est positif) : sur le picot, son rayon plus celui de la bille au-dessus de sa hauteur. La rangée 0 est le
+         * point de départ du modèle.
+         */
+        public Vecteur surLePicot(int rangee, int demiPas) {
+            double y = rangee == 0 ? this.depart.y() : this.hauteurs.get(rangee) + this.rayonPicot + rayonBille();
+            return new Vecteur(this.depart.x() + demiPas * this.pasX / 2, y, this.planZ);
+        }
+    }
+
+    /**
+     * Un bac d'arrivée.
+     *
+     * @param centre    où la bille repose : posée sur le bac
+     * @param etiquette où se pose le texte du multiplicateur : devant la face du bac, pour un affichage tourné vers la façade
+     */
+    public record Bac(Vecteur centre, Vecteur etiquette) {
     }
 }

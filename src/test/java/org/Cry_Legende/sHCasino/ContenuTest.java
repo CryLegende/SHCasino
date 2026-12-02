@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHCasino;
 
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
+import org.Cry_Legende.sHCasino.jeux.cascade.ChargeurCascade;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.machines.Modeles;
@@ -24,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Les fichiers livrés dans le jar, copiés dans un dossier comme au premier démarrage, se lisent d'un seul coup. */
 class ContenuTest {
 
-    static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, Modeles.FICHIER,
+    static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, ChargeurCascade.FICHIER, Modeles.FICHIER,
             MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER,
             org.Cry_Legende.sHCasino.menus.ConfigGains.FICHIER);
 
@@ -56,7 +57,8 @@ class ContenuTest {
         assertTrue(contenu.profilsSous().containsKey(contenu.settings().profilSousParDefaut()));
         assertTrue(contenu.profilsRoulette().containsKey(contenu.settings().profilRouletteParDefaut()));
         assertEquals(3, contenu.repos().size());
-        assertEquals(5, contenu.modeles().size());
+        assertEquals(7, contenu.modeles().size());
+        assertTrue(contenu.profilsCascade().containsKey(contenu.settings().profilCascadeParDefaut()));
         assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
         assertEquals(40, contenu.tapis().menu().caseDe("fermer"));
         assertEquals(20, contenu.pileOuFace().duel().caseDe("pile"));
@@ -159,7 +161,7 @@ class ContenuTest {
         remplacer(dossier, "config.yml", "profil-roulette: europeenne", "profil-roulette: petite");
         Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
         assertEquals("petite", contenu.settings().profilRouletteParDefaut());
-        assertEquals(5, contenu.modeles().size());
+        assertEquals(7, contenu.modeles().size());
     }
 
     @Test
