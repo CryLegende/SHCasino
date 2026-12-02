@@ -320,9 +320,10 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param scintillement les étoiles scintillent
      * @param ecartTicks    écart entre deux feux
      * @param hauteur       hauteur au-dessus de l'étiquette de la machine, en blocs
+     * @param ecart         écart des feux de part et d'autre de la machine, en blocs au plus
      */
     public record Feux(String forme, List<Integer> couleurs, List<Integer> fondus, boolean traine, boolean scintillement,
-                       int ecartTicks, double hauteur) {
+                       int ecartTicks, double hauteur, double ecart) {
 
         public Feux {
             couleurs = List.copyOf(couleurs);
@@ -529,7 +530,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             throw new IllegalArgumentException(f + "couleurs doit écrire au moins une couleur");
         }
         Feux lesFeux = new Feux(forme, couleurs, couleursRgb(c, f + "fondus"), booleen(c, f + "traine"),
-                booleen(c, f + "scintillement"), entier(c, f + "ecart-ticks", 1), decimal(c, f + "hauteur", 0, 8));
+                booleen(c, f + "scintillement"), entier(c, f + "ecart-ticks", 1), decimal(c, f + "hauteur", 0, 8),
+                decimal(c, f + "ecart", 0, 4));
         return new Fete(entier(c, "fete.distance", 1), paliers, decimal(c, "fete.pulsation-echelle", 1, 2), pulsationTicks,
                 bandeau, compteur, pieces, lesFeux);
     }

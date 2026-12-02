@@ -6,18 +6,22 @@
 
 *Machines à sous, roulettes et Pile ou Face en décorations, jouées par les visiteurs des îles.*
 
-<img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale%20(pr%C3%A9vu)-3aa655?style=for-the-badge" alt="SkyHand Opale (prévu)">
+<img src="https://img.shields.io/badge/Paper-26.3-f2a900?style=for-the-badge" alt="Paper 26.3"> <img src="https://img.shields.io/badge/Java-25-e76f00?style=for-the-badge" alt="Java 25"> <img src="https://img.shields.io/badge/SkyHand-Opale-3aa655?style=for-the-badge" alt="SkyHand Opale">
 ## Présentation
 
 Machines à sous, roulettes et Pile ou Face en décorations, jouées par les visiteurs des îles.
 
 Cinq décorations de BlockDisplayCreator sont des jeux : deux machines à sous (Classique et Compacte), deux roulettes (une table de roulette et une roulette seule, roue européenne) et un Pile ou Face. Le propriétaire d'une île pose la décoration au sol, l'ouvre depuis son menu (clic dessus) et remplit la caisse de son île. Un visiteur clique sur la décoration, choisit sa mise et joue : les mises entrent dans la caisse, les gains en sortent, et la caisse doit toujours couvrir le plus gros gain possible avant d'accepter une mise. Une taxe de 2 % de chaque mise est prise sur la part du propriétaire.
 
-Le Pile ou Face est un duel entre deux visiteurs : chacun mise la même somme, le gagnant prend le pot moins la commission choisie par le propriétaire, qui va dans la caisse.
+Le Pile ou Face est un duel entre deux joueurs, visiteurs ou membres de l'île (`pile-ou-face.membres-jouent`) : chacun mise la même somme, le gagnant prend le pot moins la commission choisie par le propriétaire, qui va dans la caisse. Qui gère le casino de l'île trouve dans le menu du duel un bouton vers le menu de la table.
+
+Une partie gagnée à la machine à sous fait une fête à la mesure du gain, par paliers (`fete.paliers` : petit, beau, gros, jackpot par défaut) : les symboles gagnants grossissent et brillent, le gain s'écrit en grand au-dessus de la machine et compte jusqu'à sa valeur, des pièces sautent du bac et volent jusqu'au gagnant, des feux d'artifice éclatent au-dessus ; chaque palier a ses particules, ses sons et ses textes. `/shcasino fete <palier>` la montre sur la machine visée, sans argent.
+
+Pendant les attentes, une barre se vide sur l'étiquette : les mises de la roulette (avec le décompte en grand au-dessus de la roue, la barre d'objets des joueurs qui ont misé et un tic les dernières secondes) et le duel qui attend un adversaire (la pièce flotte et tourne au-dessus du plateau, celui qui a ouvert le duel lit son attente au-dessus de sa barre d'objets).
 
 Une permission de jeu se règle dans `config.yml` (`jouer.permission`), par exemple celle qu'un plugin de temps de jeu donne après quelques heures. Tout se joue sur les décorations, il n'y a aucune commande pour les joueurs.
 
-Prévu pour : **Opale** (pas encore installé).
+Utilisé sur : **Opale**.
 
 ## Dépendances
 
@@ -40,6 +44,7 @@ Les commandes du staff sont des sous-commandes de `/shcasino`, utilisables aussi
 | `/shcasino close` | — | Ferme la machine ou la roulette visée. | `shcasino.admin.close` |
 | `/shcasino pause` | — | Coupe toutes les parties du serveur ; celles en cours se terminent. | `shcasino.admin.pause` |
 | `/shcasino resume` | — | Rouvre les parties. | `shcasino.admin.resume` |
+| `/shcasino fete <palier>` | — | Joue la fête d'un palier sur la machine à sous visée, sans argent (pour régler `fete.paliers`). | `shcasino.admin.fete` |
 
 ## Permissions
 
@@ -53,6 +58,7 @@ Les commandes du staff sont des sous-commandes de `/shcasino`, utilisables aussi
 | `shcasino.admin.close` | `/shcasino close`, ferme la machine ou la roulette visée. | `op` |
 | `shcasino.admin.pause` | `/shcasino pause`, coupe toutes les parties du serveur. | `op` |
 | `shcasino.admin.resume` | `/shcasino resume`, rouvre les parties. | `op` |
+| `shcasino.admin.fete` | `/shcasino fete <palier>`, montre la fête d'un palier sur la machine visée. | `op` |
 
 ## Configuration
 

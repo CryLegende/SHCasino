@@ -267,11 +267,13 @@ resultat:
   record:
     titre: "&6&lNouveau record"
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  # Petit et beau gain : seulement la ligne, le gain s'écrit en grand au-dessus de la machine et les symboles gagnants
+  # brillent au centre de l'écran (un titre les cacherait)
   petit:
-    titre: "&a&lGagné"
+    titre: ""
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
   beau:
-    titre: "&a&lBeau gain"
+    titre: ""
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
   gros:
     titre: "&6&lGros gain"

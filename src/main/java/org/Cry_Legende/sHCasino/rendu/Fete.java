@@ -201,10 +201,11 @@ public final class Fete {
                     : new double[]{point.getX() + avant.x() * 0.3, Math.max(bloc.y() + 0.3, point.getY() - 0.5), point.getZ() + avant.z() * 0.3};
             double hauteurEtiquette = modele == null ? 1.5 : modele.etiquetteHauteur();
             List<double[]> feux = new ArrayList<>();
+            double ecart = reglages.feux().ecart();
             for (int k = 0; k < palier.feux(); k++) {
-                feux.add(new double[]{bloc.x() + 0.5 + (this.hasard.nextDouble() - 0.5) * 1.2,
-                        bloc.y() + hauteurEtiquette + reglages.feux().hauteur() + this.hasard.nextDouble() * 0.4,
-                        bloc.z() + 0.5 + (this.hasard.nextDouble() - 0.5) * 1.2});
+                feux.add(new double[]{bloc.x() + 0.5 + (2 * this.hasard.nextDouble() - 1) * ecart,
+                        bloc.y() + hauteurEtiquette + reglages.feux().hauteur() + this.hasard.nextDouble() * 0.5,
+                        bloc.z() + 0.5 + (2 * this.hasard.nextDouble() - 1) * ecart});
             }
             Symboles symboles = palier.pulsations() > 0 || palier.lueur() != null ? this.affichage.symboles(machine).orElse(null) : null;
             EnCours fete = new EnCours(machine.id(), bloc, monde, point, spectateurs, gagnant, palier, gain, this.horloge, symboles,

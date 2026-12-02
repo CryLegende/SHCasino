@@ -246,8 +246,10 @@ fete:
     scintillement: true
     # Écart entre deux feux, en ticks
     ecart-ticks: 8
-    # Hauteur des feux au-dessus de l'étiquette de la machine, en blocs
-    hauteur: 2
+    # Hauteur des feux au-dessus de l'étiquette de la machine, en blocs (assez haut pour ne pas couvrir le bandeau)
+    hauteur: 3
+    # Écart des feux de part et d'autre de la machine, en blocs au plus
+    ecart: 1.5
 
 roulette:
   # Durée de la prise des mises avant « Rien ne va plus », en secondes

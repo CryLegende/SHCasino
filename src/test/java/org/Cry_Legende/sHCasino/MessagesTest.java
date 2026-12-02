@@ -477,7 +477,8 @@ class MessagesTest {
             String ligne = m.brut("resultat." + issue + ".sous-titre", v);
             assertTrue(ligne.startsWith("&7Diamant Diamant Diamant"), ligne);
             if (!issue.equals("perdu")) {
-                assertFalse(m.brut("resultat." + issue + ".titre", v).isEmpty(), issue);
+                // petit et beau ne montrent que leur ligne : le gain s'écrit en grand au-dessus de la machine
+                assertEquals(issue.equals("petit") || issue.equals("beau"), m.brut("resultat." + issue + ".titre", v).isEmpty(), issue);
                 assertTrue(ligne.endsWith("&8• &a+25 000 Monnaie &7(/money)"), ligne);
             }
         }
