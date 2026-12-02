@@ -16,7 +16,7 @@ class SousCommandeTest {
 
     @Test
     void chaqueSousCommandeALaPermissionDeSonNomEtLaCommandeNaPasDAide() {
-        assertEquals(List.of("reload", "info", "cashbox", "close", "pause", "resume", "fete"), noms(List.of(SousCommande.values())));
+        assertEquals(List.of("reload", "info", "cashbox", "close", "pause", "resume", "fete", "accueil"), noms(List.of(SousCommande.values())));
         for (SousCommande s : SousCommande.values()) {
             assertEquals("shcasino.admin." + s.nom(), s.permission());
         }
@@ -44,5 +44,13 @@ class SousCommandeTest {
         // sans la permission de cashbox, ses mots ne se proposent pas
         assertEquals(List.of(), SousCommande.completer(s -> !s.endsWith("cashbox"), new String[]{"cashbox", "N"}, joueurs));
         assertEquals(List.of(), SousCommande.completer(s -> true, new String[]{"info", "N"}, joueurs));
+    }
+
+    @Test
+    void accueilCompleteLesJoueursSeulementAvecSaPermission() {
+        List<String> joueurs = List.of("Nina", "Noa", "Luc");
+        assertEquals(List.of("Nina", "Noa"), SousCommande.completer(s -> true, new String[]{"accueil", "N"}, joueurs));
+        assertEquals(List.of(), SousCommande.completer(s -> true, new String[]{"accueil", "Nina", ""}, joueurs));
+        assertEquals(List.of(), SousCommande.completer(s -> !s.endsWith("accueil"), new String[]{"accueil", "N"}, joueurs));
     }
 }

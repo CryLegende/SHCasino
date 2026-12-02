@@ -1,6 +1,7 @@
 package org.Cry_Legende.sHCasino.commandes;
 
 import org.Cry_Legende.sHCasino.Messages;
+import org.Cry_Legende.sHCasino.accueil.Accueil;
 import org.Cry_Legende.sHCasino.SHCasino;
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
@@ -37,7 +38,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * {@code /shcasino}, la commande du staff : reload, info, cashbox, close, pause, resume, fete. Utilisable depuis la console
+ * {@code /shcasino}, la commande du staff : reload, info, cashbox, close, pause, resume, fete, accueil. Utilisable depuis la console
  * (info, close et fete demandent un joueur, qui vise la machine). Chaque sous-commande a sa permission
  * ({@link SousCommande#permission()}), la ligne d'emploi et la complétion ne montrent que celles que l'on a. Tout tourne sur
  * le fil du serveur, comme toute commande.
@@ -72,9 +73,11 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
             case RELOAD -> this.plugin.recharger(expediteur);
             case PAUSE -> basculerPause(expediteur, true);
             case RESUME -> basculerPause(expediteur, false);
-            case INFO, CLOSE, CASHBOX, FETE -> {
+            case INFO, CLOSE, CASHBOX, FETE, ACCUEIL -> {
                 if (!this.plugin.pret()) {
                     messages.envoyer(expediteur, "erreur.commande-pas-pret");
+                } else if (sous == SousCommande.ACCUEIL) {
+                    accueil(expediteur, args);
                 } else if (sous == SousCommande.CASHBOX) {
                     caisse(expediteur, args);
                 } else if (sous == SousCommande.FETE) {
@@ -270,6 +273,26 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         Vecteur direction = new Vecteur(oeil.getDirection().getX(), oeil.getDirection().getY(), oeil.getDirection().getZ());
         return Visee.machine(joueur.getWorld().getName(), new Vecteur(oeil.getX(), oeil.getY(), oeil.getZ()), direction,
                 this.plugin.registre().toutes());
+    }
+
+    /**
+     * accueil &lt;joueur&gt; : la ligne qui dit à un joueur qu'il a une machine de casino, avec le lien « Comment ça marche »,
+     * quand il n'a jamais lu l'explication. À lancer depuis la console après avoir donné une machine (lot d'enchère, don du staff).
+     */
+    private void accueil(CommandSender expediteur, String[] args) {
+        Messages messages = this.plugin.messages();
+        if (args.length != 2) {
+            messages.envoyer(expediteur, "info.commande-emploi-accueil");
+            return;
+        }
+        Player cible = this.plugin.getServer().getPlayerExact(args[1]);
+        if (cible == null) {
+            messages.envoyer(expediteur, "erreur.commande-joueur-hors-ligne", Map.of("joueur", args[1]));
+            return;
+        }
+        Accueil.Resultat resultat = this.plugin.accueil().bienvenue(cible);
+        messages.envoyer(expediteur, resultat == Accueil.Resultat.ENVOYE ? "succes.commande-accueil" : "info.commande-accueil-deja",
+                Map.of("joueur", cible.getName()));
     }
 
     /** info et close : la machine que le joueur regarde. */

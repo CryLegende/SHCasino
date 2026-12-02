@@ -123,7 +123,18 @@ public final class PontBdc implements Listener {
         String modele = b.getName();
         CleBloc bloc = CleBloc.de(b.getLocation());
         BlockFace face = rotation == null ? null : rotation.getAttachedFace();
-        auServeur(() -> enregistrer(modele, bloc, face));
+        Player poseur = e.getPlayer();
+        UUID poseurId = poseur == null ? null : poseur.getUniqueId();
+        auServeur(() -> {
+            Optional<Machine> posee = enregistrer(modele, bloc, face);
+            // la première machine qu'un joueur pose lui ouvre l'explication du casino
+            if (posee.isPresent() && poseurId != null && this.plugin.accueil() != null) {
+                Player present = this.plugin.getServer().getPlayer(poseurId);
+                if (present != null) {
+                    this.plugin.accueil().apresPose(present, posee.get());
+                }
+            }
+        });
     }
 
     /**

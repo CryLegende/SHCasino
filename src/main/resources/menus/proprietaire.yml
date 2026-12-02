@@ -2,7 +2,7 @@
 # Menu d'une machine pour qui la gère : le chef de l'île et les membres qui ont le droit d'île « Gérer le casino »
 # (clic droit sur la machine). Les textes sont dans messages.yml (menus.proprietaire). Cases de 0 (en haut à gauche)
 # à 26 (en bas à droite). Un interrupteur prend la couleur de son état : objet-active quand l'option marche,
-# objet-eteint sinon.
+# objet-eteint sinon. Le bouton de la prochaine étape (la caisse tant qu'elle ne couvre pas la machine, puis l'ouverture) brille.
 # ======================================================================== #
 
 lignes: 3
@@ -38,6 +38,14 @@ boutons:
   stats:
     case: 24
     objet: BOOK
+  # Les quatre étapes pour mettre le casino en route, dans la fenêtre d'explication
+  aide:
+    case: 3
+    objet: KNOWLEDGE_BOOK
+  # La boutique du casino : des décorations pour l'île
+  boutique:
+    case: 5
+    objet: EMERALD
   # Fermer le menu
   fermer:
     case: 26

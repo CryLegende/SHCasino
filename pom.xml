@@ -59,6 +59,10 @@
             <id>jitpack</id>
             <url>https://jitpack.io</url>
         </repository>
+        <repository>
+            <id>placeholderapi</id>
+            <url>https://repo.extendedclip.com/content/repositories/placeholderapi/</url>
+        </repository>
     </repositories>
     <dependencies>
         <dependency>
@@ -99,6 +103,13 @@
             <groupId>org.Cry_Legende</groupId>
             <artifactId>SHLogs</artifactId>
             <version>2.0</version>
+            <scope>provided</scope>
+        </dependency>
+        <!-- PlaceholderAPI : les points de métier de SHJobs se lisent par son placeholder (boutique du casino) -->
+        <dependency>
+            <groupId>me.clip</groupId>
+            <artifactId>placeholderapi</artifactId>
+            <version>2.11.6</version>
             <scope>provided</scope>
         </dependency>
         <!-- Chargées par Paper via « libraries: » dans plugin.yml -->

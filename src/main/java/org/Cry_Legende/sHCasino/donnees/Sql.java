@@ -32,6 +32,8 @@ final class Sql {
     final String parties;
     final String gainsDus;
     final String mouvements;
+    final String achats;
+    final String accueil;
 
     final String ecrireMachine;
     final String supprimerMachine;
@@ -42,6 +44,8 @@ final class Sql {
     final String ecrireGainDu;
     final String supprimerGainDu;
     final String ecrireMouvement;
+    final String ecrireAchat;
+    final String ecrireAccueil;
 
     final String lireMachines;
     final String lireCaisses;
@@ -52,6 +56,8 @@ final class Sql {
     final String plusGrosGainMachine;
     final String plusGrandNumero;
     final String dernierChefCaisse;
+    final String lireAchats;
+    final String lireAccueil;
 
     // verrou « un seul serveur par jeu de tables » (verrous nommés de MariaDB, tenus par une connexion)
     final String prendreVerrou = "SELECT GET_LOCK(?, 0)";
@@ -68,6 +74,8 @@ final class Sql {
         this.parties = prefixe + "parties";
         this.gainsDus = prefixe + "gains_dus";
         this.mouvements = prefixe + "mouvements";
+        this.achats = prefixe + "achats";
+        this.accueil = prefixe + "accueil";
 
         this.ecrireMachine = "INSERT INTO " + this.machines + " (id, serveur, monde, x, y, z, modele, ile, ouverte, mise, "
                 + "profil, nom, record_gain, record_joueur, record_date, pose, mises, options) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -93,6 +101,12 @@ final class Sql {
                 + "VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE ile = VALUES(ile), joueur = VALUES(joueur), "
                 + "montant = VALUES(montant), solde_apres = VALUES(solde_apres), raison = VALUES(raison), date = VALUES(date), "
                 + "chef = VALUES(chef)";
+        this.ecrireAchat = "INSERT INTO " + this.achats + " (id, joueur, ile, modele, argent, points, eclats, date) "
+                + "VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE joueur = VALUES(joueur), ile = VALUES(ile), "
+                + "modele = VALUES(modele), argent = VALUES(argent), points = VALUES(points), eclats = VALUES(eclats), "
+                + "date = VALUES(date)";
+        this.ecrireAccueil = "INSERT INTO " + this.accueil + " (joueur, date) VALUES (?,?) "
+                + "ON DUPLICATE KEY UPDATE date = VALUES(date)";
 
         this.lireMachines = "SELECT id, serveur, monde, x, y, z, modele, ile, ouverte, mise, profil, nom, record_gain, "
                 + "record_joueur, record_date, pose, mises, options FROM " + this.machines + " WHERE serveur = ? ORDER BY id";
@@ -109,8 +123,12 @@ final class Sql {
         // le plus grand numéro de mouvement de chaque île qui a un chef écrit : les numéros ne font que monter
         this.dernierChefCaisse = "SELECT ile, chef FROM " + this.mouvements + " WHERE id IN (SELECT MAX(id) FROM "
                 + this.mouvements + " WHERE chef IS NOT NULL GROUP BY ile)";
+        // les achats de la boutique datent d'au plus la durée la plus longue que la limite accepte : plus vieux, ils ne comptent plus
+        this.lireAchats = "SELECT id, joueur, ile, modele, argent, points, eclats, date FROM " + this.achats
+                + " WHERE date >= ? ORDER BY date, id";
+        this.lireAccueil = "SELECT joueur FROM " + this.accueil;
         this.plusGrandNumero = "SELECT GREATEST(" + plusGrand(this.machines) + ", " + plusGrand(this.parties) + ", "
-                + plusGrand(this.gainsDus) + ", " + plusGrand(this.mouvements) + ")";
+                + plusGrand(this.gainsDus) + ", " + plusGrand(this.mouvements) + ", " + plusGrand(this.achats) + ")";
     }
 
     private static String plusGrand(String table) {
@@ -127,7 +145,7 @@ final class Sql {
                 "ALTER TABLE " + this.mouvements + " ADD COLUMN IF NOT EXISTS chef CHAR(36) NULL");
     }
 
-    /** Les cinq tables du plugin, dans l'ordre où elles se créent. */
+    /** Les sept tables du plugin, dans l'ordre où elles se créent. */
     List<String> schema() {
         return List.of(
                 "CREATE TABLE IF NOT EXISTS " + this.machines + " (id BIGINT PRIMARY KEY, serveur VARCHAR(" + LARGEUR_SERVEUR
@@ -150,6 +168,12 @@ final class Sql {
                         + "cree BIGINT NOT NULL, KEY par_joueur (joueur))" + OPTIONS_TABLE,
                 "CREATE TABLE IF NOT EXISTS " + this.mouvements + " (id BIGINT PRIMARY KEY, ile CHAR(36) NOT NULL, "
                         + "joueur CHAR(36) NULL, montant BIGINT NOT NULL, solde_apres BIGINT NOT NULL, raison VARCHAR("
-                        + LARGEUR_RAISON + ") NOT NULL, date BIGINT NOT NULL, chef CHAR(36) NULL, KEY par_ile (ile, date))" + OPTIONS_TABLE);
+                        + LARGEUR_RAISON + ") NOT NULL, date BIGINT NOT NULL, chef CHAR(36) NULL, KEY par_ile (ile, date))" + OPTIONS_TABLE,
+                // les noms d'index portent celui de la table : H2 les veut uniques dans toute la base
+                "CREATE TABLE IF NOT EXISTS " + this.achats + " (id BIGINT PRIMARY KEY, joueur CHAR(36) NOT NULL, "
+                        + "ile CHAR(36) NOT NULL, modele VARCHAR(" + LARGEUR_MODELE + ") NOT NULL, argent BIGINT NOT NULL, "
+                        + "points BIGINT NOT NULL, eclats INT NOT NULL, date BIGINT NOT NULL, KEY achats_par_joueur (joueur, date), "
+                        + "KEY achats_par_ile (ile, date))" + OPTIONS_TABLE,
+                "CREATE TABLE IF NOT EXISTS " + this.accueil + " (joueur CHAR(36) PRIMARY KEY, date BIGINT NOT NULL)" + OPTIONS_TABLE);
     }
 }

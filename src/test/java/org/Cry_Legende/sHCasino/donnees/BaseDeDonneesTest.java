@@ -85,18 +85,18 @@ class BaseDeDonneesTest {
 
     @Test void chaqueTableSeTermineParLesOptionsDuServeur() {
         List<String> schema = new Sql("casino_").schema();
-        assertEquals(5, schema.size());
+        assertEquals(7, schema.size());
         for (String requete : schema) {
             assertTrue(requete.endsWith(" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"), requete);
             assertTrue(requete.startsWith("CREATE TABLE IF NOT EXISTS casino_"), requete);
         }
-        assertEquals(List.of("machines", "caisses", "parties", "gains_dus", "mouvements"),
+        assertEquals(List.of("machines", "caisses", "parties", "gains_dus", "mouvements", "achats", "accueil"),
                 schema.stream().map(r -> r.substring("CREATE TABLE IF NOT EXISTS casino_".length()).split(" ")[0]).toList());
     }
 
     @Test void lePrefixeSAjouteATouteLesTables() throws SQLException {
         assertEquals("casino_parties", this.base.table("parties"));
-        for (String table : List.of("machines", "caisses", "parties", "gains_dus", "mouvements")) {
+        for (String table : List.of("machines", "caisses", "parties", "gains_dus", "mouvements", "achats", "accueil")) {
             assertEquals(0, compter(table));
         }
     }

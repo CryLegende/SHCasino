@@ -55,6 +55,9 @@ public final class Suivi implements Consumer<Operation> {
                             "montant", signe(m.montant()), "solde", Prix.ecrire(m.soldeApres()))));
                 }
             }
+            case Operation.AchatBoutique a -> this.journal.achats(this.messages.get().brut("journal.achat", Map.of(
+                    "joueur", nom(a.joueur()), "ile", a.ile().toString(), "modele", a.modele(), "argent", Prix.ecrire(a.argent()),
+                    "points", String.valueOf(a.points()), "eclats", String.valueOf(a.eclats()), "id", String.valueOf(a.id()))));
             default -> {
             }
         }

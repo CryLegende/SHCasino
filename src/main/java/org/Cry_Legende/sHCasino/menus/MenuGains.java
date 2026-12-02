@@ -9,6 +9,7 @@ import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.parties.JeuCascade;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
+import org.Cry_Legende.sHCasino.parties.Refus;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
@@ -100,8 +101,30 @@ public final class MenuGains extends Menu {
             poser(c.caseDe("suivant"), objetSimple(c.objet("suivant", "objet"), t.texte("menus.gains.suivant.nom",
                     Map.of("page", String.valueOf(this.page + 2), "pages", String.valueOf(pages()))), List.of()), e -> aller(e, 1));
         }
+        poser(c.caseDe("boutique"), objetSimple(c.objet("boutique", "objet"), t.texte("menus.gains.boutique.nom", Map.of()),
+                t.lignes("menus.gains.boutique.description", Map.of())), e -> boutique((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.gains.fermer.nom", Map.of()), List.of()),
                 e -> e.getWhoClicked().closeInventory());
+    }
+
+    /** Clic sur « Boutique du casino » : la boutique, dont le bouton retour rouvre cette fiche. */
+    private void boutique(Player joueur) {
+        if (this.plugin.boutique() == null) {
+            this.plugin.retours().avertir(joueur, Refus.INDISPONIBLE.cle(), Map.of());
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "navigation");
+        new MenuBoutique(this.plugin, joueur, this::rouvrir).ouvrir(joueur);
+    }
+
+    /** Rouvre la fiche des gains de la machine (retour de la boutique) ; rien quand la machine n'existe plus. */
+    private void rouvrir(Player joueur) {
+        if (this.plugin.pret() && !this.machine.retiree()) {
+            MenuGains fiche = de(this.plugin, this.machine, this.plugin.modeles().get(this.machine.modele()), this.jeu);
+            if (fiche != null) {
+                fiche.ouvrir(joueur);
+            }
+        }
     }
 
     private void aller(org.bukkit.event.inventory.InventoryClickEvent evenement, int sens) {

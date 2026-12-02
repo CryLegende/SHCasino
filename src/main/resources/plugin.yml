@@ -5,8 +5,9 @@ api-version: '1.21'
 author: Cry_Legende
 description: "Machines à sous, roulettes, Pile ou Face et Cascades en décorations, jouées par les visiteurs des îles."
 # Vault : argent des joueurs et des caisses ; SuperiorSkyblock2 : privilège et propriétaire d'île ;
-# BlockDisplayCreator : décorations des machines et des roulettes ; SHLogs : journal des parties.
-softdepend: [SuperiorSkyblock2, BlockDisplayCreator, Vault, SHLogs]
+# BlockDisplayCreator : décorations des machines et des roulettes ; SHLogs : journal des parties ; PlaceholderAPI : points de
+# métier (SHJobs) de la boutique du casino.
+softdepend: [SuperiorSkyblock2, BlockDisplayCreator, Vault, SHLogs, PlaceholderAPI]
 # Chargées par Paper dans le classloader du plugin.
 libraries:
   - com.zaxxer:HikariCP:5.1.0
@@ -15,7 +16,7 @@ libraries:
 commands:
   shcasino:
     description: Administration de SHCasino.
-    usage: /<command> <reload|info|cashbox|close|pause|resume>
+    usage: /<command> <reload|info|cashbox|close|pause|resume|fete|accueil>
 
 permissions:
   shcasino.play:
@@ -32,6 +33,7 @@ permissions:
       shcasino.admin.pause: true
       shcasino.admin.resume: true
       shcasino.admin.fete: true
+      shcasino.admin.accueil: true
   shcasino.admin.reload:
     description: /shcasino reload, recharge les fichiers de configuration.
     default: op
@@ -52,4 +54,7 @@ permissions:
     default: op
   shcasino.admin.fete:
     description: /shcasino fete <palier>, joue la fête d'un palier sur la machine à sous visée, sans argent.
+    default: op
+  shcasino.admin.accueil:
+    description: /shcasino accueil <joueur>, envoie à un joueur la ligne qui explique le casino, s'il ne l'a jamais reçue.
     default: op

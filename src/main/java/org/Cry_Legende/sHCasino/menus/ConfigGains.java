@@ -22,7 +22,7 @@ public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material o
                           List<Material> objetsCascade) {
 
     public static final String FICHIER = "menus/gains.yml";
-    public static final List<String> BOUTONS = List.of("entete", "precedent", "dernieres", "suivant", "fermer");
+    public static final List<String> BOUTONS = List.of("entete", "precedent", "dernieres", "suivant", "boutique", "fermer");
 
     /** Les objets du bac d'une Cascade qu'un fichier doit écrire : un par distance au centre, du centre au bord. */
     public static final int OBJETS_CASCADE = 5;

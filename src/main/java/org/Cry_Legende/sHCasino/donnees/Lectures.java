@@ -7,7 +7,9 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -88,6 +90,33 @@ public final class Lectures {
             }
         }
         return Map.copyOf(derniers);
+    }
+
+    /** Les achats de la boutique faits depuis {@code depuis} (millisecondes, inclus), du plus ancien au plus récent. */
+    public List<Operation.AchatBoutique> achats(long depuis) throws SQLException {
+        List<Operation.AchatBoutique> achats = new ArrayList<>();
+        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.lireAchats)) {
+            s.setLong(1, depuis);
+            try (ResultSet r = s.executeQuery()) {
+                while (r.next()) {
+                    achats.add(new Operation.AchatBoutique(r.getLong(1), UUID.fromString(r.getString(2)),
+                            UUID.fromString(r.getString(3)), r.getString(4), r.getLong(5), r.getLong(6), r.getInt(7), r.getLong(8)));
+                }
+            }
+        }
+        return List.copyOf(achats);
+    }
+
+    /** Les joueurs qui ont déjà lu l'explication du casino. */
+    public Set<UUID> accueilVus() throws SQLException {
+        Set<UUID> vus = new HashSet<>();
+        try (Connection c = this.base.connexion(); PreparedStatement s = c.prepareStatement(this.sql.lireAccueil);
+             ResultSet r = s.executeQuery()) {
+            while (r.next()) {
+                vus.add(UUID.fromString(r.getString(1)));
+            }
+        }
+        return Set.copyOf(vus);
     }
 
     /** Les gains que les joueurs n'ont pas encore reçus, du plus ancien numéro au plus récent. */

@@ -75,6 +75,10 @@ succes:
   # misée, cascade-rafale-rendue quand il n'en rend qu'une part
   cascade-rafale-gagnee: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} Monnaie &7(/money)"
   cascade-rafale-rendue: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} Monnaie &7rendus (/money)"
+  # Une décoration achetée dans la boutique du casino. {nom} = son nom
+  boutique-achat: "&7La décoration &f{nom} &7est dans votre inventaire."
+  # /shcasino accueil. {joueur}
+  commande-accueil: "&7Ligne d'accueil envoyée à &f{joueur}&7."
 
 info:
   # À la connexion du chef d'une île (ou d'un membre qui gère le casino) quand des parties s'y sont jouées pendant son absence.
@@ -89,6 +93,15 @@ info:
   commande-deja-en-pause: "&7Les parties sont déjà coupées."
   commande-deja-ouvert: "&7Les parties ne sont pas coupées."
   commande-deja-fermee: "&7Cette machine est déjà fermée."
+  # /shcasino accueil sans joueur, ou pour un joueur qui a déjà lu l'explication. {joueur}
+  commande-emploi-accueil: "&7Emploi &e/shcasino accueil &7<joueur>"
+  commande-accueil-deja: "&f{joueur} &7a déjà lu l'explication du casino."
+  # Ligne de bienvenue d'un joueur qui reçoit une machine (/shcasino accueil, achat dans la boutique). {lien} = le lien cliquable
+  # qui ouvre l'explication. Deux lignes courtes : la première porte le lien, la seconde dit quoi faire de la machine
+  accueil-ligne: "&7Machine de casino reçue. {lien}"
+  accueil-ligne-suite: "&7Posez-la sur votre île, vos visiteurs y jouent."
+  accueil-lien: "&e&l[Comment ça marche]"
+  accueil-lien-survol: "&7Cliquez pour lire l'explication"
   # {joueur}, {solde} = tout l'argent de la caisse, {reserve} = ce que les parties en cours retiennent, {disponible}
   commande-caisse: "&7Caisse de l'île de &f{joueur} &8• &7solde &e{solde} &8• &7réserve &e{reserve} &8• &7disponible &a{disponible}"
   # /shcasino fete sans palier. {paliers}
@@ -160,6 +173,8 @@ erreur:
   commande-palier-inconnu: "&7Aucun palier &c{palier}&7, choisis parmi &f{paliers}&7."
   commande-pas-machine-a-sous: "&7Regarde une machine à sous ou une Cascade pour voir sa fête."
   commande-sans-ile: "&c{joueur} &7n'a pas d'île."
+  # /shcasino accueil. {joueur} = ce qui a été tapé
+  commande-joueur-hors-ligne: "&c{joueur} &7n'est pas en ligne."
   # {disponible} = ce que la caisse peut donner sans toucher aux parties en cours
   commande-caisse-insuffisante: "&7La caisse ne peut donner que &c{disponible}&7, le reste couvre les parties en cours."
   commande-caisse-ile-fermee: "&7Cette île n'a ni caisse ni machine."
@@ -185,6 +200,26 @@ erreur:
   base: "&7La base de données ne répond pas, réessaie dans un instant."
   # Pile ou Face : éteindre la dernière mise permise
   derniere-mise: "&7Il faut au moins une mise activée."
+  # Boutique du casino. {manque} = ce qui manque au paiement (la clé « -un » sert quand il manque 1), {delai} = temps avant que la
+  # limite s'ouvre. Ces textes sont aussi ceux que le menu de la boutique montre en tête, sans préfixe
+  boutique-fermee: "&7La boutique du casino est fermée pour l'instant."
+  boutique-modele-inconnu: "&7Cette décoration n'est pas en vente."
+  boutique-sans-ile: "&7Il vous faut une île pour acheter une décoration du casino."
+  boutique-sans-droit: "&7Vous ne gérez pas le casino de votre île, son chef peut vous en donner le droit."
+  boutique-limite-joueur: "&7Vous avez déjà acheté une décoration, la prochaine se débloque &edans {delai}&7."
+  boutique-limite-ile: "&7Votre île a déjà acheté une décoration, la prochaine se débloque &edans {delai}&7."
+  boutique-en-cours: "&7Votre achat précédent se termine, réessayez dans un instant."
+  boutique-base: "&7La base de données ne répond pas, réessayez dans un instant."
+  boutique-inventaire-plein: "&7Libérez une case de votre inventaire pour recevoir la décoration."
+  boutique-argent: "&7Il vous manque &c{manque} &7Monnaie."
+  boutique-points: "&7Il vous manque &c{manque} &7points de métier."
+  boutique-points-un: "&7Il vous manque &c1 &7point de métier."
+  boutique-points-illisibles: "&7Vos points de métier ne se lisent pas pour l'instant, réessayez dans un instant."
+  boutique-eclats: "&7Il vous manque &c{manque} &7éclats d'écho."
+  boutique-eclats-un: "&7Il vous manque &c1 &7éclat d'écho."
+  # L'achat a échoué après les vérifications : tout a été rendu
+  boutique-paiement: "&7L'achat n'a pas abouti, tout vous a été rendu."
+  boutique-livraison: "&7L'achat n'a pas abouti, la décoration n'a pas pu être donnée et tout vous a été rendu."
 
 # Raisons d'un refus, sous le viseur ; {mise} la mise de la machine
 refus:
@@ -426,6 +461,22 @@ menus:
         - "&7{jeu} &8· &7mise &e{mise}"
         - "&7Caisse de l'île &e{solde}"
         - "&7Machines ouvertes sur l'île &e{ouvertes}&7/&e{max}"
+      # Sous la fiche, quand la machine est ouverte : le propriétaire ne joue pas sur ses machines (sauf au Pile ou Face quand
+      # pile-ou-face.membres-jouent le permet)
+      proprietaire-ne-joue-pas:
+        - "&7Vous ne jouez pas sur vos machines, vos visiteurs y jouent."
+    # Ajoutée en tête du bouton de la prochaine étape, qui brille : la caisse tant qu'elle ne couvre pas la machine, puis l'ouverture
+    etape-suivante: "&6▶ &eÉtape suivante"
+    aide:
+      nom: "&bComment ça marche"
+      description:
+        - "&7Les quatre étapes pour mettre votre casino en route."
+        - "&8Clic pour les lire"
+    boutique:
+      nom: "&aBoutique du casino"
+      description:
+        - "&7Des décorations de casino pour votre île."
+        - "&8Clic pour ouvrir"
     ouverture:
       nom-ouverte: "&aOuverte aux visiteurs"
       nom-fermee: "&cFermée"
@@ -585,6 +636,65 @@ menus:
       nom: "&ePage suivante &8({page}/{pages})"
     fermer:
       nom: "&cFermer la fiche"
+    boutique:
+      nom: "&aBoutique du casino"
+      description:
+        - "&7Des décorations de casino pour votre île."
+        - "&8Clic pour ouvrir"
+  # Boutique du casino. Les prix et la limite sont dans config.yml (boutique), les cases dans menus/boutique.yml
+  boutique:
+    titre: "&8Boutique du casino"
+    entete:
+      nom: "&6&lBoutique du casino"
+      description:
+        - "&7Les décorations du casino pour votre île."
+        - "&7Posez-les, remplissez la caisse et ouvrez-les."
+      # Une ligne par limite écrite dans config.yml (boutique.limite), la ligne d'une limite à 0 ne se montre pas. {n}, {periode}
+      limite-joueur: "&7Par joueur &e{n} &7tous les &e{periode}"
+      limite-ile: "&7Par île &e{n} &7tous les &e{periode}"
+    # En tête, quand rien n'empêche d'acheter ; sinon le texte du refus (erreur.boutique-*) prend sa place
+    statut-ok: "&aVous pouvez acheter une décoration."
+    # {nom} = nom de la décoration (noms.modeles)
+    article:
+      nom: "&6&l{nom}"
+      pied:
+        - "&8Clic pour acheter"
+    # Ce qu'est chaque décoration, une ligne ; une décoration absente d'ici n'a pas de description
+    articles:
+      casino_machine_classique: "&7Machine à sous à trois rouleaux."
+      casino_machine_compacte: "&7Machine à sous à trois rouleaux, format compact."
+      casino_table_roulette: "&7Table de roulette européenne, les joueurs misent sur le tapis."
+      casino_roulette_seule: "&7Roulette européenne, la roue seule."
+      casino_pile_ou_face: "&7Table de duel, deux joueurs misent sur Pile ou sur Face."
+      casino_cascade_a: "&7Cascade néon, la bille tombe dans l'un des neuf bacs."
+      casino_cascade_b: "&7Cascade foraine, la bille tombe dans l'un des neuf bacs."
+    # Une ligne par paiement du prix, verte quand le joueur peut payer et rouge sinon. {prix}, {possede}, {manque}, {unite}
+    prix:
+      titre:
+        - "&7Prix"
+      ok: "&a{prix} {unite} &8• &7vous en avez &a{possede}"
+      manque: "&c{prix} {unite} &8• &7vous en avez &c{possede} &8• &7il manque &c{manque}"
+      # Les points de métier ne se lisent pas (PlaceholderAPI ou son placeholder absent)
+      illisible: "&c{prix} {unite} &8• &7vos points ne se lisent pas"
+    unites:
+      argent: "Monnaie"
+      point: "point de métier"
+      points: "points de métier"
+      eclat: "éclat d'écho"
+      eclats: "éclats d'écho"
+    # Le temps avant le prochain achat, arrondi vers le haut. {j}, {h}, {m}
+    delai:
+      maintenant: "maintenant"
+      moins-d-une-minute: "moins d'une minute"
+      minutes: "{m} min"
+      heures: "{h} h"
+      heures-minutes: "{h} h {m} min"
+      jours: "{j} j"
+      jours-heures: "{j} j {h} h"
+    retour:
+      nom: "&eRetour"
+    fermer:
+      nom: "&cFermer la boutique"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
   # {max} = le plus de jetons permis, {jetons-table} = jetons de tous les joueurs, {type} = type de mise,
   # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent tes jetons si un numéro du type sort,
@@ -765,6 +875,27 @@ dialogue:
     champ: "Nom"
     valider: "&aValider"
     annuler: "&7Annuler"
+  # Confirmation d'un achat de la boutique : les lignes du titre, les lignes du prix, puis le pied. {nom} = la décoration
+  boutique:
+    titre:
+      - "&6&lAcheter {nom}"
+      - "&7Vérifiez le prix avant de confirmer."
+    pied:
+      - "&7Le paiement se fait en une fois, ou pas du tout."
+    acheter: "&aAcheter"
+    annuler: "&7Annuler"
+  # L'explication du casino, en quatre étapes. Le bouton « Configurer la machine » n'est là que quand elle s'ouvre pour une machine
+  accueil:
+    titre:
+      - "&6&lVotre casino"
+      - "&7Quatre étapes pour que vos visiteurs puissent jouer."
+    etapes:
+      - "&e1. &7Remplissez la caisse de l'île, elle paie les gagnants."
+      - "&e2. &7Choisissez la mise et le profil de la machine."
+      - "&e3. &7Ouvrez la machine aux visiteurs."
+      - "&e4. &7Faites venir des joueurs sur votre île. Ils jouent, vous ne jouez pas sur vos propres machines, et la marge de la maison finit dans votre caisse."
+    configurer: "&aConfigurer la machine"
+    compris: "&7Compris"
 
 # /shcasino info : l'état d'une machine
 commande:
@@ -845,3 +976,6 @@ journal:
   # {qui} = le staff, {joueur} = le joueur dont on règle la caisse, {ile}, {montant}, {solde} = le solde ensuite
   admin-ajout: "Caisse de l'île {ile} ({joueur}) augmentée de {montant} par {qui}, solde {solde}."
   admin-retrait: "Caisse de l'île {ile} ({joueur}) diminuée de {montant} par {qui}, solde {solde}."
+  # Un achat de la boutique du casino, dans le fichier « achats ». {joueur}, {ile}, {modele}, {argent} = Monnaie, {points} = points de
+  # métier, {eclats} = éclats d'écho, {id} = numéro de l'achat
+  achat: "{joueur} achète {modele} pour l'île {ile}, {argent} Monnaie, {points} points de métier, {eclats} éclats d'écho (achat {id})"

@@ -7,14 +7,15 @@ import java.util.Objects;
 import java.util.function.Consumer;
 
 /**
- * Le journal du casino : un fichier « parties » (une ligne par partie et par joueur) et un fichier « caisse » (dépôts,
- * retraits, réglages du staff, îles supprimées), écrits par SHLogs quand il tourne, sinon par la console. Utilisable depuis
+ * Le journal du casino : un fichier « parties » (une ligne par partie et par joueur), un fichier « caisse » (dépôts,
+ * retraits, réglages du staff, îles supprimées) et un fichier « achats » (la boutique), écrits par SHLogs quand il tourne, sinon par la console. Utilisable depuis
  * n'importe quel fil, ne lève jamais : un journal qui échoue ne défait ni une partie ni un mouvement d'argent.
  */
 public final class Journal {
 
     public static final String PARTIES = "parties";
     public static final String CAISSE = "caisse";
+    public static final String ACHATS = "achats";
 
     /** Écrit une ligne dans un fichier ; rend faux quand personne ne l'a prise (SHLogs absent ou arrêté). */
     @FunctionalInterface
@@ -40,6 +41,11 @@ public final class Journal {
 
     public void caisse(String ligne) {
         ecrire(CAISSE, ligne);
+    }
+
+    /** Un achat de la boutique du casino (Monnaie, points de métier et éclats pris au joueur). */
+    public void achats(String ligne) {
+        ecrire(ACHATS, ligne);
     }
 
     private void ecrire(String fichier, String ligne) {

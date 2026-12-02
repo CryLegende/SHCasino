@@ -99,6 +99,26 @@ public sealed interface Operation {
     record MachineSupprimee(long id) implements Operation {
     }
 
+    /**
+     * Une décoration du casino achetée dans la boutique : l'historique des achats, que la limite par semaine relit au
+     * démarrage. {@code argent} en centimes, {@code points} de métier, {@code eclats} d'écho : ce que l'achat a coûté.
+     */
+    record AchatBoutique(long id, UUID joueur, UUID ile, String modele, long argent, long points, int eclats, long date)
+            implements Operation {
+        public AchatBoutique {
+            Objects.requireNonNull(joueur, "joueur");
+            Objects.requireNonNull(ile, "ile");
+            Objects.requireNonNull(modele, "modele");
+        }
+    }
+
+    /** Un joueur a lu l'explication du casino (fenêtre d'accueil) : elle ne s'ouvre plus d'elle-même pour lui. */
+    record AccueilVu(UUID joueur, long date) implements Operation {
+        public AccueilVu {
+            Objects.requireNonNull(joueur, "joueur");
+        }
+    }
+
     /** Une île supprimée : sa caisse et ses machines s'en vont, l'historique des parties reste. */
     record IleSupprimee(UUID ile) implements Operation {
         public IleSupprimee {

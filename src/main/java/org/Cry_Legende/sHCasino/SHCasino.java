@@ -1,8 +1,12 @@
 package org.Cry_Legende.sHCasino;
 
+import org.Cry_Legende.sHCasino.accueil.Accueil;
+import org.Cry_Legende.sHCasino.accueil.RegistreAccueil;
 import org.Cry_Legende.sHCasino.argent.ArgentVault;
 import org.Cry_Legende.sHCasino.argent.Economie;
 import org.Cry_Legende.sHCasino.bdc.PontBdc;
+import org.Cry_Legende.sHCasino.boutique.Boutique;
+import org.Cry_Legende.sHCasino.boutique.LimitesAchats;
 import org.Cry_Legende.sHCasino.caisse.Caisses;
 import org.Cry_Legende.sHCasino.commandes.CommandeAdmin;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
@@ -15,6 +19,7 @@ import org.Cry_Legende.sHCasino.donnees.Recul;
 import org.Cry_Legende.sHCasino.donnees.SanteVerrou;
 import org.Cry_Legende.sHCasino.donnees.VerrouTables;
 import org.Cry_Legende.sHCasino.dialogues.DialogBlindness;
+import org.Cry_Legende.sHCasino.dialogues.DialogueChoix;
 import org.Cry_Legende.sHCasino.dialogues.DialogueMontant;
 import org.Cry_Legende.sHCasino.dialogues.DialogueNom;
 import org.Cry_Legende.sHCasino.duel.Duels;
@@ -40,6 +45,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.menus.ConfigBoutique;
 import org.Cry_Legende.sHCasino.menus.ConfigGains;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
 import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
@@ -86,6 +92,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
@@ -96,7 +103,7 @@ public final class SHCasino extends JavaPlugin {
 
     /** Fichiers de contenu livrés dans le jar et copiés au premier démarrage (config.yml l'est par saveDefaultConfig). */
     private static final List<String> FICHIERS = List.of("messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, ChargeurCascade.FICHIER, Modeles.FICHIER,
-            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER, ConfigGains.FICHIER);
+            MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER, ConfigGains.FICHIER, ConfigBoutique.FICHIER);
 
     /**
      * Temps laissé à l'écrivain pour vider sa file à l'arrêt, avant d'attendre encore le lot en route
@@ -185,6 +192,11 @@ public final class SHCasino extends JavaPlugin {
     private DialogBlindness aveuglement;
     private volatile DialogueMontant dialogueMontant;
     private volatile DialogueNom dialogueNom;
+    /** La fenêtre de texte à boutons (confirmation d'un achat, explication du casino) ; créée au démarrage. */
+    private volatile DialogueChoix dialogueChoix;
+    /** La boutique du casino et l'explication d'un nouveau propriétaire ; créées par appliquer() avec le reste, jamais avant. */
+    private volatile Boutique boutique;
+    private volatile Accueil accueil;
     /** Où va un clic sur un modèle du casino ; créé au démarrage, avant la base. */
     private volatile Aiguillage aiguillage;
     /** Le pont avec BlockDisplayCreator ; null quand BDC n'est pas là (aucune décoration ne devient alors une machine). */
@@ -277,6 +289,11 @@ public final class SHCasino extends JavaPlugin {
         return this.contenu.gains();
     }
 
+    /** Disposition du menu de la boutique du casino (menus/boutique.yml) ; sans danger sur n'importe quel fil. */
+    public ConfigBoutique menuBoutique() {
+        return this.contenu.boutique();
+    }
+
     /** Les 10 derniers gains de chaque machine, depuis le démarrage ; en place dès le démarrage. */
     public Gagnants gagnants() {
         return this.gagnants;
@@ -359,6 +376,21 @@ public final class SHCasino extends JavaPlugin {
     /** La fenêtre du nom d'une machine. */
     public DialogueNom dialogueNom() {
         return this.dialogueNom;
+    }
+
+    /** La fenêtre de texte à boutons (confirmation d'un achat, explication du casino) ; toujours disponible. Fil du serveur. */
+    public DialogueChoix dialogueChoix() {
+        return this.dialogueChoix;
+    }
+
+    /** La boutique du casino. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public Boutique boutique() {
+        return this.pret ? this.boutique : null;
+    }
+
+    /** L'explication du casino et sa ligne de bienvenue. Valable seulement quand pret() est vrai, null avant ; fil du serveur. */
+    public Accueil accueil() {
+        return this.pret ? this.accueil : null;
     }
 
     /** Où va un clic sur un modèle du casino ; toujours disponible. Fil du serveur. */
@@ -586,6 +618,8 @@ public final class SHCasino extends JavaPlugin {
         getServer().getPluginManager().registerEvents(this.dialogueMontant, this);
         this.dialogueNom = new DialogueNom(this.aveuglement, this::messages, this::surLeFilDuServeur);
         getServer().getPluginManager().registerEvents(this.dialogueNom, this);
+        this.dialogueChoix = new DialogueChoix(this.aveuglement, this::messages, this::surLeFilDuServeur);
+        getServer().getPluginManager().registerEvents(this.dialogueChoix, this);
         getServer().getPluginManager().registerEvents(new Menus(), this);
         this.economie = Economie.depuis(getServer());
         getLogger().info(messages().brut(this.economie.disponible() ? "console.economie" : "console.economie-absente", Map.of()));
@@ -957,12 +991,16 @@ public final class SHCasino extends JavaPlugin {
         List<Lectures.GainDuLu> dus;
         List<Operation.MachineEcrite> machines;
         Map<UUID, UUID> chefs;
+        List<Operation.AchatBoutique> achats;
+        Set<UUID> accueilVus;
         try {
             Identifiants.auDessusDe(lectures.plusGrandNumero());
             machines = lectures.machines(this.serveur);
             soldes = lectures.caisses();
             dus = lectures.gainsDus();
             chefs = lectures.derniersChefsDeCaisse();
+            achats = lectures.achats(System.currentTimeMillis() - LimitesAchats.DUREE_MAX_MS);
+            accueilVus = lectures.accueilVus();
         } catch (SQLException | RuntimeException e) {
             this.allumages.pourLeCycle(cycle, () -> {
                 this.attente = Attente.FERME;
@@ -971,7 +1009,7 @@ public final class SHCasino extends JavaPlugin {
             return;
         }
         try {
-            getServer().getScheduler().runTask(this, () -> appliquer(cycle, soldes, dus, machines, chefs));
+            getServer().getScheduler().runTask(this, () -> appliquer(cycle, soldes, dus, machines, chefs, achats, accueilVus));
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête avant la fin de la lecture : il n'y a plus rien à mettre en place
         }
@@ -984,7 +1022,7 @@ public final class SHCasino extends JavaPlugin {
      * une lecture d'un cycle fini (le plugin s'est arrêté, ou a été rallumé depuis).
      */
     private void appliquer(int cycle, Map<UUID, Long> soldes, List<Lectures.GainDuLu> dus, List<Operation.MachineEcrite> machines,
-                           Map<UUID, UUID> chefs) {
+                           Map<UUID, UUID> chefs, List<Operation.AchatBoutique> achats, Set<UUID> accueilVus) {
         if (!this.allumages.enCours(cycle)) {
             return;
         }
@@ -1025,6 +1063,14 @@ public final class SHCasino extends JavaPlugin {
                 ile -> this.acces.chefDe(ile).orElse(null));
         this.fermeture = new FermetureIle(posees, lues, aPayer, this.ecrivain, this::avantRetrait, System::currentTimeMillis,
                 getLogger()::warning);
+        LimitesAchats limites = new LimitesAchats();
+        limites.charger(achats);
+        this.boutique = new Boutique(() -> settings().boutique(), this::modeles, this.argent,
+                commande -> getServer().dispatchCommand(getServer().getConsoleSender(), commande), this.planificateur,
+                System::currentTimeMillis, this::ecritureSaine, this.ecrivain, limites, getLogger()::warning);
+        RegistreAccueil vus = new RegistreAccueil(this.ecrivain, System::currentTimeMillis, getLogger()::warning);
+        vus.charger(accueilVus);
+        this.accueil = new Accueil(this, vus);
         for (Player joueur : getServer().getOnlinePlayers()) {
             try {
                 aPayer.connexion(joueur.getUniqueId());

@@ -55,7 +55,8 @@ public final class MenuProprietaire extends Menu {
     /** Disposition du menu (cases, objets), dans le dossier du plugin ; les textes sont dans messages.yml. */
     public static final String FICHIER = "menus/proprietaire.yml";
     /** Les boutons que le fichier doit écrire. */
-    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "profil", "nom", "stats", "fermer");
+    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "profil", "nom", "stats", "aide", "boutique",
+            "fermer");
 
     /** Un code de couleur ou de style écrit par un joueur (&a, &l, &#12ab34, §k…). */
     private static final Pattern CODE_COULEUR = Pattern.compile("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])");
@@ -138,13 +139,19 @@ public final class MenuProprietaire extends Menu {
         for (int i = 0; i < c.lignes() * 9; i++) {
             poser(i, fond, null);
         }
-        poser(c.caseDe("infos"), objetSimple(c.objet("infos", "objet"), t.texte("menus.proprietaire.infos.nom", v),
-                t.lignes("menus.proprietaire.infos.description", v)), null);
         boolean ouverte = this.machine.ouverte();
-        poser(c.caseDe("ouverture"), objetSimple(c.objet("ouverture", ouverte ? "objet-active" : "objet-eteint"),
+        // ce qu'il reste à faire pour que la machine joue : remplir la caisse, puis l'ouvrir
+        EtapeSuivante etape = EtapeSuivante.de(caisseCouverte(), ouverte);
+        List<Component> infos = new ArrayList<>(t.lignes("menus.proprietaire.infos.description", v));
+        if (ouverte && !membresJouent()) {
+            // le propriétaire qui clique sa machine ouverte lit pourquoi il n'y joue pas
+            infos.addAll(t.lignes("menus.proprietaire.infos.proprietaire-ne-joue-pas", v));
+        }
+        poser(c.caseDe("infos"), objetSimple(c.objet("infos", "objet"), t.texte("menus.proprietaire.infos.nom", v), infos), null);
+        poser(c.caseDe("ouverture"), brillerSi(etape == EtapeSuivante.OUVERTURE, objetSimple(c.objet("ouverture", ouverte ? "objet-active" : "objet-eteint"),
                 t.texte(ouverte ? "menus.proprietaire.ouverture.nom-ouverte" : "menus.proprietaire.ouverture.nom-fermee", v),
-                avecRaison("ouverture", t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
-                        : "menus.proprietaire.ouverture.description-fermee", v))),
+                avecEtape(etape == EtapeSuivante.OUVERTURE, avecRaison("ouverture", t.lignes(ouverte ? "menus.proprietaire.ouverture.description-ouverte"
+                        : "menus.proprietaire.ouverture.description-fermee", v))))),
                 e -> basculer((Player) e.getWhoClicked()));
         // pour une roulette, la mise est la valeur d'un jeton ; pour le Pile ou Face, elle se règle dans un menu à part avec
         // la commission
@@ -153,8 +160,10 @@ public final class MenuProprietaire extends Menu {
         poser(c.caseDe("mise"), objetSimple(c.objet("mise", "objet"), t.texte("menus.proprietaire.mise.nom" + mise, v),
                 avecRaison("mise", t.lignes("menus.proprietaire.mise.description" + mise, v))),
                 duel ? e -> reglagesDuel((Player) e.getWhoClicked()) : e -> changerMise((Player) e.getWhoClicked(), e.isRightClick()));
-        poser(c.caseDe("caisse"), objetSimple(c.objet("caisse", "objet"), t.texte("menus.proprietaire.caisse.nom", v),
-                descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))), e -> caisse((Player) e.getWhoClicked()));
+        poser(c.caseDe("caisse"), brillerSi(etape == EtapeSuivante.CAISSE, objetSimple(c.objet("caisse", "objet"),
+                t.texte("menus.proprietaire.caisse.nom", v),
+                avecEtape(etape == EtapeSuivante.CAISSE, descriptionCaisse(t.lignes("menus.proprietaire.caisse.description", v))))),
+                e -> caisse((Player) e.getWhoClicked()));
         List<String> permis = profilsPermis();
         if (!permis.isEmpty()) {
             poser(c.caseDe("profil"), objetSimple(c.objet("profil", "objet"), t.texte("menus.proprietaire.profil.nom", v),
@@ -164,8 +173,86 @@ public final class MenuProprietaire extends Menu {
                 avecRaison("nom", t.lignes("menus.proprietaire.nom.description", v))), e -> renommer((Player) e.getWhoClicked()));
         poser(c.caseDe("stats"), objetSimple(c.objet("stats", "objet"), t.texte("menus.proprietaire.stats.nom", v),
                 descriptionStats()), e -> relireStats((Player) e.getWhoClicked()));
+        poser(c.caseDe("aide"), objetSimple(c.objet("aide", "objet"), t.texte("menus.proprietaire.aide.nom", v),
+                t.lignes("menus.proprietaire.aide.description", v)), e -> aide((Player) e.getWhoClicked()));
+        poser(c.caseDe("boutique"), objetSimple(c.objet("boutique", "objet"), t.texte("menus.proprietaire.boutique.nom", v),
+                t.lignes("menus.proprietaire.boutique.description", v)), e -> boutique((Player) e.getWhoClicked()));
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
                 e -> e.getWhoClicked().closeInventory());
+    }
+
+    /** Les lignes d'un bouton, précédées de « Étape suivante » quand c'est lui qui est à faire. */
+    private List<Component> avecEtape(boolean suivante, List<Component> lignes) {
+        if (!suivante) {
+            return lignes;
+        }
+        List<Component> toutes = new ArrayList<>(lignes.size() + 1);
+        toutes.add(this.plugin.messages().texte("menus.proprietaire.etape-suivante", Map.of()));
+        toutes.addAll(lignes);
+        return toutes;
+    }
+
+    /** Le bouton de l'étape suivante brille ; les autres restent tels quels. */
+    private static ItemStack brillerSi(boolean suivante, ItemStack bouton) {
+        return suivante ? brillant(bouton) : bouton;
+    }
+
+    /**
+     * Vrai quand les membres de l'île jouent sur cette machine (le Pile ou Face, quand pile-ou-face.membres-jouent le permet) :
+     * son propriétaire y joue alors comme les autres.
+     */
+    private boolean membresJouent() {
+        return Modeles.PILE_OU_FACE.equals(jeu()) && this.plugin.settings().pileOuFace().membresJouent();
+    }
+
+    /**
+     * Ce que la caisse de l'île couvre pour cette machine ({@code true} : elle peut payer le plus gros gain à sa mise, ou son
+     * premier jeton), le test même qui écrit « Caisse vide » sur la machine ; null quand la machine ne paie rien de la caisse
+     * (le duel de Pile ou Face), donc que la caisse n'est pas une étape.
+     */
+    private Boolean caisseCouverte() {
+        String jeu = jeu();
+        Caisse caisse = caisseDeLIle();
+        if (Modeles.MACHINE_A_SOUS.equals(jeu)) {
+            ProfilSous profil = JeuMachineASous.profil(this.plugin.profilsSous(), this.machine.profil(),
+                    this.plugin.settings().profilSousParDefaut());
+            return profil != null && Etiquette.couverte(caisse, this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        }
+        if (Modeles.CASCADE.equals(jeu)) {
+            ProfilCascade profil = JeuCascade.profil(this.plugin.profilsCascade(), this.machine.profil(),
+                    this.plugin.settings().profilCascadeParDefaut());
+            return profil != null && Etiquette.couverte(caisse, this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        }
+        if (Modeles.ROULETTE.equals(jeu)) {
+            ProfilRoulette profil = JeuRoulette.profil(this.plugin.profilsRoulette(), this.plugin.modeles().get(this.machine.modele()),
+                    this.machine.profil(), this.plugin.settings().profilRouletteParDefaut());
+            return profil != null && caisse != null
+                    && caisse.disponible() >= Math.multiplyExact(this.machine.mise(), (long) profil.multiplicateurMax());
+        }
+        return null;
+    }
+
+    /** Clic sur « Comment ça marche » : l'explication du casino s'ouvre, avec le bouton qui revient régler cette machine. */
+    private void aide(Player joueur) {
+        if (!gere(joueur) || this.plugin.accueil() == null) {
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "navigation");
+        joueur.closeInventory();
+        this.plugin.accueil().expliquer(joueur, this.machine);
+    }
+
+    /** Clic sur « Boutique du casino » : la boutique, dont le bouton retour rouvre ce menu. */
+    private void boutique(Player joueur) {
+        if (!gere(joueur)) {
+            return;
+        }
+        if (this.plugin.boutique() == null) {
+            this.plugin.retours().avertir(joueur, Refus.INDISPONIBLE.cle(), Map.of());
+            return;
+        }
+        this.plugin.sons().jouer(joueur, "navigation");
+        new MenuBoutique(this.plugin, joueur, this::rouvrir).ouvrir(joueur);
     }
 
     @Override

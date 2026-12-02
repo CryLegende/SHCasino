@@ -277,6 +277,24 @@ public final class BaseDeDonnees implements AutoCloseable {
                     }
                     s.executeUpdate();
                 }
+                case Operation.AchatBoutique a -> {
+                    PreparedStatement s = requete(c, requetes, sql.ecrireAchat);
+                    s.setLong(1, a.id());
+                    s.setString(2, a.joueur().toString());
+                    s.setString(3, a.ile().toString());
+                    s.setString(4, couper(a.modele(), Sql.LARGEUR_MODELE));
+                    s.setLong(5, a.argent());
+                    s.setLong(6, a.points());
+                    s.setInt(7, a.eclats());
+                    s.setLong(8, a.date());
+                    s.executeUpdate();
+                }
+                case Operation.AccueilVu a -> {
+                    PreparedStatement s = requete(c, requetes, sql.ecrireAccueil);
+                    s.setString(1, a.joueur().toString());
+                    s.setLong(2, a.date());
+                    s.executeUpdate();
+                }
                 case Operation.MachineSupprimee m -> {
                     PreparedStatement s = requete(c, requetes, sql.supprimerMachine);
                     s.setLong(1, m.id());

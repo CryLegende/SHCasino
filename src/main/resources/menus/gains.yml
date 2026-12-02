@@ -24,6 +24,10 @@ boutons:
   suivant:
     case: 43
     objet: ARROW
+  # La boutique du casino, ouverte à tous depuis la fiche d'une machine
+  boutique:
+    case: 36
+    objet: EMERALD
   # Fermer la fiche
   fermer:
     case: 44

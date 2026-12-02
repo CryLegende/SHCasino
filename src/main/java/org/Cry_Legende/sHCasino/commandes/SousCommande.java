@@ -17,7 +17,8 @@ public enum SousCommande {
     CLOSE,
     PAUSE,
     RESUME,
-    FETE;
+    FETE,
+    ACCUEIL;
 
     /** Les deux gestes de {@code cashbox <joueur> <geste> <montant>}. */
     public static final List<String> GESTES_CAISSE = List.of("add", "remove");
@@ -63,7 +64,7 @@ public enum SousCommande {
 
     /**
      * Les mots que la complétion propose pour le dernier mot de {@code args} : les sous-commandes permises en première
-     * place, puis pour cashbox les joueurs ({@code joueurs}) et les deux gestes. Filtrés par ce qui est déjà tapé,
+     * place, puis pour cashbox les joueurs ({@code joueurs}) et les deux gestes, et pour accueil les joueurs. Filtrés par ce qui est déjà tapé,
      * sans tenir compte des majuscules.
      */
     public static List<String> completer(Predicate<String> aLaPermission, String[] args, List<String> joueurs) {
@@ -83,6 +84,8 @@ public enum SousCommande {
             choix = args.length == 2 ? joueurs : args.length == 3 ? GESTES_CAISSE : List.of();
         } else if (depuis(args[0]) == FETE && aLaPermission.test(FETE.permission()) && args.length == 2) {
             choix = paliers;
+        } else if (depuis(args[0]) == ACCUEIL && aLaPermission.test(ACCUEIL.permission()) && args.length == 2) {
+            choix = joueurs;
         } else {
             choix = List.of();
         }

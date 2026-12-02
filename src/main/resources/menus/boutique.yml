@@ -1,0 +1,37 @@
+# ======================================================================== #
+# Menu de la boutique du casino : un clic sur « Boutique du casino » dans le menu d'une machine ou sur sa fiche des gains
+# l'ouvre. Les textes sont dans messages.yml (menus.boutique), les prix et la limite dans config.yml (boutique). Cases de 0
+# (en haut à gauche) à lignes * 9 - 1 (en bas à droite). Une case par décoration de modeles.yml, dans l'ordre du fichier, sur
+# les cases de cases-articles (une décoration sans case n'est pas vendue).
+# ======================================================================== #
+
+lignes: 4
+fond: BLACK_STAINED_GLASS_PANE
+
+boutons:
+  # Ce qu'est la boutique, la limite, et ce qui permet ou empêche d'acheter maintenant
+  entete:
+    case: 4
+    objet: GOLD_INGOT
+  # Revient au menu d'où le joueur vient (le menu de la machine, ou sa fiche des gains)
+  retour:
+    case: 27
+    objet: ARROW
+  # Fermer le menu
+  fermer:
+    case: 35
+    objet: BARRIER
+
+# Les cases des décorations, de la première à la dernière : une plage « 10-16 » (de la case 10 à la case 16)
+cases-articles: "10-16"
+# Objet d'une décoration qui n'a pas le sien ci-dessous
+objet-article: GOLD_BLOCK
+# Objet de chaque décoration, par nom de modèle
+objets-articles:
+  casino_machine_classique: GOLD_BLOCK
+  casino_machine_compacte: COPPER_BLOCK
+  casino_table_roulette: RED_CONCRETE
+  casino_roulette_seule: BLACK_CONCRETE
+  casino_pile_ou_face: GOLD_NUGGET
+  casino_cascade_a: SEA_LANTERN
+  casino_cascade_b: ORANGE_CONCRETE

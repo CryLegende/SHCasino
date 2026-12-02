@@ -134,6 +134,14 @@ public abstract class Menu implements InventoryHolder {
         return objet;
     }
 
+    /** Un objet qui brille comme un objet enchanté, sans enchantement : il montre la prochaine étape d'un menu. */
+    public static ItemStack brillant(ItemStack objet) {
+        org.bukkit.inventory.meta.ItemMeta meta = objet.getItemMeta();
+        meta.setEnchantmentGlintOverride(true);
+        objet.setItemMeta(meta);
+        return objet;
+    }
+
     public void ouvrir(Player joueur) {
         joueur.openInventory(this.inventaire);
     }

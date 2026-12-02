@@ -8,6 +8,7 @@ import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.sous.ChargeurSous;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.jeux.sous.Symbole;
+import org.Cry_Legende.sHCasino.menus.ConfigBoutique;
 import org.Cry_Legende.sHCasino.menus.ConfigGains;
 import org.Cry_Legende.sHCasino.menus.ConfigMenu;
 import org.Cry_Legende.sHCasino.menus.ConfigPileOuFace;
@@ -40,13 +41,15 @@ import java.util.function.Function;
  * @param pileOuFace disposition des deux menus du Pile ou Face (menus/pile-ou-face.yml)
  * @param gains      disposition de la fiche des gains (menus/gains.yml)
  * @param profilsCascade profils de la Cascade, dans l'ordre de jeux/cascade.yml
+ * @param boutique   disposition du menu de la boutique du casino (menus/boutique.yml)
  */
 record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> profilsSous, List<Symbole> repos,
                Map<String, ProfilRoulette> profilsRoulette, Map<String, Modele> modeles, ConfigMenu menuProprietaire,
-               ConfigTapis tapis, ConfigPileOuFace pileOuFace, ConfigGains gains, Map<String, ProfilCascade> profilsCascade) {
+               ConfigTapis tapis, ConfigPileOuFace pileOuFace, ConfigGains gains, Map<String, ProfilCascade> profilsCascade,
+               ConfigBoutique boutique) {
 
     /**
-     * Lit les neuf fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
+     * Lit les dix fichiers de {@code dossier}, la copie du jar de config.yml, de messages.yml et des menus servant de valeurs
      * par défaut ({@code ressource} rend ce fichier du jar, ou {@code null}). Un profil de jeu refusé, un fichier de jeu
      * illisible ou un profil par défaut qui n'existe pas lève {@link ProfilInvalide}, dont le message nomme le fichier et
      * le profil, comme un profil de roulette par défaut qui ne tient pas sur la roue d'un modèle (le message nomme alors
@@ -101,8 +104,10 @@ record Contenu(Settings settings, Messages messages, Map<String, ProfilSous> pro
 
         ConfigGains gains = menu(dossier, ressource, ConfigGains.FICHIER, ConfigGains::lire);
 
+        ConfigBoutique boutique = menu(dossier, ressource, ConfigBoutique.FICHIER, ConfigBoutique::lire);
+
         return new Contenu(settings, messages, profilsSous, repos, profilsRoulette, modeles, menuProprietaire, tapis, pileOuFace,
-                gains, profilsCascade);
+                gains, profilsCascade, boutique);
     }
 
     /** Un fichier de menu du dossier, avec la copie du jar en valeurs par défaut ; une erreur lève une exception qui le nomme. */

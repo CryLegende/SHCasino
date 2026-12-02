@@ -21,6 +21,9 @@
 #                                   Caisse de l'île d'un joueur : la lire, y ajouter ou en retirer de la Monnaie.
 #   close                           Ferme la machine ou la roulette visée.
 #   pause | resume                  Coupe ou rouvre toutes les parties du serveur ; celles en cours se terminent.
+#   fete <palier>                   Joue la fête d'un palier sur la machine à sous ou la Cascade visée, sans argent.
+#   accueil <joueur>                Dit à un joueur qu'il a une machine de casino, avec le lien qui ouvre l'explication, tant qu'il ne
+#                                   l'a pas lue. À lancer depuis la console après avoir donné une machine (lot d'enchère, don du staff).
 #
 # Permissions :
 #   shcasino.play                   Jouer aux machines, aux roulettes et au Pile ou Face (tout le monde).
@@ -577,6 +580,59 @@ suivi:
   reconciliation: true
   # Attente après la mise en route du casino avant cette remise en ordre, le temps que SuperiorSkyblock2 charge ses îles, en ticks
   reconciliation-delai-ticks: 600
+
+# Boutique du casino : les décorations du casino (modeles.yml) s'achètent depuis le menu d'une machine ou sa fiche des gains. Le
+# joueur doit avoir une île et y gérer le casino (chef, ou droit d'île « Gérer le casino »). Un achat est tout payé ou rien : les
+# éclats, la Monnaie, puis les points de métier, puis la décoration est donnée ; ce qui échoue rend tout. Chaque achat est écrit
+# dans la table achats et dans le fichier « achats » de SHLogs. Les textes sont dans messages.yml (menus.boutique) et la
+# disposition dans menus/boutique.yml.
+boutique:
+  # Faux : la boutique s'ouvre mais ne vend plus rien
+  actif: true
+  # Ce que coûte une décoration. Un montant à 0 retire ce paiement du prix.
+  prix:
+    # Monnaie, écrite comme une mise (« 10 000 000 »)
+    argent: "10 000 000"
+    # Points de métier (SHJobs)
+    points: 500
+    # Éclats d'écho pris dans l'inventaire (2 304 au plus : un inventaire plein)
+    eclats: 3
+  eclat:
+    # L'objet des éclats ; seuls les objets simples comptent, sans nom, sans description, sans modèle ni donnée ajoutée
+    objet: ECHO_SHARD
+  # Limite glissante : un achat compte pendant cette durée à partir de sa date, le suivant est permis à la milliseconde où il en
+  # sort. Le joueur et son île ont chacun leur limite : un deuxième membre de l'île ne peut pas acheter pendant la durée de l'île.
+  limite:
+    # Durée, en heures (168 = 7 jours, 8 760 au plus)
+    duree-heures: 168
+    # Achats permis à un joueur pendant cette durée (0 = aucune limite)
+    par-joueur: 1
+    # Achats permis à une île pendant cette durée (0 = aucune limite)
+    par-ile: 1
+  # Les points de métier de SHJobs : le casino ne dépend pas de son code. Ils se lisent par PlaceholderAPI (sans lui, ou si le
+  # placeholder ne rend pas un nombre, le paiement en points compte comme manquant) et se prennent par une commande de la console.
+  # Ces trois réglages ne servent que si le prix demande des points.
+  points:
+    placeholder: "%shjobs_player_points%"
+    # Retire des points ({joueur}, {points}). SHJobs l'exécute au tick suivant.
+    commande: "shjobsadmin points remove {joueur} {points}"
+    # Rend les points quand l'achat n'aboutit pas après qu'ils ont été pris ({joueur}, {points})
+    remboursement: "shjobsadmin points give {joueur} {points}"
+    # Temps après lequel le casino relit les points pour dire à la console si la commande les a pris (le joueur ne peut pas
+    # acheter de nouveau en attendant), en ticks
+    verification-ticks: 5
+  livraison:
+    # Donne la décoration, telle que le fichier de BlockDisplayCreator la définit, sans l'attacher à une île ({modele}, {joueur})
+    commande: "blockdisplaycreator custom-block give {modele} {joueur} 1 silent"
+
+# Explication du casino : une fenêtre en quatre étapes, ouverte d'elle-même la première fois qu'un joueur pose une machine, par le
+# lien « Comment ça marche » de la ligne de bienvenue (/shcasino accueil) et par le livre du menu de la machine. Un joueur qui l'a
+# lue est noté en base (table accueil) : elle ne s'ouvre plus d'elle-même. Les textes sont dans messages.yml (dialogue.accueil).
+accueil:
+  # Temps entre la machine posée et l'ouverture de l'explication, en ticks (le temps que la pose se termine)
+  delai-pose-ticks: 10
+  # Temps pendant lequel le lien « Comment ça marche » du chat reste cliquable, en heures
+  lien-heures: 24
 
 # Sons, écrits « NOM;volume;hauteur ». NOM est un nom de son de Minecraft (ENTITY_VILLAGER_NO ou entity.villager.no),
 # la hauteur va de 0.5 à 2.

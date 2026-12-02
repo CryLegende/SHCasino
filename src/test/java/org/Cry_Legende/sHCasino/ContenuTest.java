@@ -27,7 +27,7 @@ class ContenuTest {
 
     static final List<String> FICHIERS = List.of("config.yml", "messages.yml", ChargeurSous.FICHIER, ChargeurRoulette.FICHIER, ChargeurCascade.FICHIER, Modeles.FICHIER,
             MenuProprietaire.FICHIER, MenuTapis.FICHIER, ConfigPileOuFace.FICHIER,
-            org.Cry_Legende.sHCasino.menus.ConfigGains.FICHIER);
+            org.Cry_Legende.sHCasino.menus.ConfigGains.FICHIER, org.Cry_Legende.sHCasino.menus.ConfigBoutique.FICHIER);
 
     static InputStream jar(String nom) {
         return ContenuTest.class.getResourceAsStream("/" + nom);

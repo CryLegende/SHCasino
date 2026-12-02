@@ -1,8 +1,11 @@
 package org.Cry_Legende.sHCasino;
 
+import org.Cry_Legende.sHCasino.boutique.LimitesAchats;
+import org.Cry_Legende.sHCasino.boutique.PrixBoutique;
 import org.Cry_Legende.sHCasino.jeux.cascade.Chemin;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
+import org.bukkit.Material;
 import org.bukkit.configuration.Configuration;
 import org.bukkit.configuration.ConfigurationSection;
 
@@ -53,6 +56,8 @@ import java.util.Set;
  * @param tension         la tension d'une machine à sous quand ses deux premiers rouleaux sont pareils, par gain possible
  * @param cascade         ce qui se voit et s'entend d'une Cascade : la bille, ses rebonds, les multiplicateurs sous les bacs
  * @param profilCascadeParDefaut le profil d'une Cascade neuve (jeux/cascade.yml)
+ * @param boutique        la boutique du casino : prix, limite par semaine, points de métier et livraison
+ * @param accueil         l'explication du casino que lit un nouveau propriétaire de machine
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -63,13 +68,48 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
                        Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks,
-                       Attente attente, Tension tension, Cascade cascade) {
+                       Attente attente, Tension tension, Cascade cascade, Boutique boutique, Accueil accueil) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
 
     /** Un son écrit « NOM;volume;hauteur ». */
     public record Son(String cle, float volume, float hauteur) {
+    }
+
+    /**
+     * La boutique du casino (section boutique) : les sept décorations s'y achètent d'un seul prix.
+     *
+     * @param actif    faux : la boutique s'ouvre mais ne vend rien
+     * @param prix     ce que coûte une décoration
+     * @param eclat    l'objet que les éclats du prix sont pris dans l'inventaire (un objet simple, sans nom ni description)
+     * @param limite   combien d'achats par joueur et par île, sur combien de temps
+     * @param points   les points de métier : comment les lire, les prendre et les rendre
+     * @param livraison la commande de la console qui donne la décoration ({modele} et {joueur})
+     */
+    public record Boutique(boolean actif, PrixBoutique prix, Material eclat, LimitesAchats.Fenetre limite, Points points,
+                           String livraison) {
+    }
+
+    /**
+     * Les points de métier de SHJobs (section boutique.points), lus par PlaceholderAPI et pris par une commande de la console :
+     * le casino ne dépend pas du code de SHJobs.
+     *
+     * @param placeholder        le placeholder qui rend les points du joueur
+     * @param commande           la commande qui retire des points ({joueur} et {points})
+     * @param remboursement      la commande qui les rend quand l'achat n'aboutit pas ({joueur} et {points})
+     * @param verificationTicks  temps après lequel le casino relit les points pour dire à la console si la commande les a pris
+     */
+    public record Points(String placeholder, String commande, String remboursement, int verificationTicks) {
+    }
+
+    /**
+     * L'explication du casino (section accueil).
+     *
+     * @param delaiPoseTicks temps entre la première machine posée par un joueur et l'ouverture de l'explication
+     * @param lienHeures     temps pendant lequel le lien « Comment ça marche » du chat reste cliquable
+     */
+    public record Accueil(int delaiPoseTicks, int lienHeures) {
     }
 
     /**
@@ -547,8 +587,61 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 booleen(c, "aveugler-pendant-dialogues"),
                 sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete,
                 booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c),
-                cascade(c, fete));
+                cascade(c, fete), boutique(c), new Accueil(entier(c, "accueil.delai-pose-ticks", 0, 200),
+                        entier(c, "accueil.lien-heures", 1, 720)));
     }
+
+    /** Les fragments qu'une commande de la boutique doit contenir pour que le casino y mette le joueur, les points ou le modèle. */
+    private static String commande(ConfigurationSection c, String cle, String... variables) {
+        String commande = texte(c, cle).trim();
+        if (commande.startsWith("/")) {
+            commande = commande.substring(1).trim();
+        }
+        if (commande.isEmpty()) {
+            throw new IllegalArgumentException(cle + " ne peut pas être vide");
+        }
+        for (String variable : variables) {
+            if (!commande.contains("{" + variable + "}")) {
+                throw new IllegalArgumentException(cle + " doit contenir {" + variable + "} (« " + commande + " » lu)");
+            }
+        }
+        return commande;
+    }
+
+    /**
+     * La section boutique : chaque nombre a ses bornes et la clé fautive est nommée. Un prix à 0 retire ce paiement ; les
+     * commandes des points de métier ne sont lues que si le prix en demande.
+     */
+    private static Boutique boutique(ConfigurationSection c) {
+        String b = "boutique.";
+        PrixBoutique prix = new PrixBoutique(montantOuZero(c, b + "prix.argent"), entier(c, b + "prix.points", 0),
+                entier(c, b + "prix.eclats", 0, ECLATS_MAX));
+        String ecrit = nonVide(c, b + "eclat.objet");
+        Material eclat = Material.matchMaterial(ecrit);
+        if (eclat == null || eclat == Material.AIR) {
+            throw new IllegalArgumentException(b + "eclat.objet écrit un objet inconnu « " + ecrit + " »");
+        }
+        LimitesAchats.Fenetre limite = new LimitesAchats.Fenetre(
+                entier(c, b + "limite.duree-heures", 1, LimitesAchats.DUREE_MAX_HEURES) * 3_600_000L,
+                entier(c, b + "limite.par-joueur", 0, ACHATS_MAX), entier(c, b + "limite.par-ile", 0, ACHATS_MAX));
+        int verification = entier(c, b + "points.verification-ticks", 1, 200);
+        Points points;
+        if (prix.points() > 0) {
+            points = new Points(nonVide(c, b + "points.placeholder"),
+                    commande(c, b + "points.commande", "joueur", "points"),
+                    commande(c, b + "points.remboursement", "joueur", "points"), verification);
+        } else {
+            points = new Points(texte(c, b + "points.placeholder").trim(), texte(c, b + "points.commande").trim(),
+                    texte(c, b + "points.remboursement").trim(), verification);
+        }
+        return new Boutique(booleen(c, b + "actif"), prix, eclat, limite, points,
+                commande(c, b + "livraison.commande", "modele", "joueur"));
+    }
+
+    /** Le plus d'éclats qu'un prix peut demander : un inventaire plein (36 cases de 64). */
+    public static final int ECLATS_MAX = 2_304;
+    /** Le plus d'achats par joueur ou par île que la limite peut permettre. */
+    public static final int ACHATS_MAX = 1_000;
 
     /** La section cascade : rythme, sons et textes sous les bacs ; chaque nombre a ses bornes, la clé fautive est nommée. */
     private static Cascade cascade(ConfigurationSection c, Fete fete) {
@@ -1012,6 +1105,18 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
 
     private static long montant(ConfigurationSection c, String cle) {
         return montant(cle, texte(c, cle));
+    }
+
+    /** Comme {@link #montant(ConfigurationSection, String)}, mais 0 est permis : le prix n'a alors pas ce paiement. */
+    private static long montantOuZero(ConfigurationSection c, String cle) {
+        String saisie = texte(c, cle);
+        long centimes;
+        try {
+            centimes = Prix.lire(saisie);
+        } catch (PrixInvalide e) {
+            throw new IllegalArgumentException(cle + " doit être un montant valable (« " + saisie + " » lu)");
+        }
+        return centimes;
     }
 
     private static long montant(String cle, String saisie) {

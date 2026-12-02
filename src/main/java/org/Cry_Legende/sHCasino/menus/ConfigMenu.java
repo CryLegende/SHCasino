@@ -84,6 +84,37 @@ public final class ConfigMenu {
         return new ConfigMenu(lignes, fond, separateur, Map.copyOf(cases), Map.copyOf(objets), Map.copyOf(options));
     }
 
+    /**
+     * Les cases d'une plage écrite « 10-16 » sous la clé {@code cle} : de la première à la dernière, bornes comprises. Refuse,
+     * en nommant la clé, une plage illisible, hors du menu ou qui passe sur la case d'un bouton de {@code boutons}.
+     */
+    public List<Integer> plage(String cle, String ecrit, List<String> boutons) {
+        String plage = ecrit == null ? "" : ecrit.trim();
+        int tiret = plage.indexOf('-', 1);
+        int debut;
+        int fin;
+        try {
+            debut = Integer.parseInt(plage.substring(0, tiret).trim());
+            fin = Integer.parseInt(plage.substring(tiret + 1).trim());
+        } catch (RuntimeException illisible) {
+            throw new IllegalArgumentException(cle + " écrit « " + plage + " », une plage comme 10-16 est attendue");
+        }
+        int taille = this.lignes * 9;
+        if (debut < 0 || fin < debut || fin >= taille) {
+            throw new IllegalArgumentException(cle + " écrit « " + plage + " », une plage va de 0 à " + (taille - 1));
+        }
+        List<Integer> cases = new java.util.ArrayList<>();
+        for (int i = debut; i <= fin; i++) {
+            for (String bouton : boutons) {
+                if (caseDe(bouton) == i) {
+                    throw new IllegalArgumentException(cle + " écrit « " + plage + " », la case " + i + " est déjà celle d'un bouton");
+                }
+            }
+            cases.add(i);
+        }
+        return List.copyOf(cases);
+    }
+
     public int lignes() {
         return this.lignes;
     }
