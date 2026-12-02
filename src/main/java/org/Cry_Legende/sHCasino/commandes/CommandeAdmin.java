@@ -6,15 +6,20 @@ import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.ile.AccesIle;
+import org.Cry_Legende.sHCasino.jeux.Tirage;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
+import org.Cry_Legende.sHCasino.jeux.cascade.ResultatCascade;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.machines.Vecteur;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.parties.JeuCascade;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
+import org.Cry_Legende.sHCasino.rendu.TrajetCascade;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.OfflinePlayer;
@@ -126,6 +131,10 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         }
         Machine machine = visee(joueur).orElse(null);
         Modele modele = machine == null ? null : this.plugin.modeles().get(machine.modele());
+        if (machine != null && modele != null && Modeles.CASCADE.equals(modele.jeu())) {
+            feteCascade(expediteur, joueur, machine, modele, palier);
+            return;
+        }
         if (machine == null || modele == null || !Modeles.MACHINE_A_SOUS.equals(modele.jeu())) {
             messages.envoyer(expediteur, "erreur.commande-pas-machine-a-sous");
             return;
@@ -186,6 +195,71 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         });
         try {
             this.plugin.planificateur().apres(JeuMachineASous.dureeEssai(modele, tirage.get(), settings.rouleaux(), tension), fete);
+        } catch (RuntimeException e) {
+            machine.occupee(false);
+        }
+    }
+
+    /**
+     * fete &lt;palier&gt; sur une Cascade : une bille d'essai, sans argent, sans record et sans ligne à l'île, qui tombe dans un
+     * bac dont le gain tombe dans ce palier (sa tension comprise) ; la fête du palier sort du bac à son arrivée. Sans bac dans
+     * ce palier, la fête seule, au seuil du palier (une mise et demie au moins), devant le premier bac.
+     */
+    private void feteCascade(CommandSender expediteur, Player joueur, Machine machine, Modele modele, Settings.Palier palier) {
+        Messages messages = this.plugin.messages();
+        if (machine.occupee()) {
+            messages.envoyer(expediteur, "erreur.partie-en-cours");
+            return;
+        }
+        Settings settings = this.plugin.settings();
+        ProfilCascade profil = JeuCascade.profil(this.plugin.profilsCascade(), machine.profil(), settings.profilCascadeParDefaut());
+        Optional<ResultatCascade> tirage = profil == null || modele.cascade() == null ? Optional.empty()
+                : JeuCascade.tiragePourPalier(profil, settings.fete(), palier.id(), Tirage.securise());
+        int centiemes = tirage.map(ResultatCascade::multiplicateurCentiemes).orElse(Math.max(150, palier.aPartirDeCentiemes()));
+        long gain = Math.multiplyExact(machine.mise(), (long) centiemes) / 100;
+        int bac = tirage.map(ResultatCascade::bac).orElse(0);
+        Map<String, String> v = Map.of("bac", String.valueOf(bac + 1), "gain", Prix.ecrire(gain), "mise", Prix.ecrire(machine.mise()),
+                "multiplicateur", JeuCascade.multiplicateur(centiemes));
+        String cle = messages.brut(JeuCascade.RESULTATS + "." + palier.id() + ".sous-titre", Map.of()).isEmpty()
+                ? JeuCascade.RESULTATS + ".gagne" : JeuCascade.RESULTATS + "." + palier.id();
+        Runnable fete = () -> {
+            machine.occupee(false);
+            if (machine.retiree()) {
+                return;
+            }
+            // comme une vraie partie : le titre attend le tick titre-apres-ticks de son palier
+            Runnable titre = () -> {
+                Player present = this.plugin.getServer().getPlayer(joueur.getUniqueId());
+                if (present != null) {
+                    this.plugin.retours().resultat(present, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
+                }
+            };
+            if (palier.titreApresTicks() <= 0) {
+                titre.run();
+            }
+            this.plugin.fete().lancer(machine, modele, joueur.getUniqueId(), palier, gain,
+                    tirage.map(ResultatCascade::combinaison).orElse("cascade:apercu"), palier.titreApresTicks() > 0 ? titre : null,
+                    this.plugin.renduCascade().lieuDeFete(machine, bac).orElse(null));
+        };
+        messages.envoyer(expediteur, "succes.commande-fete", Map.of("palier", palier.id(), "machine",
+                MenuProprietaire.nom(this.plugin, machine)));
+        if (tirage.isEmpty()) {
+            fete.run();
+            return;
+        }
+        // la bille tombe comme pour une partie : tension comprise, la fête vient à son arrivée
+        TrajetCascade.Trajet trajet = JeuCascade.trajet(modele, profil, tirage.get(), settings);
+        machine.occupee(true);
+        org.Cry_Legende.sHCasino.bdc.Animation.partie(machine.bloc(), modele, cle2 -> { }, e -> { });
+        this.plugin.renduCascade().lancer(machine, modele, profil, tirage.get(), trajet, rang -> {
+            TrajetCascade.Tension tension = trajet.tension();
+            if (tension != null && rang == tension.rangee()) {
+                this.plugin.fete().tension(machine, modele, tension.palier(), Math.max(1, tension.fin() - tension.debut()),
+                        this.plugin.renduCascade().pointDeLaBille(machine).orElse(null));
+            }
+        });
+        try {
+            this.plugin.planificateur().apres(JeuCascade.duree(modele, trajet), fete);
         } catch (RuntimeException e) {
             machine.occupee(false);
         }

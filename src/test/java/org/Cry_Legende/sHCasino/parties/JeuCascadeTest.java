@@ -53,7 +53,7 @@ class JeuCascadeTest {
         ProfilCascade normale = TrajetCascadeTest.profil("normale");
         Modele neon = TrajetCascadeTest.modeles().get("casino_cascade_a");
         ResultatCascade centre = TrajetCascadeTest.partie(normale, true, false, true, false, true, false, true, false);
-        int fin = JeuCascade.dureeEssai(neon, normale, centre, s);
+        int fin = JeuCascade.duree(neon, JeuCascade.trajet(neon, normale, centre, s));
         assertEquals(JeuCascade.trajet(neon, normale, centre, s).fin(), fin);
         assertTrue(fin > neon.dureeAnimationTicks(), "la bille tombe bien plus longtemps que le clic du modèle");
         Modele court = new Modele(neon.id(), neon.jeu(), neon.animation(), 500, neon.etiquetteHauteur(), List.of(), null, null, null,
@@ -63,7 +63,36 @@ class JeuCascadeTest {
         ProfilCascade risquee = TrajetCascadeTest.profil("risquee");
         ResultatCascade bord = TrajetCascadeTest.partie(risquee, new boolean[8]);
         ResultatCascade oscille = TrajetCascadeTest.partie(risquee, true, false, true, false, true, false, true, false);
-        assertTrue(JeuCascade.dureeEssai(neon, risquee, bord, s) > JeuCascade.dureeEssai(neon, risquee, oscille, s) + 20);
+        assertTrue(JeuCascade.duree(neon, JeuCascade.trajet(neon, risquee, bord, s))
+                > JeuCascade.duree(neon, JeuCascade.trajet(neon, risquee, oscille, s)) + 20);
+    }
+
+    /** L'aperçu du staff : une bille qui tombe dans un bac dont le gain atteint ce palier de fête, par un chemin au hasard. */
+    @Test void unApercuDePalierChoisitUnBacDeCePalierEtUnCheminQuiYMene() throws Exception {
+        Settings s = TrajetCascadeTest.reglages();
+        ProfilCascade risquee = TrajetCascadeTest.profil("risquee");
+        java.util.Random hasard = new java.util.Random(7);
+        for (int i = 0; i < 200; i++) {
+            ResultatCascade gros = JeuCascade.tiragePourPalier(risquee, s.fete(), "gros", hasard::nextInt).orElseThrow();
+            assertTrue(gros.bac() == 0 || gros.bac() == 8, "×27 est dans le palier gros (de ×20 à ×50)");
+            assertEquals(2700, gros.multiplicateurCentiemes());
+            // le chemin mène bien à ce bac : huit rebonds, autant à droite que son rang
+            int droites = 0;
+            for (boolean d : gros.droites()) {
+                droites += d ? 1 : 0;
+            }
+            assertEquals(gros.bac(), droites);
+        }
+        // le palier petit (de ×1 à ×5 exclu) : le bac le plus probable qui rend au moins la mise, ×1,1 (chance 10,94 %) avant ×4,3
+        ResultatCascade petit = JeuCascade.tiragePourPalier(risquee, s.fete(), "petit", hasard::nextInt).orElseThrow();
+        assertEquals(110, petit.multiplicateurCentiemes());
+        // un bac qui rend moins que la mise n'est jamais un palier ; aucun bac de la risquée dans beau (×5 à ×20)
+        assertTrue(JeuCascade.tiragePourPalier(risquee, s.fete(), "beau", hasard::nextInt).isEmpty());
+        assertTrue(JeuCascade.tiragePourPalier(risquee, s.fete(), "jackpot", hasard::nextInt).isEmpty());
+        assertTrue(JeuCascade.tiragePourPalier(risquee, s.fete(), "inconnu", hasard::nextInt).isEmpty());
+        // la normale (×11 au bord) a un beau gain
+        assertEquals(1100, JeuCascade.tiragePourPalier(TrajetCascadeTest.profil("normale"), s.fete(), "beau", hasard::nextInt)
+                .orElseThrow().multiplicateurCentiemes());
     }
 
     @Test void lesMultiplicateursSEcriventALaFrancaise() {

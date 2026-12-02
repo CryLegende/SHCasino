@@ -87,7 +87,7 @@ info:
   # {joueur}, {solde} = tout l'argent de la caisse, {reserve} = ce que les parties en cours retiennent, {disponible}
   commande-caisse: "&7Caisse de l'île de &f{joueur} &8• &7solde &e{solde} &8• &7réserve &e{reserve} &8• &7disponible &a{disponible}"
   # /shcasino fete sans palier. {paliers}
-  commande-emploi-fete: "&7Emploi &e/shcasino fete &7<&f{paliers}&7>, en regardant une machine à sous"
+  commande-emploi-fete: "&7Emploi &e/shcasino fete &7<&f{paliers}&7>, en regardant une machine à sous ou une Cascade"
   # Fin d'une partie perdue, dans le chat. Livrée muette : la perte se lit sous le viseur (resultat.perdu), une ligne par
   # partie perdue noierait le chat de qui enchaîne. « &7{symboles} &8• &7perdu » la ramène. {symboles} = les trois symboles
   partie-perdue: ""
@@ -148,7 +148,7 @@ erreur:
   commande-joueur-inconnu: "&c{joueur} &7n'est pas un joueur connu du serveur."
   # /shcasino fete. {palier}, {paliers}
   commande-palier-inconnu: "&7Aucun palier &c{palier}&7, choisis parmi &f{paliers}&7."
-  commande-pas-machine-a-sous: "&7Regarde une machine à sous pour voir sa fête."
+  commande-pas-machine-a-sous: "&7Regarde une machine à sous ou une Cascade pour voir sa fête."
   commande-sans-ile: "&c{joueur} &7n'a pas d'île."
   # {disponible} = ce que la caisse peut donner sans toucher aux parties en cours
   commande-caisse-insuffisante: "&7La caisse ne peut donner que &c{disponible}&7, le reste couvre les parties en cours."

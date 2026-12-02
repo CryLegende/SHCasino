@@ -1,5 +1,6 @@
 package org.Cry_Legende.sHCasino.rendu;
 
+import org.Cry_Legende.sHCasino.Settings;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -60,5 +61,38 @@ class EffetsTest {
         assertEquals(1800, Effets.centiemes(18_000_000, 1_000_000), "deux jetons dont un perdu : ×18");
         assertEquals(0, Effets.centiemes(0, 500_000));
         assertEquals(Integer.MAX_VALUE, Effets.centiemes(Long.MAX_VALUE / 10, 1), "jamais de dépassement");
+    }
+
+    // ---- une partie qui rend moins que la mise ----
+
+    /** Une fête a besoin d'un gain d'au moins la mise : la part qu'un bac de la Cascade rend n'est pas un gain. */
+    @Test
+    void seulUnGainQuiRendLaMiseEstGagne() {
+        assertFalse(Effets.gagne(0, 500_000), "rien");
+        assertFalse(Effets.gagne(200_000, 500_000), "×0,4 : une part de la mise");
+        assertFalse(Effets.gagne(499_999, 500_000), "un centime sous la mise");
+        assertTrue(Effets.gagne(500_000, 500_000), "×1 : la mise rendue est un gain, le palier le plus bas");
+        assertTrue(Effets.gagne(600_000, 500_000));
+    }
+
+    private static final Settings.Palier PALIER_GROS = new Settings.Palier("gros", 2000, 4, null, 1, 40, 14, 1, true, java.util.List.of(),
+            java.util.List.of());
+    private static final Settings.Palier PALIER_PETIT = new Settings.Palier("petit", 0, 2, null, 0.6, 10, 0, 0, false, java.util.List.of(),
+            java.util.List.of());
+
+    /** Le texte d'une Cascade vient de resultat-cascade : record, palier, ou gagne quand le palier n'a pas de texte. */
+    @Test
+    void lesTextesDUneCascadeSontCeuxDeResultatCascade() {
+        java.util.function.Predicate<String> tous = cle -> true;
+        java.util.function.Predicate<String> aucun = cle -> false;
+        assertEquals("resultat-cascade.gros", Effets.cleGain("resultat-cascade", PALIER_GROS, 13_500_000, 0, tous));
+        assertEquals("resultat-cascade.gagne", Effets.cleGain("resultat-cascade", PALIER_GROS, 13_500_000, 0, aucun), "palier sans texte");
+        assertEquals("resultat-cascade.record", Effets.cleGain("resultat-cascade", PALIER_PETIT, 600_000, 500_000, tous), "plus que le record");
+        assertEquals("resultat-cascade.gros", Effets.cleGain("resultat-cascade", PALIER_GROS, 13_500_000, 500_000, tous),
+                "un palier annoncé à l'île garde son texte");
+        assertEquals("resultat-cascade.gagne", Effets.cleGain("resultat-cascade", null, 500_000, 0, tous));
+        // la machine à sous garde ses propres clés
+        assertEquals("resultat.gros", Effets.cleGain(PALIER_GROS, 13_500_000, 0, tous));
+        assertEquals("resultat.record", Effets.cleGain(PALIER_PETIT, 600_000, 500_000, tous));
     }
 }

@@ -5,6 +5,8 @@ import org.Cry_Legende.sHCasino.SHCasino;
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.bdc.Animation;
 import org.Cry_Legende.sHCasino.jeux.ProfilJeu;
+import org.Cry_Legende.sHCasino.jeux.Tirage;
+import org.Cry_Legende.sHCasino.jeux.cascade.Chemin;
 import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.cascade.ResultatCascade;
 import org.Cry_Legende.sHCasino.machines.Jeu;
@@ -18,6 +20,7 @@ import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
 import java.util.Map;
+import java.util.Optional;
 import java.util.logging.Level;
 
 /**
@@ -95,18 +98,13 @@ public final class JeuCascade implements Jeu {
     }
 
     /** Le trajet de la bille de cette partie : calculé au clic pour sa durée, puis pour l'animer (le même, rien n'est tiré). */
-    static TrajetCascade.Trajet trajet(Modele modele, ProfilCascade profil, ResultatCascade tirage, Settings settings) {
+    public static TrajetCascade.Trajet trajet(Modele modele, ProfilCascade profil, ResultatCascade tirage, Settings settings) {
         return TrajetCascade.calculer(modele.cascade(), tirage, profil, settings.cascade(), settings.tension());
     }
 
     /** La durée d'une partie, du clic à sa fin : la bille posée et son bac pulsé, ou la fin de l'animation du modèle si elle dure plus. */
-    static int duree(Modele modele, TrajetCascade.Trajet trajet) {
+    public static int duree(Modele modele, TrajetCascade.Trajet trajet) {
         return Math.max(modele.dureeAnimationTicks(), trajet.fin());
-    }
-
-    /** La durée de la partie d'essai que le staff lance sur un modèle (/shcasino fete) : celle d'une vraie partie pour ce tirage. */
-    public static int dureeEssai(Modele modele, ProfilCascade profil, ResultatCascade tirage, Settings settings) {
-        return duree(modele, trajet(modele, profil, tirage, settings));
     }
 
     /**
@@ -116,6 +114,37 @@ public final class JeuCascade implements Jeu {
     public static ProfilCascade profil(Map<String, ProfilCascade> profils, String demande, String defaut) {
         ProfilCascade p = profils.get(demande);
         return p != null ? p : profils.get(defaut);
+    }
+
+    /**
+     * Une partie de ce profil dont le gain tombe dans ce palier de fête (pour l'aperçu du staff) : le bac le plus probable parmi
+     * ceux qui rendent au moins la mise et atteignent ce palier et pas le suivant, et un chemin au hasard qui y mène ; vide quand
+     * aucun bac du profil n'y tombe.
+     */
+    public static Optional<ResultatCascade> tiragePourPalier(ProfilCascade profil, Settings.Fete fete, String palier, Tirage tirage) {
+        int meilleur = -1;
+        for (int bac = 0; bac < Chemin.BACS; bac++) {
+            int centiemes = profil.multiplicateurCentiemes(bac);
+            Settings.Palier atteint = centiemes >= 100 ? fete.palier(centiemes) : null;
+            if (atteint != null && atteint.id().equals(palier) && (meilleur < 0 || profil.chance(bac) > profil.chance(meilleur))) {
+                meilleur = bac;
+            }
+        }
+        if (meilleur < 0) {
+            return Optional.empty();
+        }
+        // les rebonds à droite posés en tête, puis mélangés : chaque chemin du bac a la même chance
+        boolean[] droites = new boolean[Chemin.RANGEES];
+        for (int i = 0; i < meilleur; i++) {
+            droites[i] = true;
+        }
+        for (int i = droites.length - 1; i > 0; i--) {
+            int j = tirage.entier(i + 1);
+            boolean garde = droites[i];
+            droites[i] = droites[j];
+            droites[j] = garde;
+        }
+        return Optional.of(new ResultatCascade(droites, meilleur, profil.multiplicateurCentiemes(meilleur)));
     }
 
     @Override
