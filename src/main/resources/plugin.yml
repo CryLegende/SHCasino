@@ -3,7 +3,7 @@ version: '${project.version}'
 main: org.Cry_Legende.sHCasino.SHCasino
 api-version: '1.21'
 author: Cry_Legende
-description: "Machines à sous, roulettes et Pile ou Face en décorations, jouées par les visiteurs des îles."
+description: "Machines à sous, roulettes, Pile ou Face et Cascades en décorations, jouées par les visiteurs des îles."
 # Vault : argent des joueurs et des caisses ; SuperiorSkyblock2 : privilège et propriétaire d'île ;
 # BlockDisplayCreator : décorations des machines et des roulettes ; SHLogs : journal des parties.
 softdepend: [SuperiorSkyblock2, BlockDisplayCreator, Vault, SHLogs]
@@ -19,7 +19,7 @@ commands:
 
 permissions:
   shcasino.play:
-    description: Jouer aux machines à sous, aux roulettes et au Pile ou Face des îles.
+    description: Jouer aux machines à sous, aux roulettes, au Pile ou Face et aux Cascades des îles.
     default: true
   shcasino.admin:
     description: Toutes les sous-commandes de /shcasino.

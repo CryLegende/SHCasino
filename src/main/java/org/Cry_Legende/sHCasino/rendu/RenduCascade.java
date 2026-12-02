@@ -439,8 +439,12 @@ public final class RenduCascade implements Listener {
             for (int[] moment : FeteCalculs.pulsations(bacs.pulsations(), bacs.pulsationTicks())) {
                 pulsations.add(new int[]{trajet.bac() + moment[0], moment[1]});
             }
-            this.chutes.put(machine.id(), new Chute(machine.id(), vue, places, ticks, trajet, resultat.bac(), apresRebond,
-                    this.horloge, pulsations));
+            Chute chute = new Chute(machine.id(), vue, places, ticks, trajet, resultat.bac(), apresRebond, this.horloge, pulsations);
+            this.chutes.put(machine.id(), chute);
+            // la première place part tout de suite, les suivantes à chaque tick du minuteur
+            if (avancer(chute, 0)) {
+                this.chutes.remove(machine.id(), chute);
+            }
             reveiller();
         } catch (RuntimeException e) {
             signalerBille("bille de la Cascade " + machine.id() + " pas lâchée, la partie se joue sans", e);
