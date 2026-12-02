@@ -57,4 +57,27 @@ class RoutageTest {
     void unJeuSansMoteurResteUneDecoration() {
         assertEquals(Routage.Action.DECORATION, d(true, true, Role.VISITEUR, true, false, false));
     }
+
+    static Routage.Action membres(Role role, boolean ouverte, boolean jeu, boolean accroupi) {
+        return Routage.decider(new Routage.Situation(true, true, role, ouverte, jeu, accroupi, true));
+    }
+
+    /** Pile ou Face, membres-jouent : le membre et le gestionnaire jouent sur une table ouverte comme un visiteur. */
+    @Test
+    void surUnJeuOuLesMembresJouentLesMembresJouent() {
+        assertEquals(Routage.Action.JOUER, membres(Role.MEMBRE, true, true, false));
+        assertEquals(Routage.Action.FICHE_GAINS, membres(Role.MEMBRE, true, true, true));
+        assertEquals(Routage.Action.JOUER, membres(Role.GESTIONNAIRE, true, true, false), "son menu de joueur mène à celui de la table");
+        assertEquals(Routage.Action.FICHE_GAINS, membres(Role.GESTIONNAIRE, true, true, true));
+        assertEquals(Routage.Action.JOUER, membres(Role.VISITEUR, true, true, false));
+    }
+
+    /** Fermée ou sans moteur, rien ne change : le gestionnaire a son menu, les autres une décoration. */
+    @Test
+    void surUnJeuOuLesMembresJouentUneTableFermeeResteAuGestionnaire() {
+        assertEquals(Routage.Action.MENU_PROPRIETAIRE, membres(Role.GESTIONNAIRE, false, true, false));
+        assertEquals(Routage.Action.MENU_PROPRIETAIRE, membres(Role.GESTIONNAIRE, true, false, false));
+        assertEquals(Routage.Action.DECORATION, membres(Role.MEMBRE, false, true, false));
+        assertEquals(Routage.Action.DECORATION, membres(Role.MEMBRE, true, false, false));
+    }
 }

@@ -31,6 +31,7 @@ permissions:
       shcasino.admin.close: true
       shcasino.admin.pause: true
       shcasino.admin.resume: true
+      shcasino.admin.fete: true
   shcasino.admin.reload:
     description: /shcasino reload, recharge les fichiers de configuration.
     default: op
@@ -48,4 +49,7 @@ permissions:
     default: op
   shcasino.admin.resume:
     description: /shcasino resume, rouvre les parties.
+    default: op
+  shcasino.admin.fete:
+    description: /shcasino fete <palier>, joue la fête d'un palier sur la machine à sous visée, sans argent.
     default: op

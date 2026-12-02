@@ -52,7 +52,7 @@ final class FauxJoueur {
 
     /** La lecture qui note dans ce faux joueur le son demandé : à donner à {@link Sons} à la place de celle de Minecraft. */
     Sons.Lecture lecture(String son) {
-        return (j, volume, hauteur) -> {
+        return (j, lieu, volume, hauteur) -> {
             if (j == this.joueur) {
                 this.sons.add(new Entendu(son, volume, hauteur));
             }

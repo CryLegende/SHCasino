@@ -455,7 +455,7 @@ class MessagesTest {
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("symboles", "Diamant Diamant Diamant", "multiplicateur", "5", "gain", "25 000",
                 "joueur", "LAPRAI", "machine", "La Chance");
-        for (String issue : List.of("perdu", "gagne", "record", "gros-gain")) {
+        for (String issue : List.of("perdu", "gagne", "record", "petit", "beau", "gros", "jackpot")) {
             for (String partie : List.of("titre", "sous-titre")) {
                 String cle = "resultat." + issue + "." + partie;
                 assertTrue(livre.isString(cle), cle + " livrée");

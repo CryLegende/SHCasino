@@ -43,6 +43,8 @@ final class Paquets {
     private final MethodHandle newVec3;
     private final MethodHandle newPositionMoveRotation;
     private final MethodHandle newTeleport;
+    /** L'événement d'une entité (le feu d'artifice qui éclate) ; null quand le serveur n'a pas ce paquet. */
+    private final MethodHandle newEvent;
 
     Paquets() throws ReflectiveOperationException {
         MethodHandles.Lookup lookup = MethodHandles.lookup();
@@ -97,6 +99,35 @@ final class Paquets {
         this.newVec3 = point;
         this.newPositionMoveRotation = position;
         this.newTeleport = teleport;
+
+        MethodHandle evenement = null;
+        try {
+            evenement = lookup.findConstructor(Class.forName(packets + "ClientboundEntityEventPacket"),
+                    MethodType.methodType(void.class, entity, byte.class));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError absent) {
+            evenement = null;
+        }
+        this.newEvent = evenement;
+    }
+
+    /** Vrai quand une entité montrée peut recevoir un événement ({@link #evenement}). */
+    boolean evenements() {
+        return this.newEvent != null;
+    }
+
+    /**
+     * L'événement {@code statut} de cette entité construite, pour l'entité montrée sous son propre numéro (17 : un feu
+     * d'artifice éclate). Seulement quand {@link #evenements()}.
+     */
+    Object evenement(Entity entite, byte statut) {
+        if (this.newEvent == null) {
+            throw new IllegalStateException("le serveur n'a pas le paquet des événements d'entité");
+        }
+        try {
+            return this.newEvent.invoke(this.entityHandle.invoke(entite), statut);
+        } catch (Throwable e) {
+            throw echec(e);
+        }
     }
 
     /** Vrai quand une entité montrée peut être déplacée ({@link #deplacement}). */
@@ -109,11 +140,16 @@ final class Paquets {
      * {@code teleport_duration} ticks, la durée que portent ses données. Seulement quand {@link #deplacements()}.
      */
     Object deplacement(int id, double x, double y, double z) {
+        return deplacement(id, x, y, z, 0f, 0f);
+    }
+
+    /** Comme {@link #deplacement(int, double, double, double)}, l'entité tournée de ce lacet et de ce tangage (le client y glisse aussi). */
+    Object deplacement(int id, double x, double y, double z, float yaw, float pitch) {
         if (this.newTeleport == null) {
             throw new IllegalStateException("le serveur n'a pas les paquets de déplacement");
         }
         try {
-            Object position = this.newPositionMoveRotation.invoke(this.newVec3.invoke(x, y, z), this.noMotion, 0f, 0f);
+            Object position = this.newPositionMoveRotation.invoke(this.newVec3.invoke(x, y, z), this.noMotion, yaw, pitch);
             return this.newTeleport.invoke(id, position, Set.of(), false);
         } catch (Throwable e) {
             throw echec(e);

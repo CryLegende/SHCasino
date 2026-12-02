@@ -9,6 +9,7 @@ import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.machines.Jeu;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.menus.MenuGains;
 import org.Cry_Legende.sHCasino.machines.Reperes;
 import org.bukkit.World;
@@ -60,8 +61,10 @@ public final class Aiguillage implements Listener {
         Role role = modele == null ? null : this.plugin.acces().role(joueur, machine.ile()).orElse(null);
         // le jeu gardé sur la machine, le même que celui de son retrait (modeles.yml rechargé à chaud ne les sépare pas)
         Optional<Jeu> jeu = modele == null ? Optional.empty() : this.plugin.jeux().du(machine, modele.jeu());
+        boolean membresJouent = modele != null && Modeles.PILE_OU_FACE.equals(modele.jeu())
+                && this.plugin.settings().pileOuFace().membresJouent();
         Routage.Action action = Routage.decider(new Routage.Situation(pret, modele != null, role,
-                machine != null && machine.ouverte(), jeu.isPresent(), clic.accroupi()));
+                machine != null && machine.ouverte(), jeu.isPresent(), clic.accroupi(), membresJouent));
         switch (action) {
             case INDISPONIBLE -> this.plugin.retours().refus(joueur, Refus.INDISPONIBLE, Map.of());
             case DECORATION -> Animation.decoration(clic.bloc(), clic.interaction(), e -> this.plugin.getLogger().log(Level.WARNING,

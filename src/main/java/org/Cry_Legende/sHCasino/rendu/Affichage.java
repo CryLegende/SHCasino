@@ -232,6 +232,12 @@ public final class Affichage implements Listener {
             envoyerAuChunk(vue, vue.apparition);
         }
         try {
+            // la fête d'une partie d'avant lâche les symboles : ils reprennent leur taille avant de tourner
+            this.plugin.fete().arreterSymboles(machine);
+        } catch (RuntimeException e) {
+            // la fête se signale elle-même ; les rouleaux tournent quand même
+        }
+        try {
             List<Symbole> symboles = profil.symboles();
             int[] depart = new int[ROULEAUX];
             Symbole[] fin = new Symbole[ROULEAUX];
@@ -435,6 +441,37 @@ public final class Affichage implements Listener {
         boolean couverte = ileAuRepos ? lu.couverte() : avant == null || avant.couverte();
         return couverte == lu.couverte() ? lu : new Etiquette.Etat(lu.ouverte(), lu.nom(), lu.mise(),
                 lu.multiplicateurMaxCentiemes(), couverte);
+    }
+
+    /**
+     * Fil du serveur : les symboles de cette machine tels qu'une fête les fait grossir et briller (leurs affichages de
+     * travail, leurs numéros et leur taille de repos) ; vide quand la machine n'a pas de vue.
+     */
+    public Optional<Fete.Symboles> symboles(Machine machine) {
+        FilPrincipal.verifier("symboles d'une machine pour sa fête");
+        Vue vue = this.vues.get(machine.id());
+        if (vue == null) {
+            return Optional.empty();
+        }
+        float[] echelles = new float[ROULEAUX];
+        for (int i = 0; i < ROULEAUX; i++) {
+            echelles[i] = vue.poses[i].echelle();
+        }
+        return Optional.of(new Fete.Symboles(vue.rouleaux, Arrays.copyOf(vue.ids, ROULEAUX), echelles));
+    }
+
+    /** Le lacet de cette machine lu chez BDC ; vide quand elle n'a pas de vue. Sur n'importe quel fil. */
+    public Optional<Double> lacet(Machine machine) {
+        Vue vue = this.vues.get(machine.id());
+        return vue == null ? Optional.empty() : Optional.of(vue.lacet);
+    }
+
+    /** Fil du serveur : la fête a remis les symboles au repos, l'apparition se refait (qui reçoit le chunk les voit ainsi). */
+    void apparitionARefaire(long machine) {
+        Vue vue = this.vues.get(machine);
+        if (vue != null && !this.arrete) {
+            vue.apparition = apparition(vue);
+        }
     }
 
     /**

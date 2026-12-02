@@ -102,8 +102,152 @@ retour:
   maximum: 97.5
 
 gros-gain:
-  # Un gain d'au moins ce multiple de la mise est un gros gain (son, particules et message dans l'île)
+  # Roulette : un gain d'au moins ce multiple de ses jetons est un gros gain (son, particules et message dans l'île). Les
+  # machines à sous ont leurs paliers dans fete.paliers.
   multiplicateur: 20
+
+# Fête d'une partie gagnée à la machine à sous, plus grande à mesure que le gain grandit. Chaque palier vaut à partir de son
+# multiple de la mise (a-partir-de, gain compris : 1.5 = une mise et demie) ; le plus haut atteint compte, et on peut en
+# ajouter ou en retirer. Ses textes sont dans messages.yml : resultat.<palier> sous le viseur du gagnant (un palier sans
+# texte reprend resultat.gagne) et fete.bandeau.<palier> au-dessus de la machine. Un nouveau record de la machine remplace
+# le titre d'un palier sans annonce à l'île. Une nouvelle partie sur la machine arrête la fête de ses symboles ; le bandeau,
+# les pièces et les feux finissent.
+fete:
+  # Distance en blocs à laquelle les joueurs voient et entendent la fête
+  distance: 24
+  paliers:
+    petit:
+      # Multiple de la mise à partir duquel ce palier vaut (0 = tout gain)
+      a-partir-de: 0
+      # Combien de fois les symboles gagnants grossissent puis reviennent (0 = jamais)
+      pulsations: 2
+      # Contour lumineux des symboles gagnants pendant leurs pulsations, écrit #RRGGBB (vide = aucun)
+      lueur: ""
+      # Taille du gain écrit en grand au-dessus de la machine (0 = pas de bandeau)
+      bandeau: 0.6
+      # Temps que met le gain du bandeau à monter de 0 jusqu'au gain, en ticks (0 = tout de suite)
+      compteur-ticks: 10
+      # Pièces qui jaillissent de la machine puis volent vers le gagnant
+      pieces: 0
+      # Feux d'artifice au-dessus de la machine
+      feux: 0
+      # La ligne info.gros-gain-ile (messages.yml) aux joueurs présents sur l'île
+      annonce-ile: false
+      # Particules aux symboles gagnants, « NOM;nombre;écart x;écart y;écart z;vitesse » (une particule de Minecraft qui
+      # ne demande ni couleur ni objet)
+      particules:
+        - "HAPPY_VILLAGER;8;0.35;0.12;0.05;0"
+      # Sons de la fête, « tick:NOM;volume;hauteur », le tick compté depuis l'arrêt du dernier rouleau, entendus depuis la
+      # machine par les joueurs proches
+      sons:
+        - "0:BLOCK_NOTE_BLOCK_CHIME;0.7;1.19"
+        - "3:BLOCK_NOTE_BLOCK_CHIME;0.7;1.59"
+    beau:
+      a-partir-de: 5
+      pulsations: 3
+      lueur: "#FFD54A"
+      bandeau: 0.8
+      compteur-ticks: 20
+      pieces: 6
+      feux: 0
+      annonce-ile: false
+      particules:
+        - "WAX_ON;14;0.4;0.2;0.05;0.6"
+      sons:
+        - "0:BLOCK_NOTE_BLOCK_CHIME;0.8;1.0"
+        - "3:BLOCK_NOTE_BLOCK_CHIME;0.8;1.26"
+        - "6:BLOCK_NOTE_BLOCK_CHIME;0.8;1.5"
+        - "9:ENTITY_PLAYER_LEVELUP;0.6;1.2"
+    gros:
+      a-partir-de: 20
+      pulsations: 4
+      lueur: "#FFAA00"
+      bandeau: 1
+      compteur-ticks: 40
+      pieces: 14
+      feux: 1
+      annonce-ile: true
+      particules:
+        - "TOTEM_OF_UNDYING;24;0.35;0.5;0.2;0.12"
+        - "FIREWORK;20;0.3;0.4;0.2;0.04"
+      sons:
+        - "0:UI_TOAST_CHALLENGE_COMPLETE;0.8;1.0"
+    jackpot:
+      a-partir-de: 50
+      pulsations: 6
+      lueur: "#FFFF55"
+      bandeau: 1.3
+      compteur-ticks: 60
+      pieces: 24
+      feux: 3
+      annonce-ile: true
+      particules:
+        - "TOTEM_OF_UNDYING;40;0.4;0.6;0.25;0.15"
+        - "END_ROD;24;0.45;0.5;0.2;0.04"
+      sons:
+        - "0:UI_TOAST_CHALLENGE_COMPLETE;1.0;1.0"
+        - "0:BLOCK_BELL_USE;1.0;0.8"
+        - "8:BLOCK_BELL_USE;1.0;1.0"
+        - "16:BLOCK_BELL_USE;1.0;1.2"
+  # Taille d'un symbole gagnant au plus fort d'une pulsation, en multiple de sa taille (de 1 à 2)
+  pulsation-echelle: 1.3
+  # Durée d'une pulsation, grossir puis revenir, en ticks
+  pulsation-ticks: 6
+  bandeau:
+    # Hauteur du bandeau au-dessus de l'étiquette de la machine, en blocs
+    hauteur: 0.55
+    # Temps que le bandeau reste une fois le gain compté, en ticks
+    tenue-ticks: 30
+    # Fond du bandeau, écrit #AARRGGBB
+    fond: "#70000000"
+  compteur:
+    # Le gain du bandeau change tous les ce nombre de ticks pendant qu'il compte
+    pas-ticks: 2
+    # Son de chaque pas du compte, au gagnant seul ; sa hauteur monte jusqu'à hauteur-fin à la fin du compte
+    son: "BLOCK_NOTE_BLOCK_HAT;0.35;1.0"
+    hauteur-fin: 2
+  pieces:
+    # Objet de Minecraft que montre une pièce
+    objet: "minecraft:gold_nugget"
+    # Taille d'une pièce, 1 = un bloc
+    taille: 0.4
+    # Les pièces sortent une à une pendant ce temps, en ticks
+    etalement-ticks: 8
+    # Temps du saut d'une pièce, de la machine jusqu'au sol, en ticks
+    saut-ticks: 12
+    # Élan d'une pièce vers l'avant, en blocs par tick (chaque pièce en prend de 60 à 100 %)
+    elan: 0.11
+    # Élan vers le haut, en blocs par tick (de 70 à 100 %)
+    montee: 0.3
+    # Écart sur les côtés, en blocs par tick au plus
+    ecart: 0.06
+    # Temps de pose au sol avant de voler vers le gagnant, en ticks (chaque pièce attend de 0 à ce temps)
+    pose-ticks: 6
+    # Temps du vol d'une pièce jusqu'au gagnant, en ticks ; un gagnant parti ou trop loin, ses pièces s'effacent au sol
+    vol-ticks: 8
+    # Une pièce change de place tous les ce nombre de ticks, le client glisse d'une place à la suivante
+    pas-ticks: 2
+    # Son d'une pièce qui arrive au gagnant (une fois par tick au plus), sa hauteur variant un peu d'une pièce à l'autre
+    son: "ENTITY_EXPERIENCE_ORB_PICKUP;0.4;1.0"
+  feux:
+    # Forme des feux : BALL, BALL_LARGE, STAR, BURST ou CREEPER (BALL_LARGE couvre l'écran de qui est devant la machine)
+    forme: BALL
+    # Couleurs des étoiles, écrites #RRGGBB
+    couleurs:
+      - "#FFD700"
+      - "#FFAA00"
+      - "#FFF4B0"
+    # Couleurs vers lesquelles elles s'éteignent, écrites #RRGGBB (vide = aucune)
+    fondus:
+      - "#FFFFFF"
+    # Une traînée derrière chaque étoile
+    traine: true
+    # Les étoiles scintillent
+    scintillement: true
+    # Écart entre deux feux, en ticks
+    ecart-ticks: 8
+    # Hauteur des feux au-dessus de l'étiquette de la machine, en blocs
+    hauteur: 2
 
 roulette:
   # Durée de la prise des mises avant « Rien ne va plus », en secondes
@@ -159,6 +303,10 @@ pile-ou-face:
     - 10
   # Commission d'une table neuve (une de celles ci-dessus)
   commission-par-defaut: 5
+  # Les membres de l'île, le chef compris, défient et relèvent les duels des tables de leur île, contre un visiteur ou entre
+  # eux ; la commission va quand même dans la caisse de l'île. Un clic sur une table ouverte ouvre alors le menu du duel à
+  # tout le monde, et qui gère le casino y trouve un bouton vers le menu de la table. false = seuls les visiteurs jouent.
+  membres-jouent: true
   # Temps qu'un duel ouvert attend un adversaire avant d'être annulé (la mise revient), en secondes
   attente-secondes: 60
   # Temps du résultat affiché avant qu'un nouveau duel puisse s'ouvrir sur la table, en secondes
@@ -236,9 +384,9 @@ sons:
   lancement: "BLOCK_LEVER_CLICK;0.8;0.9"
   # Arrêt d'un rouleau
   arret-rouleau: "BLOCK_NOTE_BLOCK_HAT;0.7;1.4"
-  # Partie gagnée
+  # Partie gagnée (roulette, Pile ou Face ; une machine à sous joue les sons du palier de son gain, fete.paliers)
   gain: "ENTITY_PLAYER_LEVELUP;0.7;1.2"
-  # Gros gain
+  # Gros gain à la roulette, entendu par les joueurs proches
   gros-gain: "UI_TOAST_CHALLENGE_COMPLETE;0.8;1.0"
   # Partie perdue
   perte: "BLOCK_NOTE_BLOCK_BASS;0.5;0.8"

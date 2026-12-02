@@ -140,8 +140,8 @@ public final class Duels {
     /**
      * @param ecritureSaine faux quand une mise ne pourrait pas s'écrire (elle est alors refusée avant tout) : le même que celui
      *                      des machines à sous
-     * @param visiteur      (joueur, île) : vrai quand le joueur peut jouer là (un visiteur, ni membre ni gestionnaire de l'île) ;
-     *                      relu à chaque ouverture et à chaque acceptation
+     * @param visiteur      (joueur, île) : vrai quand le joueur peut jouer là (un visiteur, ou un membre de l'île quand
+     *                      pile-ou-face.membres-jouent le permet) ; relu à chaque ouverture et à chaque acceptation
      * @param journal       lignes pour la console (le joueur n'en voit rien)
      */
     public Duels(Caisses caisses, PorteMonnaie argent, GainsDus gains, Planificateur planificateur, Tirage tirage,

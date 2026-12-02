@@ -7,6 +7,7 @@ import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.duel.Duel;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.duel.Partage;
+import org.Cry_Legende.sHCasino.ile.Role;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
@@ -27,10 +28,11 @@ import java.util.UUID;
 import java.util.logging.Level;
 
 /**
- * Le menu d'un visiteur sur une table de Pile ou Face, un par joueur qui le regarde (menus/pile-ou-face.yml, textes dans
+ * Le menu d'un joueur sur une table de Pile ou Face, un par joueur qui le regarde (menus/pile-ou-face.yml, textes dans
  * messages.yml, menus.pile-ou-face). Il suit le duel de la table, relu à chaque dessin : au repos (CHOIX) il propose les mises
  * que le propriétaire a activées et les deux côtés ; devant le duel ouvert d'un autre (ACCEPTER) il propose de le relever ;
- * devant son propre duel (MIEN) il propose de l'annuler. Un clic refusé écrit sa raison en tête de l'infobulle du bouton cliqué,
+ * devant son propre duel (MIEN) il propose de l'annuler. Qui gère le casino de l'île y trouve en plus le bouton « Gérer la
+ * table », vers le menu de la table. Un clic refusé écrit sa raison en tête de l'infobulle du bouton cliqué,
  * jusqu'au clic suivant ; un duel pris entre-temps redessine le menu dans son nouveau mode, la raison sur l'en-tête.
  *
  * <p>Les clics passent d'abord sur le fil du serveur : l'argent et les duels ne se touchent que là. Chaque clic revérifie
@@ -141,6 +143,29 @@ public final class MenuPileOuFace extends Menu {
         }
         poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.pile-ou-face.fermer.nom", Map.of()),
                 List.of()), e -> e.getWhoClicked().closeInventory());
+        if (gere()) {
+            poser(c.caseDe("gerer"), objetSimple(c.objet("gerer", "objet"), t.texte("menus.pile-ou-face.gerer.nom", Map.of()),
+                    t.lignes("menus.pile-ou-face.gerer.description", Map.of())), e -> gerer((Player) e.getWhoClicked()));
+        }
+    }
+
+    /** Vrai quand celui qui regarde ce menu gère le casino de l'île de la table (le chef, ou un membre qui en a le droit). */
+    private boolean gere() {
+        Player present = this.plugin.getServer().getPlayer(this.joueur);
+        return present != null && this.plugin.acces().role(present, this.table.ile()).orElse(null) == Role.GESTIONNAIRE;
+    }
+
+    /** Bouton « Gérer la table » : le menu de la table, s'il la gère encore ; sinon ce menu se redessine sans le bouton. */
+    private void gerer(Player cliqueur) {
+        if (!this.plugin.pret() || this.table.retiree()) {
+            cliqueur.closeInventory();
+            return;
+        }
+        if (!gere()) {
+            dessiner();
+            return;
+        }
+        this.plugin.ouvrirMenuProprietaire(cliqueur, this.table);
     }
 
     /** L'en-tête seul : une seconde du décompte de plus. Un changement de mode redessine tout. */

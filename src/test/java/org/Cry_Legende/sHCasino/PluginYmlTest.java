@@ -38,11 +38,11 @@ class PluginYmlTest {
                 .collect(Collectors.toMap(Permission::getName, p -> p));
         assertEquals(PermissionDefault.TRUE, permissions.get(Permissions.JOUER).getDefault());
         assertEquals(PermissionDefault.OP, permissions.get(Permissions.ADMIN).getDefault());
-        for (String sous : List.of("reload", "info", "cashbox", "close", "pause", "resume")) {
+        for (String sous : List.of("reload", "info", "cashbox", "close", "pause", "resume", "fete")) {
             Permission p = permissions.get(Permissions.ADMIN + "." + sous);
             assertEquals(PermissionDefault.OP, p.getDefault(), sous);
             assertTrue(permissions.get(Permissions.ADMIN).getChildren().containsKey(p.getName()), sous);
         }
-        assertEquals(8, permissions.size());
+        assertEquals(9, permissions.size());
     }
 }

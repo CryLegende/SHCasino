@@ -16,7 +16,8 @@ public enum SousCommande {
     CASHBOX,
     CLOSE,
     PAUSE,
-    RESUME;
+    RESUME,
+    FETE;
 
     /** Les deux gestes de {@code cashbox <joueur> <geste> <montant>}. */
     public static final List<String> GESTES_CAISSE = List.of("add", "remove");
@@ -66,6 +67,11 @@ public enum SousCommande {
      * sans tenir compte des majuscules.
      */
     public static List<String> completer(Predicate<String> aLaPermission, String[] args, List<String> joueurs) {
+        return completer(aLaPermission, args, joueurs, List.of());
+    }
+
+    /** Comme {@link #completer(Predicate, String[], List)}, avec pour fete les paliers de la fête ({@code paliers}). */
+    public static List<String> completer(Predicate<String> aLaPermission, String[] args, List<String> joueurs, List<String> paliers) {
         if (args.length == 0) {
             return List.of();
         }
@@ -75,6 +81,8 @@ public enum SousCommande {
             choix = permises(aLaPermission).stream().map(SousCommande::nom).toList();
         } else if (depuis(args[0]) == CASHBOX && aLaPermission.test(CASHBOX.permission())) {
             choix = args.length == 2 ? joueurs : args.length == 3 ? GESTES_CAISSE : List.of();
+        } else if (depuis(args[0]) == FETE && aLaPermission.test(FETE.permission()) && args.length == 2) {
+            choix = paliers;
         } else {
             choix = List.of();
         }

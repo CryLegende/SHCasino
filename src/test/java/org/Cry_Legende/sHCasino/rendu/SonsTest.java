@@ -80,7 +80,7 @@ class SonsTest {
         assertDoesNotThrow(() -> new Sons(() -> s, (nom, cle) -> {
             throw new IllegalStateException("console en panne");
         }, cle -> null).jouer(j.joueur, "clic"));
-        assertDoesNotThrow(() -> new Sons(() -> s, (nom, cle) -> { }, cle -> (joueur, volume, hauteur) -> {
+        assertDoesNotThrow(() -> new Sons(() -> s, (nom, cle) -> { }, cle -> (joueur, lieu, volume, hauteur) -> {
             throw new IllegalStateException("joueur parti");
         }).jouer(j.joueur, "clic"));
         assertDoesNotThrow(() -> new Sons(() -> s, (nom, cle) -> { }, j::lecture).jouer(null, "clic"));

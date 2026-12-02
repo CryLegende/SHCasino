@@ -1,0 +1,145 @@
+package org.Cry_Legende.sHCasino.rendu;
+
+import org.Cry_Legende.sHCasino.Settings;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.junit.jupiter.api.Test;
+
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class FeteCalculsTest {
+
+    private static Settings.Fete livree() {
+        YamlConfiguration c = YamlConfiguration.loadConfiguration(new InputStreamReader(
+                FeteCalculsTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+        return Settings.lire(c).fete();
+    }
+
+    /** Les paliers livrés : petit dès le premier gain, beau à ×5, gros à ×20 (celui des roulettes), jackpot à ×50. */
+    @Test
+    void lesPaliersLivresSeSuivent() {
+        Settings.Fete fete = livree();
+        assertNull(fete.palier(-1));
+        assertEquals("petit", fete.palier(150).id());
+        assertEquals("petit", fete.palier(499).id());
+        assertEquals("beau", fete.palier(500).id());
+        assertEquals("beau", fete.palier(1_500).id());
+        assertEquals("gros", fete.palier(2_500).id());
+        assertEquals("jackpot", fete.palier(5_000).id());
+        assertEquals("jackpot", fete.palier(10_000).id());
+        assertTrue(fete.palier(5_000).feux() > fete.palier(2_500).feux());
+        assertTrue(fete.palier(2_500).pieces() > fete.palier(500).pieces() && fete.palier(500).pieces() > 0);
+        assertTrue(fete.palier(2_500).annonceIle() && !fete.palier(500).annonceIle());
+    }
+
+    /** Chaque pièce touche le sol au bout du saut, quel que soit son tirage, et ne passe jamais sous le sol. */
+    @Test
+    void unePieceToucheLeSolAuBoutDuSaut() {
+        Settings.Pieces p = livree().pieces();
+        for (double r : new double[]{0, 0.5, 1}) {
+            FeteCalculs.Tirage tirage = new FeteCalculs.Tirage(r, r, r, 1, 30, 1);
+            List<FeteCalculs.Place> places = FeteCalculs.saut(new double[]{10.5, 65.56, 3.5}, new double[]{0, 0, -1}, 65.05, p, tirage);
+            FeteCalculs.Place sol = places.stream().filter(pl -> pl.tick() == p.sautTicks()).findFirst().orElseThrow();
+            assertEquals(65.05, sol.y(), 1e-9);
+            assertEquals(FeteCalculs.TANGAGE_SOL, sol.pitch());
+            assertTrue(sol.z() < 3.5 - 0.5, "elle part vers l'avant de la machine : " + sol.z());
+            for (FeteCalculs.Place place : places) {
+                assertTrue(place.y() >= 65.05 - 1e-9, "jamais sous le sol : " + place);
+            }
+            assertTrue(places.stream().anyMatch(pl -> pl.y() > 65.56 + 0.3), "elle monte avant de retomber");
+            assertEquals(p.sautTicks() + (int) Math.round(p.poseTicks() * 1.0), places.getLast().tick(), "la pose suit le sol");
+        }
+    }
+
+    /** Entre deux places, une pièce tourne de moins d'un demi-tour : le client la voit tourner dans le bon sens. */
+    @Test
+    void unePieceTourneDansLeBonSens() {
+        Settings.Pieces p = livree().pieces();
+        List<FeteCalculs.Place> places = FeteCalculs.saut(new double[]{0, 1, 0}, new double[]{1, 0, 0}, 0, p,
+                new FeteCalculs.Tirage(0.5, 0.5, 0.5, 0, 0, -1));
+        for (int i = 1; i < places.size(); i++) {
+            assertTrue(Math.abs(places.get(i).yaw() - places.get(i - 1).yaw()) < 180, places.get(i) + " après " + places.get(i - 1));
+        }
+    }
+
+    /** Le vol finit sur le gagnant au tick du vol, de plus en plus vite. */
+    @Test
+    void unePieceArriveSurLeGagnant() {
+        Settings.Pieces p = livree().pieces();
+        FeteCalculs.Place sol = new FeteCalculs.Place(12, 0, 64, 0, 0, 90);
+        List<FeteCalculs.Place> vol = FeteCalculs.vol(sol, new double[]{2, 65, 2}, p);
+        FeteCalculs.Place fin = vol.getLast();
+        assertEquals(p.volTicks(), fin.tick());
+        assertEquals(2, fin.x(), 1e-9);
+        assertEquals(65, fin.y(), 1e-9);
+        assertEquals(2, fin.z(), 1e-9);
+        double premier = Math.hypot(vol.getFirst().x() - sol.x(), vol.getFirst().z() - sol.z());
+        double dernier = Math.hypot(fin.x() - vol.get(vol.size() - 2).x(), fin.z() - vol.get(vol.size() - 2).z());
+        assertTrue(dernier > premier, "elle accélère : " + premier + " puis " + dernier);
+    }
+
+    /** Le compte monte vite puis ralentit, sans jamais dépasser le gain, et finit sur le gain exact. */
+    @Test
+    void leCompteFinitSurLeGain() {
+        assertEquals(0, FeteCalculs.compte(2_500_000, 0, 40));
+        assertEquals(2_500_000, FeteCalculs.compte(2_500_000, 40, 40));
+        assertEquals(2_500_000, FeteCalculs.compte(2_500_000, 99, 40));
+        assertEquals(2_500_000, FeteCalculs.compte(2_500_000, 0, 0), "sans compte, le gain tout de suite");
+        long moitie = FeteCalculs.compte(2_500_000, 20, 40);
+        assertTrue(moitie > 1_250_000 && moitie < 2_500_000, "plus de la moitié à mi-temps : " + moitie);
+        long avant = -1;
+        for (int t = 0; t <= 40; t += 2) {
+            long compte = FeteCalculs.compte(2_500_000, t, 40);
+            assertTrue(compte >= avant && compte <= 2_500_000, t + " : " + compte);
+            avant = compte;
+        }
+        assertEquals(1.0f, FeteCalculs.hauteurDuPas(1f, 2f, 0, 40));
+        assertEquals(2.0f, FeteCalculs.hauteurDuPas(1f, 2f, 40, 40));
+    }
+
+    @Test
+    void lesPulsationsMontentPuisDescendent() {
+        List<int[]> moments = FeteCalculs.pulsations(2, 6);
+        assertEquals(4, moments.size());
+        assertArrayEquals(new int[]{0, 1}, moments.get(0));
+        assertArrayEquals(new int[]{3, 0}, moments.get(1));
+        assertArrayEquals(new int[]{6, 1}, moments.get(2));
+        assertArrayEquals(new int[]{9, 0}, moments.get(3));
+        assertEquals(12, FeteCalculs.finPulsations(2, 6));
+        assertEquals(0, FeteCalculs.finPulsations(0, 6));
+    }
+
+    @Test
+    void lesPiecesSortentUneAUne() {
+        assertEquals(0, FeteCalculs.sortie(0, 6, 8));
+        assertEquals(8, FeteCalculs.sortie(5, 6, 8));
+        assertEquals(0, FeteCalculs.sortie(3, 6, 0));
+        assertEquals(0, FeteCalculs.sortie(0, 1, 8));
+    }
+
+    @Test
+    void lesSymbolesGagnantsSuiventLaCombinaison() {
+        assertArrayEquals(new int[]{0, 1, 2}, FeteCalculs.rouleauxGagnants("trois:etoile"));
+        assertArrayEquals(new int[]{0, 1}, FeteCalculs.rouleauxGagnants("deux:baies"));
+        assertArrayEquals(new int[0], FeteCalculs.rouleauxGagnants("rien"));
+        assertArrayEquals(new int[0], FeteCalculs.rouleauxGagnants(null));
+    }
+
+    /** Le titre d'un gain : le record aux paliers non annoncés, sinon le texte du palier, sinon gagne. */
+    @Test
+    void leTitreDUnGainSuitSonPalier() {
+        Settings.Fete fete = livree();
+        assertEquals("resultat.beau", Effets.cleGain(fete.palier(800), 4_000_000, 0, cle -> true));
+        assertEquals("resultat.record", Effets.cleGain(fete.palier(800), 4_000_000, 1_000_000, cle -> true));
+        assertEquals("resultat.jackpot", Effets.cleGain(fete.palier(10_000), 50_000_000, 1_000_000, cle -> true),
+                "un jackpot reste un jackpot, record ou pas");
+        assertEquals("resultat.gagne", Effets.cleGain(fete.palier(800), 4_000_000, 0, cle -> false), "palier sans texte");
+        assertEquals("resultat.gagne", Effets.cleGain(null, 4_000_000, 0, cle -> true));
+    }
+}

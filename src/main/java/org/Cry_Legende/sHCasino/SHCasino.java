@@ -55,6 +55,7 @@ import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.parties.Verrous;
 import org.Cry_Legende.sHCasino.rendu.Affichage;
 import org.Cry_Legende.sHCasino.rendu.Effets;
+import org.Cry_Legende.sHCasino.rendu.Fete;
 import org.Cry_Legende.sHCasino.rendu.RenduPileOuFace;
 import org.Cry_Legende.sHCasino.rendu.RenduRoulette;
 import org.Cry_Legende.sHCasino.rendu.Retours;
@@ -167,6 +168,8 @@ public final class SHCasino extends JavaPlugin {
     /** Qui voit une machine, et ce qu'il en voit par paquets (ses symboles) ; créés au démarrage avec les retours. */
     private volatile Spectateurs spectateurs;
     private volatile Affichage affichage;
+    /** La fête des parties gagnées aux machines à sous. */
+    private volatile Fete fete;
     /** La bille, l'étiquette et le numéro sorti des roulettes, par les paquets d'{@link #affichage} ; créé juste après lui. */
     private volatile RenduRoulette renduRoulette;
     /** La pièce et l'étiquette des tables de Pile ou Face, dessinées par paquets ; créé au démarrage. */
@@ -321,6 +324,11 @@ public final class SHCasino extends JavaPlugin {
     /** Les sons d'une partie, son résultat sous le viseur et la fête d'un gros gain ; toujours disponible. Fil du serveur. */
     public Effets effets() {
         return this.effets;
+    }
+
+    /** La fête des parties gagnées aux machines à sous ; toujours disponible. Fil du serveur. */
+    public Fete fete() {
+        return this.fete;
     }
 
     /** La fenêtre de dialogue de la caisse ; toujours disponible. Fil du serveur. */
@@ -545,6 +553,7 @@ public final class SHCasino extends JavaPlugin {
         this.spectateurs = new Spectateurs(getServer());
         this.affichage = new Affichage(this, this.spectateurs);
         getServer().getPluginManager().registerEvents(this.affichage, this);
+        this.fete = new Fete(this, this.spectateurs, this.affichage);
         this.renduRoulette = new RenduRoulette(this, this.spectateurs, this.affichage);
         getServer().getPluginManager().registerEvents(this.renduRoulette, this);
         this.renduPileOuFace = new RenduPileOuFace(this, this.spectateurs, this.affichage);
@@ -617,10 +626,16 @@ public final class SHCasino extends JavaPlugin {
             } finally {
                 try {
                     try {
-                        // les symboles des machines partent de chez les joueurs : un plugin rechargé les renvoie sous d'autres
-                        // numéros (null si onEnable s'est arrêté avant de le créer)
-                        if (this.affichage != null) {
-                            this.affichage.arreter();
+                        // les bandeaux et les pièces des fêtes partent de chez les joueurs, puis les symboles des machines : un
+                        // plugin rechargé les renvoie sous d'autres numéros (null si onEnable s'est arrêté avant de les créer)
+                        try {
+                            if (this.fete != null) {
+                                this.fete.arreter();
+                            }
+                        } finally {
+                            if (this.affichage != null) {
+                                this.affichage.arreter();
+                            }
                         }
                     } finally {
                         try {
@@ -1129,12 +1144,13 @@ public final class SHCasino extends JavaPlugin {
     }
 
     /**
-     * Ce joueur peut-il jouer au Pile ou Face sur cette île : il est en ligne et n'est que visiteur de l'île (ni membre ni
-     * gestionnaire) ; faux quand il est parti ou que l'île n'existe plus.
+     * Ce joueur peut-il jouer au Pile ou Face sur cette île : il est en ligne, et il est visiteur de l'île, ou membre quand
+     * pile-ou-face.membres-jouent le permet (relu à chaque fois) ; faux quand il est parti ou que l'île n'existe plus.
      */
     private boolean visiteur(UUID joueur, UUID ile) {
         Player present = getServer().getPlayer(joueur);
-        return present != null && this.acces.role(present, ile).filter(role -> role == Role.VISITEUR).isPresent();
+        boolean membresJouent = settings().pileOuFace().membresJouent();
+        return present != null && this.acces.role(present, ile).filter(role -> role == Role.VISITEUR || membresJouent).isPresent();
     }
 
     /** Le jeu de ce modèle dans modeles.yml, null quand le modèle n'y est pas. */
@@ -1175,7 +1191,11 @@ public final class SHCasino extends JavaPlugin {
     void avantRetrait(Machine machine) {
         retraitGarde(machine, () -> {
             try {
-                this.affichage.retirer(machine);
+                try {
+                    this.fete.retirer(machine);
+                } finally {
+                    this.affichage.retirer(machine);
+                }
             } finally {
                 try {
                     this.renduRoulette.retirer(machine);

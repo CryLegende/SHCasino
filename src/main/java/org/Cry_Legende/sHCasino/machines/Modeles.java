@@ -63,7 +63,8 @@ public final class Modeles {
             Modele.RoueDessinee roue = jeu.equals(ROULETTE) ? roue(s, id) : null;
             Modele.BilleDessinee bille = jeu.equals(ROULETTE) ? bille(s, id) : null;
             Modele.PieceDessinee piece = jeu.equals(PILE_OU_FACE) ? piece(s, id, duree) : null;
-            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece);
+            Vecteur bac = jeu.equals(MACHINE_A_SOUS) && s.isConfigurationSection("bac") ? vecteur(s, id, "bac") : null;
+            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece, bac);
             if (roue != null && profilsPossibles(modele, profilsRoulette).isEmpty()) {
                 throw refus(id, "a une roue sur laquelle aucun profil de " + ChargeurRoulette.FICHIER + " ne tient");
             }

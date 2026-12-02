@@ -44,6 +44,7 @@ import java.util.Set;
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
  * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
  * @param pileOuFace      les duels de Pile ou Face : mises, commissions, temps d'attente et vol de la pièce
+ * @param fete            la fête d'une partie gagnée à la machine à sous, par palier de gain
  * @param reconciliation  vrai quand le casino rend, au démarrage, la caisse des îles que SuperiorSkyblock2 ne connaît plus
  * @param delaiReconciliationTicks attente après la mise en route avant cette remise en ordre, en ticks
  */
@@ -55,7 +56,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, double echelleEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
-                       Roulette roulette, PileOuFace pileOuFace, boolean reconciliation, int delaiReconciliationTicks) {
+                       Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -129,9 +130,10 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param attenteSecondes     temps qu'un duel ouvert attend un adversaire avant d'être annulé
      * @param resultatSecondes    temps du résultat avant qu'un nouveau duel puisse s'ouvrir
      * @param vol                 le vol de la pièce
+     * @param membresJouent       les membres de l'île, le chef compris, défient et relèvent les duels des tables de leur île
      */
     public record PileOuFace(List<Long> mises, List<Integer> commissions, int commissionParDefaut, int attenteSecondes,
-                             int resultatSecondes, Vol vol) {
+                             int resultatSecondes, Vol vol, boolean membresJouent) {
 
         /** Le plus de mises qu'un propriétaire peut avoir à activer (les cases de son menu). */
         public static final int MISES_MAX = 7;
@@ -155,6 +157,131 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             return this.monteeTicks + this.suspensTicks + this.chuteTicks;
         }
     }
+
+    /**
+     * La fête d'une partie gagnée à la machine à sous (section fete).
+     *
+     * @param distance         distance en blocs à laquelle les joueurs voient et entendent la fête
+     * @param paliers          les paliers, du plus petit seuil au plus grand
+     * @param pulsationEchelle taille d'un symbole gagnant au plus fort d'une pulsation, en multiple de sa taille
+     * @param pulsationTicks   durée d'une pulsation (grossir puis revenir), en ticks, au moins 2
+     * @param bandeau          le gain écrit en grand au-dessus de la machine
+     * @param compteur         le compte du gain sur le bandeau
+     * @param pieces           les pièces qui jaillissent de la machine
+     * @param feux             les feux d'artifice
+     */
+    public record Fete(int distance, List<Palier> paliers, double pulsationEchelle, int pulsationTicks, Bandeau bandeau,
+                       Compteur compteur, Pieces pieces, Feux feux) {
+
+        public Fete {
+            paliers = List.copyOf(paliers);
+        }
+
+        /** Le plus haut palier que ce gain atteint (un multiple de la mise, en centièmes) ; null quand il n'en atteint aucun. */
+        public Palier palier(int multiplicateurCentiemes) {
+            Palier atteint = null;
+            for (Palier palier : this.paliers) {
+                if (multiplicateurCentiemes >= palier.aPartirDeCentiemes()) {
+                    atteint = palier;
+                }
+            }
+            return atteint;
+        }
+    }
+
+    /**
+     * Un palier de la fête (section fete.paliers.&lt;id&gt;).
+     *
+     * @param id                 son nom dans config.yml, qui nomme aussi ses textes de messages.yml
+     * @param aPartirDeCentiemes le multiple de la mise à partir duquel il vaut, en centièmes
+     * @param pulsations         combien de fois les symboles gagnants grossissent puis reviennent
+     * @param lueur              le contour lumineux des symboles gagnants en RGB ; null sans contour
+     * @param bandeau            la taille du bandeau ; 0 sans bandeau
+     * @param compteurTicks      le temps que met le gain du bandeau à compter jusqu'au gain
+     * @param pieces             les pièces qui jaillissent
+     * @param feux               les feux d'artifice
+     * @param annonceIle         la ligne info.gros-gain-ile aux joueurs de l'île
+     * @param particules         les particules aux symboles gagnants
+     * @param sons               les sons, chacun à son tick
+     */
+    public record Palier(String id, int aPartirDeCentiemes, int pulsations, Integer lueur, double bandeau, int compteurTicks,
+                         int pieces, int feux, boolean annonceIle, List<Particules> particules, List<SonDate> sons) {
+
+        public Palier {
+            particules = List.copyOf(particules);
+            sons = List.copyOf(sons);
+        }
+    }
+
+    /** Des particules, écrites « NOM;nombre;écart x;écart y;écart z;vitesse ». */
+    public record Particules(String nom, int nombre, double ecartX, double ecartY, double ecartZ, double vitesse) {
+    }
+
+    /** Un son à son tick, écrit « tick:NOM;volume;hauteur ». */
+    public record SonDate(int tick, Son son) {
+    }
+
+    /**
+     * Le bandeau de la fête (section fete.bandeau).
+     *
+     * @param hauteur    hauteur au-dessus de l'étiquette de la machine, en blocs
+     * @param tenueTicks temps qu'il reste une fois le gain compté
+     * @param fond       son fond, en ARGB
+     */
+    public record Bandeau(double hauteur, int tenueTicks, int fond) {
+    }
+
+    /**
+     * Le compte du gain sur le bandeau (section fete.compteur).
+     *
+     * @param pasTicks   le gain change tous les ce nombre de ticks
+     * @param son        le son de chaque pas, au gagnant seul
+     * @param hauteurFin la hauteur du son au dernier pas
+     */
+    public record Compteur(int pasTicks, Son son, float hauteurFin) {
+    }
+
+    /**
+     * Les pièces de la fête (section fete.pieces), en ticks et en blocs.
+     *
+     * @param objet          l'objet de Minecraft que montre une pièce
+     * @param taille         sa taille, 1 = un bloc
+     * @param etalementTicks les pièces sortent une à une pendant ce temps
+     * @param sautTicks      temps du saut, de la machine au sol
+     * @param elan           élan vers l'avant, en blocs par tick
+     * @param montee         élan vers le haut, en blocs par tick
+     * @param ecart          écart sur les côtés au plus, en blocs par tick
+     * @param poseTicks      temps de pose au sol au plus
+     * @param volTicks       temps du vol jusqu'au gagnant
+     * @param pasTicks       une pièce change de place tous les ce nombre de ticks
+     * @param son            le son d'une pièce qui arrive au gagnant
+     */
+    public record Pieces(String objet, double taille, int etalementTicks, int sautTicks, double elan, double montee, double ecart,
+                         int poseTicks, int volTicks, int pasTicks, Son son) {
+    }
+
+    /**
+     * Les feux d'artifice de la fête (section fete.feux).
+     *
+     * @param forme         BALL, BALL_LARGE, STAR, BURST ou CREEPER
+     * @param couleurs      les couleurs des étoiles, en RGB (au moins une)
+     * @param fondus        les couleurs vers lesquelles elles s'éteignent, en RGB
+     * @param traine        une traînée derrière chaque étoile
+     * @param scintillement les étoiles scintillent
+     * @param ecartTicks    écart entre deux feux
+     * @param hauteur       hauteur au-dessus de l'étiquette de la machine, en blocs
+     */
+    public record Feux(String forme, List<Integer> couleurs, List<Integer> fondus, boolean traine, boolean scintillement,
+                       int ecartTicks, double hauteur) {
+
+        public Feux {
+            couleurs = List.copyOf(couleurs);
+            fondus = List.copyOf(fondus);
+        }
+    }
+
+    /** Les formes de feu d'artifice qu'un fichier peut écrire (FireworkEffect.Type). */
+    public static final Set<String> FORMES_FEUX = Set.of("BALL", "BALL_LARGE", "STAR", "BURST", "CREEPER");
 
     private static final BigDecimal CENT = BigDecimal.valueOf(100);
 
@@ -211,7 +338,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe),
+                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe), fete(c),
                 booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0));
     }
 
@@ -242,7 +369,167 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                     + vol.pasTicks() + ") font tourner la pièce de " + ecrit(Math.round(parImage)) + " degrés à chaque image, il en faut"
                     + " moins de 150 pour que le client la voie tourner dans le bon sens");
         }
-        return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol);
+        return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol, booleen(c, "pile-ou-face.membres-jouent"));
+    }
+
+    private static Fete fete(ConfigurationSection c) {
+        // les paliers du fichier du serveur quand il en écrit (l'équipe peut en retirer), sinon ceux de la copie du jar ; get rend
+        // la section de la copie quand le fichier n'a pas la clé, sans rien créer dans le fichier
+        Set<String> ids = c.get("fete.paliers") instanceof ConfigurationSection section ? section.getKeys(false) : Set.of();
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("fete.paliers doit écrire au moins un palier");
+        }
+        List<Palier> paliers = new ArrayList<>();
+        Set<Integer> seuils = new LinkedHashSet<>();
+        for (String id : ids) {
+            if (!id.matches("[a-z0-9-]+")) {
+                throw new IllegalArgumentException("fete.paliers." + id + " : un nom de palier s'écrit en minuscules, chiffres et -");
+            }
+            String cle = "fete.paliers." + id + ".";
+            BigDecimal seuil = nombre(c, cle + "a-partir-de");
+            if (seuil.signum() < 0 || seuil.scale() > 2 || seuil.compareTo(BigDecimal.valueOf(100_000)) > 0) {
+                throw new IllegalArgumentException(cle + "a-partir-de doit aller de 0 à 100000, deux décimales au plus ("
+                        + seuil.toPlainString() + " lu)");
+            }
+            int centiemes = seuil.movePointRight(2).intValueExact();
+            if (!seuils.add(centiemes)) {
+                throw new IllegalArgumentException(cle + "a-partir-de est déjà le seuil d'un autre palier (" + seuil.toPlainString() + ")");
+            }
+            String lueur = texte(c, cle + "lueur").trim();
+            Integer rgb = lueur.isEmpty() ? null : rgb(cle + "lueur", lueur);
+            int pulsations = entier(c, cle + "pulsations", 0);
+            if (pulsations > 20) {
+                throw new IllegalArgumentException(cle + "pulsations doit aller de 0 à 20 (" + pulsations + " lu)");
+            }
+            int pieces = entier(c, cle + "pieces", 0);
+            if (pieces > 64) {
+                throw new IllegalArgumentException(cle + "pieces doit aller de 0 à 64 (" + pieces + " lu)");
+            }
+            int feux = entier(c, cle + "feux", 0);
+            if (feux > 10) {
+                throw new IllegalArgumentException(cle + "feux doit aller de 0 à 10 (" + feux + " lu)");
+            }
+            int compteur = entier(c, cle + "compteur-ticks", 0);
+            if (compteur > 200) {
+                throw new IllegalArgumentException(cle + "compteur-ticks doit aller de 0 à 200 (" + compteur + " lu)");
+            }
+            paliers.add(new Palier(id, centiemes, pulsations, rgb, decimal(c, cle + "bandeau", 0, 4), compteur, pieces, feux,
+                    booleen(c, cle + "annonce-ile"), particules(c, cle + "particules"), sonsDates(c, cle + "sons")));
+        }
+        paliers.sort(java.util.Comparator.comparingInt(Palier::aPartirDeCentiemes));
+        int pulsationTicks = entier(c, "fete.pulsation-ticks", 2);
+        Bandeau bandeau = new Bandeau(decimal(c, "fete.bandeau.hauteur", 0, 4), entier(c, "fete.bandeau.tenue-ticks", 0),
+                couleur(c, "fete.bandeau.fond"));
+        Compteur compteur = new Compteur(entier(c, "fete.compteur.pas-ticks", 1), son(c, "fete.compteur.son"),
+                (float) decimal(c, "fete.compteur.hauteur-fin", 0.5, 2));
+        String p = "fete.pieces.";
+        Pieces pieces = new Pieces(nonVide(c, p + "objet"), plusQueZero(c, p + "taille", 2), entier(c, p + "etalement-ticks", 0),
+                entier(c, p + "saut-ticks", 2), decimal(c, p + "elan", 0, 1), decimal(c, p + "montee", 0, 1),
+                decimal(c, p + "ecart", 0, 1), entier(c, p + "pose-ticks", 0), entier(c, p + "vol-ticks", 1),
+                entier(c, p + "pas-ticks", 1), son(c, p + "son"));
+        if (pieces.pasTicks() > 10) {
+            throw new IllegalArgumentException(p + "pas-ticks doit aller de 1 à 10 (" + pieces.pasTicks() + " lu)");
+        }
+        String f = "fete.feux.";
+        String forme = nonVide(c, f + "forme").toUpperCase(java.util.Locale.ROOT);
+        if (!FORMES_FEUX.contains(forme)) {
+            throw new IllegalArgumentException(f + "forme doit être BALL, BALL_LARGE, STAR, BURST ou CREEPER (« " + forme + " » lu)");
+        }
+        List<Integer> couleurs = couleursRgb(c, f + "couleurs");
+        if (couleurs.isEmpty()) {
+            throw new IllegalArgumentException(f + "couleurs doit écrire au moins une couleur");
+        }
+        Feux lesFeux = new Feux(forme, couleurs, couleursRgb(c, f + "fondus"), booleen(c, f + "traine"),
+                booleen(c, f + "scintillement"), entier(c, f + "ecart-ticks", 1), decimal(c, f + "hauteur", 0, 8));
+        return new Fete(entier(c, "fete.distance", 1), paliers, decimal(c, "fete.pulsation-echelle", 1, 2), pulsationTicks,
+                bandeau, compteur, pieces, lesFeux);
+    }
+
+    /** Une couleur écrite #RRGGBB, rendue en RGB. */
+    private static int rgb(String cle, String valeur) {
+        if (!valeur.matches("#[0-9A-Fa-f]{6}")) {
+            throw new IllegalArgumentException(cle + " s'écrit #RRGGBB, un # et six chiffres hexadécimaux (« " + valeur + " » lu)");
+        }
+        return Integer.parseInt(valeur.substring(1), 16);
+    }
+
+    /** Une liste de couleurs #RRGGBB ; vide quand la clé est une liste vide. */
+    private static List<Integer> couleursRgb(ConfigurationSection c, String cle) {
+        if (!c.isList(cle)) {
+            throw new IllegalArgumentException(cle + " doit être une liste de couleurs #RRGGBB");
+        }
+        List<Integer> couleurs = new ArrayList<>();
+        for (String ecrite : c.getStringList(cle)) {
+            couleurs.add(rgb(cle, ecrite.trim()));
+        }
+        return List.copyOf(couleurs);
+    }
+
+    /** Les particules « NOM;nombre;écart x;écart y;écart z;vitesse » d'une liste ; seulement celles qui ne demandent rien d'autre. */
+    private static List<Particules> particules(ConfigurationSection c, String cle) {
+        if (!c.isList(cle)) {
+            throw new IllegalArgumentException(cle + " doit être une liste (vide pour aucune particule)");
+        }
+        List<Particules> liste = new ArrayList<>();
+        for (String ecrite : c.getStringList(cle)) {
+            String[] m = ecrite.split(";", -1);
+            String attendu = cle + " s'écrit « NOM;nombre;écart x;écart y;écart z;vitesse » (« " + ecrite + " » lu)";
+            if (m.length != 6) {
+                throw new IllegalArgumentException(attendu);
+            }
+            String nom = m[0].trim().toUpperCase(java.util.Locale.ROOT);
+            org.bukkit.Particle particule;
+            try {
+                particule = org.bukkit.Particle.valueOf(nom);
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException(cle + " écrit la particule « " + nom + " », que Minecraft ne connaît pas");
+            }
+            if (particule.getDataType() != Void.class) {
+                throw new IllegalArgumentException(cle + " écrit la particule « " + nom + " », qui demande une couleur ou un objet :"
+                        + " prends-en une qui ne demande rien");
+            }
+            try {
+                int nombre = Integer.parseInt(m[1].trim());
+                double x = Double.parseDouble(m[2].trim());
+                double y = Double.parseDouble(m[3].trim());
+                double z = Double.parseDouble(m[4].trim());
+                double vitesse = Double.parseDouble(m[5].trim());
+                if (nombre < 1 || nombre > 200 || x < 0 || y < 0 || z < 0 || x > 4 || y > 4 || z > 4 || vitesse < 0 || vitesse > 2) {
+                    throw new IllegalArgumentException(cle + " : de 1 à 200 particules, des écarts de 0 à 4 et une vitesse de 0 à 2 (« "
+                            + ecrite + " » lu)");
+                }
+                liste.add(new Particules(nom, nombre, x, y, z, vitesse));
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(attendu);
+            }
+        }
+        return List.copyOf(liste);
+    }
+
+    /** Les sons « tick:NOM;volume;hauteur » d'une liste, rangés par tick. */
+    private static List<SonDate> sonsDates(ConfigurationSection c, String cle) {
+        if (!c.isList(cle)) {
+            throw new IllegalArgumentException(cle + " doit être une liste (vide pour aucun son)");
+        }
+        List<SonDate> sons = new ArrayList<>();
+        for (String ecrit : c.getStringList(cle)) {
+            int deuxPoints = ecrit.indexOf(':');
+            if (deuxPoints <= 0) {
+                throw new IllegalArgumentException(cle + " s'écrit « tick:NOM;volume;hauteur » (« " + ecrit + " » lu)");
+            }
+            int tick;
+            try {
+                tick = Integer.parseInt(ecrit.substring(0, deuxPoints).trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(cle + " s'écrit « tick:NOM;volume;hauteur » (« " + ecrit + " » lu)");
+            }
+            if (tick < 0 || tick > 200) {
+                throw new IllegalArgumentException(cle + " : le tick d'un son va de 0 à 200 (« " + ecrit + " » lu)");
+            }
+            sons.add(new SonDate(tick, sonEcrit(cle, ecrit.substring(deuxPoints + 1))));
+        }
+        sons.sort(java.util.Comparator.comparingInt(SonDate::tick));
+        return List.copyOf(sons);
     }
 
     /** Les commissions : 1 à 6 entiers distincts de 1 à 50, rangés du plus petit au plus grand, chacun au moins la taxe du serveur. */
@@ -405,7 +692,11 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
     }
 
     private static Son son(ConfigurationSection c, String cle) {
-        String texte = texte(c, cle);
+        return sonEcrit(cle, texte(c, cle));
+    }
+
+    /** Un son écrit « NOM;volume;hauteur » sous {@code cle}. */
+    private static Son sonEcrit(String cle, String texte) {
         String[] morceaux = texte.split(";", -1);
         String attendu = cle + " s'écrit « NOM;volume;hauteur » (« " + texte + " » lu)";
         if (morceaux.length != 3 || !morceaux[0].trim().matches("[A-Za-z0-9_.:/-]+")) {

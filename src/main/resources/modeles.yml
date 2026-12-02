@@ -41,6 +41,12 @@ casino_machine_classique:
         z: -4.3
       largeur: 3.2
       hauteur: 5.6
+  # D'où sortent les pièces d'un gain (le bac sous les rouleaux), en pixels du modèle ; sans bac, elles sortent devant la
+  # machine, sous ses rouleaux
+  bac:
+    x: 0
+    y: 9
+    z: -7
 
 casino_machine_compacte:
   jeu: machine-a-sous
@@ -69,6 +75,11 @@ casino_machine_compacte:
         z: -5.4
       largeur: 2.5
       hauteur: 3.0
+  # La machine crache ses pièces par la bouche, sous ses dents
+  bac:
+    x: 0
+    y: 2.5
+    z: -7
 
 casino_table_roulette:
   jeu: roulette

@@ -16,7 +16,7 @@ class SousCommandeTest {
 
     @Test
     void chaqueSousCommandeALaPermissionDeSonNomEtLaCommandeNaPasDAide() {
-        assertEquals(List.of("reload", "info", "cashbox", "close", "pause", "resume"), noms(List.of(SousCommande.values())));
+        assertEquals(List.of("reload", "info", "cashbox", "close", "pause", "resume", "fete"), noms(List.of(SousCommande.values())));
         for (SousCommande s : SousCommande.values()) {
             assertEquals("shcasino.admin." + s.nom(), s.permission());
         }

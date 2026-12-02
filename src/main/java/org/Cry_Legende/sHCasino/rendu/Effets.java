@@ -23,7 +23,8 @@ import java.util.logging.Level;
 
 /**
  * Ce que fait une partie de machine à sous en plus de se payer : les sons de la charte, le résultat sous le viseur de qui
- * joue, et pour un gros gain la fête à la machine (particules et son aux joueurs proches) et une ligne aux joueurs de l'île.
+ * joue, et pour une partie gagnée la fête de son palier à la machine ({@link Fete}) et, aux paliers annoncés, une ligne aux
+ * joueurs de l'île.
  * Le son du lancement ne va qu'au joueur (le levier BDC sonne déjà pour tous) ; l'arrêt de chaque rouleau s'entend jusqu'à
  * {@code rendu.distance} blocs ; le gain et la perte, le joueur seul. La fin d'une manche de roulette fait de même pour
  * chaque joueur qui a misé ({@link #resultatRoulette}), avec ses propres textes et la fête à la bille. Fil du serveur. Une
@@ -113,10 +114,27 @@ public final class Effets {
     }
 
     /**
+     * La clé de messages.yml du résultat d'une partie gagnée à la machine à sous : {@code resultat.record} pour un nouveau
+     * record de la machine quand le palier n'est pas annoncé à l'île ; sinon {@code resultat.<palier>} quand messages.yml
+     * l'écrit ({@code ecrit} dit si sa ligne existe) ; sinon {@code resultat.gagne}. Sans palier : le record ou
+     * {@code resultat.gagne}.
+     */
+    static String cleGain(Settings.Palier palier, long gain, long recordAvant, java.util.function.Predicate<String> ecrit) {
+        boolean record = recordAvant > 0 && gain > recordAvant;
+        if (record && (palier == null || !palier.annonceIle())) {
+            return "resultat.record";
+        }
+        if (palier != null && ecrit.test("resultat." + palier.id() + ".sous-titre")) {
+            return "resultat." + palier.id();
+        }
+        return "resultat.gagne";
+    }
+
+    /**
      * La fin d'une partie, son dernier rouleau posé. Au joueur s'il est en ligne : le titre et la ligne de son résultat sous
-     * le viseur, et son son. Pour un gros gain, à la machine : les particules à tous les joueurs proches, lui compris, et le
-     * son « gros-gain » aux autres (il l'a déjà) ; puis {@code info.gros-gain-ile} aux joueurs présents sur l'île, sauf lui.
-     * Rien à la machine ni sur l'île quand la machine a été retirée pendant la partie.
+     * le viseur (perdu, le palier de son gain, ou un nouveau record) ; perdu, le son « perte ». Gagnée, la fête de son palier
+     * à la machine ({@link Fete}), avec ses sons, et {@code info.gros-gain-ile} aux joueurs présents sur l'île, sauf lui, pour
+     * un palier annoncé. Rien à la machine ni sur l'île quand la machine a été retirée pendant la partie.
      *
      * @param recordAvant le plus gros gain de la machine avant cette partie (le record est réglé au clic)
      */
@@ -124,10 +142,13 @@ public final class Effets {
         FilPrincipal.verifier("résultat d'une partie");
         Machine machine = fin.machine();
         int centiemes = fin.tirage().multiplicateurCentiemes();
-        Spectacle spectacle;
+        Settings.Palier palier;
+        String cle;
         Map<String, String> variables;
         try {
-            spectacle = spectacle(fin.gain(), centiemes, recordAvant, this.plugin.settings().grosGainMultiplicateur());
+            Messages messages = this.plugin.messages();
+            palier = fin.gain() > 0 ? this.plugin.settings().fete().palier(centiemes) : null;
+            cle = fin.gain() <= 0 ? "resultat.perdu" : cleGain(palier, fin.gain(), recordAvant, ligne -> !messages.brut(ligne, Map.of()).isEmpty());
             variables = Map.of("symboles", JeuMachineASous.symboles(fin.profil(), fin.tirage()), "gain", Prix.ecrire(fin.gain()),
                     "multiplicateur", JeuMachineASous.multiplicateur(centiemes));
         } catch (RuntimeException e) {
@@ -138,18 +159,33 @@ public final class Effets {
         if (joueur != null) {
             try {
                 Messages messages = this.plugin.messages();
-                this.plugin.retours().resultat(joueur, messages.texte(spectacle.titre(), variables),
-                        messages.texte(spectacle.sousTitre(), variables));
-                this.plugin.sons().jouer(joueur, spectacle.son());
+                this.plugin.retours().resultat(joueur, messages.texte(cle + ".titre", variables), messages.texte(cle + ".sous-titre", variables));
+                if (fin.gain() <= 0) {
+                    this.plugin.sons().jouer(joueur, "perte");
+                } else if (palier == null || palier.sons().isEmpty()) {
+                    // sans son de palier, le son d'une partie gagnée
+                    this.plugin.sons().jouer(joueur, "gain");
+                }
             } catch (RuntimeException e) {
                 signaler("résultat de la partie " + fin.partieId() + " montré au joueur", e);
             }
         }
-        if (!spectacle.grosGain() || machine.retiree()) {
+        if (fin.gain() <= 0 || palier == null || machine.retiree()) {
             return;
         }
-        grosGain(machine, fin.joueur(), () -> this.plugin.affichage().pointDesRouleaux(machine), variables.get("gain"),
-                variables.get("multiplicateur"), "de la partie " + fin.partieId());
+        try {
+            this.plugin.fete().lancer(machine, this.plugin.modeles().get(machine.modele()), fin.joueur(), palier, fin.gain(),
+                    fin.tirage().combinaison());
+        } catch (RuntimeException e) {
+            signaler("fête de la partie " + fin.partieId(), e);
+        }
+        if (palier.annonceIle()) {
+            try {
+                annoncerALIle(machine, fin.joueur(), variables.get("gain"), variables.get("multiplicateur"));
+            } catch (RuntimeException e) {
+                signaler("gain de la partie " + fin.partieId() + " annoncé sur l'île", e);
+            }
+        }
     }
 
     /**

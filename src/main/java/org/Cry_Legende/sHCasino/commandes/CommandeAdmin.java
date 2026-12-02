@@ -2,13 +2,17 @@ package org.Cry_Legende.sHCasino.commandes;
 
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.SHCasino;
+import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.caisse.Guichet;
 import org.Cry_Legende.sHCasino.ile.AccesIle;
 import org.Cry_Legende.sHCasino.machines.Machine;
+import org.Cry_Legende.sHCasino.machines.Modele;
+import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Reglages;
 import org.Cry_Legende.sHCasino.machines.Vecteur;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.Cry_Legende.sHCasino.prix.PrixInvalide;
 import org.bukkit.Bukkit;
@@ -28,8 +32,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * {@code /shcasino}, la commande du staff : reload, info, cashbox, close, pause, resume. Utilisable depuis la console
- * (info et close demandent un joueur, qui vise la machine). Chaque sous-commande a sa permission
+ * {@code /shcasino}, la commande du staff : reload, info, cashbox, close, pause, resume, fete. Utilisable depuis la console
+ * (info, close et fete demandent un joueur, qui vise la machine). Chaque sous-commande a sa permission
  * ({@link SousCommande#permission()}), la ligne d'emploi et la complétion ne montrent que celles que l'on a. Tout tourne sur
  * le fil du serveur, comme toute commande.
  */
@@ -63,11 +67,13 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
             case RELOAD -> this.plugin.recharger(expediteur);
             case PAUSE -> basculerPause(expediteur, true);
             case RESUME -> basculerPause(expediteur, false);
-            case INFO, CLOSE, CASHBOX -> {
+            case INFO, CLOSE, CASHBOX, FETE -> {
                 if (!this.plugin.pret()) {
                     messages.envoyer(expediteur, "erreur.commande-pas-pret");
                 } else if (sous == SousCommande.CASHBOX) {
                     caisse(expediteur, args);
+                } else if (sous == SousCommande.FETE) {
+                    fete(expediteur, args);
                 } else {
                     sousUneMachine(expediteur, sous);
                 }
@@ -80,7 +86,8 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(@NotNull CommandSender expediteur, @NotNull Command commande, @NotNull String alias,
                                       @NotNull String[] args) {
         List<String> joueurs = args.length == 2 ? Bukkit.getOnlinePlayers().stream().map(Player::getName).toList() : List.of();
-        return SousCommande.completer(expediteur::hasPermission, args, joueurs);
+        List<String> paliers = this.plugin.settings().fete().paliers().stream().map(Settings.Palier::id).toList();
+        return SousCommande.completer(expediteur::hasPermission, args, joueurs, paliers);
     }
 
     private void basculerPause(CommandSender expediteur, boolean pause) {
@@ -94,6 +101,53 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         }
     }
 
+    /**
+     * fete &lt;palier&gt; : la fête de ce palier sur la machine à sous visée, montrée aux joueurs proches comme après une vraie
+     * partie (titre sous le viseur de qui tape, bandeau, pièces vers lui, feux, sons), sans argent, sans record et sans ligne
+     * à l'île. Le gain montré est la mise de la machine au seuil du palier (une mise et demie au moins).
+     */
+    private void fete(CommandSender expediteur, String[] args) {
+        Messages messages = this.plugin.messages();
+        List<Settings.Palier> paliers = this.plugin.settings().fete().paliers();
+        String liste = String.join("|", paliers.stream().map(Settings.Palier::id).toList());
+        if (args.length != 2) {
+            messages.envoyer(expediteur, "info.commande-emploi-fete", Map.of("paliers", liste));
+            return;
+        }
+        Settings.Palier palier = paliers.stream().filter(p -> p.id().equalsIgnoreCase(args[1])).findFirst().orElse(null);
+        if (palier == null) {
+            messages.envoyer(expediteur, "erreur.commande-palier-inconnu", Map.of("palier", args[1], "paliers", liste));
+            return;
+        }
+        if (!(expediteur instanceof Player joueur)) {
+            messages.envoyer(expediteur, "erreur.commande-joueur-seulement");
+            return;
+        }
+        Machine machine = visee(joueur).orElse(null);
+        Modele modele = machine == null ? null : this.plugin.modeles().get(machine.modele());
+        if (machine == null || modele == null || !Modeles.MACHINE_A_SOUS.equals(modele.jeu())) {
+            messages.envoyer(expediteur, "erreur.commande-pas-machine-a-sous");
+            return;
+        }
+        int centiemes = Math.max(150, palier.aPartirDeCentiemes());
+        long gain = Math.multiplyExact(machine.mise(), (long) centiemes) / 100;
+        Map<String, String> v = Map.of("symboles", messages.brut("commande.apercu-symboles", Map.of()), "gain", Prix.ecrire(gain),
+                "multiplicateur", JeuMachineASous.multiplicateur(centiemes));
+        String cle = messages.brut("resultat." + palier.id() + ".sous-titre", Map.of()).isEmpty() ? "resultat.gagne" : "resultat." + palier.id();
+        this.plugin.retours().resultat(joueur, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
+        this.plugin.fete().lancer(machine, modele, joueur.getUniqueId(), palier, gain, "trois:apercu");
+        messages.envoyer(expediteur, "succes.commande-fete", Map.of("palier", palier.id(), "machine",
+                MenuProprietaire.nom(this.plugin, machine)));
+    }
+
+    /** La machine que ce joueur regarde. */
+    private Optional<Machine> visee(Player joueur) {
+        Location oeil = joueur.getEyeLocation();
+        Vecteur direction = new Vecteur(oeil.getDirection().getX(), oeil.getDirection().getY(), oeil.getDirection().getZ());
+        return Visee.machine(joueur.getWorld().getName(), new Vecteur(oeil.getX(), oeil.getY(), oeil.getZ()), direction,
+                this.plugin.registre().toutes());
+    }
+
     /** info et close : la machine que le joueur regarde. */
     private void sousUneMachine(CommandSender expediteur, SousCommande sous) {
         Messages messages = this.plugin.messages();
@@ -101,10 +155,7 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
             messages.envoyer(expediteur, "erreur.commande-joueur-seulement");
             return;
         }
-        Location oeil = joueur.getEyeLocation();
-        Vecteur direction = new Vecteur(oeil.getDirection().getX(), oeil.getDirection().getY(), oeil.getDirection().getZ());
-        Optional<Machine> visee = Visee.machine(joueur.getWorld().getName(), new Vecteur(oeil.getX(), oeil.getY(), oeil.getZ()),
-                direction, this.plugin.registre().toutes());
+        Optional<Machine> visee = visee(joueur);
         if (visee.isEmpty()) {
             messages.envoyer(expediteur, "erreur.commande-aucune-machine");
             return;

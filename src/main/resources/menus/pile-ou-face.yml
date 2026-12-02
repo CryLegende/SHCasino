@@ -29,6 +29,10 @@ duel:
     fermer:
       case: 26
       objet: BARRIER
+    # Vers le menu de la table (ouverture, mises, commission, caisse), montré seulement à qui gère le casino de l'île
+    gerer:
+      case: 18
+      objet: COMPARATOR
   # Une case par mise activée, dans l'ordre de pile-ou-face.mises de config.yml (7 cases, autant que de mises possibles)
   cases-mises:
     - 10

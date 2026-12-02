@@ -41,6 +41,8 @@ succes:
   commande-reprise: "&7Parties &arouvertes&7."
   # {id} = numéro de la machine
   commande-fermee: "&7Machine &f{id} &7fermée, ses jetons et ses mises sont rendus."
+  # /shcasino fete. {palier}, {machine}
+  commande-fete: "&7Fête &f{palier} &7jouée sur &f{machine} &8• &7aperçu, aucun argent"
   # {joueur} = le joueur dont on règle la caisse, {montant} = ce qui a bougé, {solde} = ce que la caisse contient ensuite
   commande-caisse-ajoutee: "&7Caisse de &f{joueur} &7augmentée de &a{montant}&7, elle contient &e{solde}&7."
   commande-caisse-retiree: "&7Caisse de &f{joueur} &7diminuée de &a{montant}&7, elle contient &e{solde}&7."
@@ -71,6 +73,8 @@ info:
   commande-deja-fermee: "&7Cette machine est déjà fermée."
   # {joueur}, {solde} = tout l'argent de la caisse, {reserve} = ce que les parties en cours retiennent, {disponible}
   commande-caisse: "&7Caisse de l'île de &f{joueur} &8• &7solde &e{solde} &8• &7réserve &e{reserve} &8• &7disponible &a{disponible}"
+  # /shcasino fete sans palier. {paliers}
+  commande-emploi-fete: "&7Emploi &e/shcasino fete &7<&f{paliers}&7>, en regardant une machine à sous"
   # Fin d'une partie perdue, dans le chat. Livrée muette : la perte se lit sous le viseur (resultat.perdu), une ligne par
   # partie perdue noierait le chat de qui enchaîne. « &7{symboles} &8• &7perdu » la ramène. {symboles} = les trois symboles
   partie-perdue: ""
@@ -125,6 +129,9 @@ erreur:
   commande-machine-retiree: "&7Cette machine n'existe plus."
   # {joueur} = ce que tu as tapé
   commande-joueur-inconnu: "&c{joueur} &7n'est pas un joueur connu du serveur."
+  # /shcasino fete. {palier}, {paliers}
+  commande-palier-inconnu: "&7Aucun palier &c{palier}&7, choisis parmi &f{paliers}&7."
+  commande-pas-machine-a-sous: "&7Regarde une machine à sous pour voir sa fête."
   commande-sans-ile: "&c{joueur} &7n'a pas d'île."
   # {disponible} = ce que la caisse peut donner sans toucher aux parties en cours
   commande-caisse-insuffisante: "&7La caisse ne peut donner que &c{disponible}&7, le reste couvre les parties en cours."
@@ -233,6 +240,8 @@ barre:
 
 # Résultat d'une partie, sous le viseur de celui qui joue, en un titre et une ligne dessous. {symboles} = les trois
 # symboles, {multiplicateur} = le multiple de la mise, {gain} = ce qu'il gagne. Un titre vide ne montre que la ligne.
+# Une partie gagnée prend le texte de son palier (fete.paliers de config.yml, un texte par palier ci-dessous) ; un palier
+# sans texte prend gagne. Un nouveau record de la machine prend record, sauf aux paliers annoncés à l'île.
 resultat:
   perdu:
     titre: ""
@@ -243,9 +252,28 @@ resultat:
   record:
     titre: "&6&lNouveau record"
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
-  gros-gain:
+  petit:
+    titre: "&a&lGagné"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  beau:
+    titre: "&a&lBeau gain"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  gros:
     titre: "&6&lGros gain"
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  jackpot:
+    titre: "&e&lJACKPOT"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+
+# Le bandeau d'une partie gagnée, en grand au-dessus de la machine : la ligne de son palier (vide = seulement le gain), puis
+# le gain qui compte jusqu'à sa valeur. {gain}
+fete:
+  bandeau:
+    petit: ""
+    beau: "&a&lBeau gain"
+    gros: "&6&lGros gain"
+    jackpot: "&e&lJACKPOT"
+    gain: "&a&l+{gain}"
 
 # Fin d'une manche de roulette sous le viseur de chaque joueur qui a misé. {numero} = le numéro sorti et sa couleur,
 # {gain} = ce qu'il gagne, jetons compris. Un titre vide ne montre que la ligne.
@@ -464,7 +492,7 @@ menus:
       nom-choix: "&6&lPile ou Face"
       description-choix:
         - "&7Choisis ta mise, puis ton côté."
-        - "&7Un autre visiteur prend l'autre côté et la pièce décide."
+        - "&7Un autre joueur prend l'autre côté et la pièce décide."
         - "&7Le gagnant reçoit les deux mises moins &e{commission}&7."
         - "&8Sans adversaire en {attente} s, ta mise te revient."
       nom-accepter: "&6Défi de &f{joueur}"
@@ -503,6 +531,12 @@ menus:
         - "&7Ta mise de &e{mise} &7te revient."
     fermer:
       nom: "&cFermer le menu"
+    # Montré seulement à qui gère le casino de l'île
+    gerer:
+      nom: "&6Gérer la table"
+      description:
+        - "&7Ouverture, mises, commission et caisse"
+        - "&8Clic pour ouvrir le menu de la table"
   # Réglages d'une table pour qui la gère. {taxe} = la taxe du serveur, {commission}, {part} = ce que garde la caisse
   reglages-pile-ou-face:
     titre: "&8{nom}"
@@ -559,6 +593,8 @@ commande:
   etat-ouverte: "&aouverte"
   etat-fermee: "&cfermée"
   aucun-record: "aucun"
+  # Les symboles écrits sous le viseur pendant l'aperçu d'une fête (/shcasino fete)
+  apercu-symboles: "Aperçu"
   # {nom} {id} {modele} {etat} {ile} {mise} {profil} {caisse} {disponible} {record}
   fiche:
     - "&6&l{nom} &8• &7machine &f{id}"

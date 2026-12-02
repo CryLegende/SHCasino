@@ -14,18 +14,26 @@ import java.util.List;
  * @param roue                la roue peinte d'une roulette ; null pour une machine à sous
  * @param bille               la bille d'une roulette ; null pour une machine à sous
  * @param piece               la pièce d'un Pile ou Face ; null pour les autres jeux
+ * @param bac                 d'où sortent les pièces d'un gain d'une machine à sous ; null quand le modèle n'en écrit pas
+ *                            (elles sortent alors devant la machine, sous ses rouleaux)
  */
 public record Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
-                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece) {
+                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac) {
 
     public Modele {
         rouleaux = List.copyOf(rouleaux);
     }
 
+    /** Un modèle sans bac. */
+    public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
+                  List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece) {
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, null);
+    }
+
     /** Un modèle sans pièce (machine à sous, roulette). */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null, null);
     }
 
     /** La fenêtre d'un rouleau : son centre et sa taille. */
