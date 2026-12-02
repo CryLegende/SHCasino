@@ -133,6 +133,9 @@ fete:
       feux: 0
       # La ligne info.gros-gain-ile (messages.yml) aux joueurs présents sur l'île
       annonce-ile: false
+      # Le titre du gagnant (resultat.<palier> de messages.yml) n'arrive qu'après ce temps, en ticks : les symboles qui
+      # brillent et la machine qui réagit se voient d'abord, le titre ne les cache pas (0 = tout de suite)
+      titre-apres-ticks: 0
       # Particules aux symboles gagnants, « NOM;nombre;écart x;écart y;écart z;vitesse » (une particule de Minecraft qui
       # ne demande ni couleur ni objet)
       particules:
@@ -151,6 +154,7 @@ fete:
       pieces: 6
       feux: 0
       annonce-ile: false
+      titre-apres-ticks: 0
       particules:
         - "WAX_ON;14;0.4;0.2;0.05;0.6"
       sons:
@@ -167,6 +171,7 @@ fete:
       pieces: 14
       feux: 1
       annonce-ile: true
+      titre-apres-ticks: 25
       particules:
         - "TOTEM_OF_UNDYING;24;0.35;0.5;0.2;0.12"
         - "FIREWORK;20;0.3;0.4;0.2;0.04"
@@ -181,6 +186,7 @@ fete:
       pieces: 24
       feux: 3
       annonce-ile: true
+      titre-apres-ticks: 40
       particules:
         - "TOTEM_OF_UNDYING;40;0.4;0.6;0.25;0.15"
         - "END_ROD;24;0.45;0.5;0.2;0.04"

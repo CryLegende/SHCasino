@@ -156,10 +156,24 @@ public final class Effets {
             return;
         }
         Player joueur = this.plugin.getServer().getPlayer(fin.joueur());
+        // le titre d'un palier qui le fait attendre (titre-apres-ticks) : la fête le montre à son tick
+        Runnable titreAttendu = null;
         if (joueur != null) {
             try {
                 Messages messages = this.plugin.messages();
-                this.plugin.retours().resultat(joueur, messages.texte(cle + ".titre", variables), messages.texte(cle + ".sous-titre", variables));
+                net.kyori.adventure.text.Component titre = messages.texte(cle + ".titre", variables);
+                net.kyori.adventure.text.Component sousTitre = messages.texte(cle + ".sous-titre", variables);
+                if (fin.gain() > 0 && palier != null && palier.titreApresTicks() > 0 && !machine.retiree()) {
+                    java.util.UUID id = joueur.getUniqueId();
+                    titreAttendu = () -> {
+                        Player present = this.plugin.getServer().getPlayer(id);
+                        if (present != null) {
+                            this.plugin.retours().resultat(present, titre, sousTitre);
+                        }
+                    };
+                } else {
+                    this.plugin.retours().resultat(joueur, titre, sousTitre);
+                }
                 if (fin.gain() <= 0) {
                     this.plugin.sons().jouer(joueur, "perte");
                 } else if (palier == null || palier.sons().isEmpty()) {
@@ -177,7 +191,7 @@ public final class Effets {
         }
         try {
             this.plugin.fete().lancer(machine, this.plugin.modeles().get(machine.modele()), fin.joueur(), palier, fin.gain(),
-                    fin.tirage().combinaison());
+                    fin.tirage().combinaison(), titreAttendu);
         } catch (RuntimeException e) {
             signaler("fête de la partie " + fin.partieId(), e);
         }

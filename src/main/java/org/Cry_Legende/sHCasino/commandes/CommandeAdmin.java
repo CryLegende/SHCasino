@@ -151,12 +151,19 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
             if (machine.retiree()) {
                 return;
             }
-            Player present = this.plugin.getServer().getPlayer(joueur.getUniqueId());
-            if (present != null) {
-                this.plugin.retours().resultat(present, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
+            // comme une vraie partie : le titre attend le tick titre-apres-ticks de son palier
+            Runnable titre = () -> {
+                Player present = this.plugin.getServer().getPlayer(joueur.getUniqueId());
+                if (present != null) {
+                    this.plugin.retours().resultat(present, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
+                }
+            };
+            if (palier.titreApresTicks() <= 0) {
+                titre.run();
             }
             this.plugin.fete().lancer(machine, modele, joueur.getUniqueId(), palier, gain,
-                    tirage.map(org.Cry_Legende.sHCasino.jeux.sous.ResultatSous::combinaison).orElse("trois:apercu"));
+                    tirage.map(org.Cry_Legende.sHCasino.jeux.sous.ResultatSous::combinaison).orElse("trois:apercu"),
+                    palier.titreApresTicks() > 0 ? titre : null);
         };
         messages.envoyer(expediteur, "succes.commande-fete", Map.of("palier", palier.id(), "machine",
                 MenuProprietaire.nom(this.plugin, machine)));

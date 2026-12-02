@@ -265,13 +265,22 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param annonceIle         la ligne info.gros-gain-ile aux joueurs de l'île
      * @param particules         les particules aux symboles gagnants
      * @param sons               les sons, chacun à son tick
+     * @param titreApresTicks    le titre du gagnant n'arrive qu'après ce temps (les symboles qui brillent et la machine qui
+     *                           réagit se voient d'abord) ; 0 tout de suite
      */
     public record Palier(String id, int aPartirDeCentiemes, int pulsations, Integer lueur, double bandeau, int compteurTicks,
-                         int pieces, int feux, boolean annonceIle, List<Particules> particules, List<SonDate> sons) {
+                         int pieces, int feux, boolean annonceIle, List<Particules> particules, List<SonDate> sons,
+                         int titreApresTicks) {
 
         public Palier {
             particules = List.copyOf(particules);
             sons = List.copyOf(sons);
+        }
+
+        /** Un palier dont le titre arrive tout de suite. */
+        public Palier(String id, int aPartirDeCentiemes, int pulsations, Integer lueur, double bandeau, int compteurTicks,
+                      int pieces, int feux, boolean annonceIle, List<Particules> particules, List<SonDate> sons) {
+            this(id, aPartirDeCentiemes, pulsations, lueur, bandeau, compteurTicks, pieces, feux, annonceIle, particules, sons, 0);
         }
     }
 
@@ -576,8 +585,10 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             if (compteur > 200) {
                 throw new IllegalArgumentException(cle + "compteur-ticks doit aller de 0 à 200 (" + compteur + " lu)");
             }
+            // absent (un palier ajouté sans cette clé) : le titre arrive tout de suite
+            int titreApres = c.contains(cle + "titre-apres-ticks") ? entier(c, cle + "titre-apres-ticks", 0, 200) : 0;
             paliers.add(new Palier(id, centiemes, pulsations, rgb, decimal(c, cle + "bandeau", 0, 4), compteur, pieces, feux,
-                    booleen(c, cle + "annonce-ile"), particules(c, cle + "particules"), sonsDates(c, cle + "sons")));
+                    booleen(c, cle + "annonce-ile"), particules(c, cle + "particules"), sonsDates(c, cle + "sons"), titreApres));
         }
         paliers.sort(java.util.Comparator.comparingInt(Palier::aPartirDeCentiemes));
         int pulsationTicks = entier(c, "fete.pulsation-ticks", 2);

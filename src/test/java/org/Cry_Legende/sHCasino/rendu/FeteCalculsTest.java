@@ -36,6 +36,11 @@ class FeteCalculsTest {
         assertTrue(fete.palier(5_000).feux() > fete.palier(2_500).feux());
         assertTrue(fete.palier(2_500).pieces() > fete.palier(500).pieces() && fete.palier(500).pieces() > 0);
         assertTrue(fete.palier(2_500).annonceIle() && !fete.palier(500).annonceIle());
+        // les titres des gros gains attendent que la machine ait réagi ; ceux sans titre viennent tout de suite
+        assertEquals(0, fete.palier(150).titreApresTicks());
+        assertEquals(0, fete.palier(500).titreApresTicks());
+        assertTrue(fete.palier(5_000).titreApresTicks() > fete.palier(2_500).titreApresTicks()
+                && fete.palier(2_500).titreApresTicks() > 0);
     }
 
     /** Chaque pièce touche le sol au bout du saut, quel que soit son tirage, et ne passe jamais sous le sol. */

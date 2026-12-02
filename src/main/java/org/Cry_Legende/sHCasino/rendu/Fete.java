@@ -93,6 +93,8 @@ public final class Fete {
         int piecesSorties;
         /** Le tick où cette fête n'a plus rien à faire (ses pièces volent à part). */
         int fin;
+        /** Le titre du gagnant, montré au tick titreApresTicks du palier ; null une fois montré ou sans titre à attendre. */
+        Runnable titre;
 
         EnCours(long machine, CleBloc bloc, World monde, Location point, List<Player> spectateurs, UUID gagnant,
                 Settings.Palier palier, long gain, long debut, Symboles symboles, int[] gagnants, List<double[]> feux, double[] bac,
@@ -207,10 +209,25 @@ public final class Fete {
      * @param combinaison la combinaison tirée (trois:…, deux:…), qui dit quels symboles brillent
      */
     public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison) {
+        lancer(machine, modele, gagnant, palier, gain, combinaison, null);
+    }
+
+    /**
+     * Comme {@link #lancer(Machine, Modele, UUID, Settings.Palier, long, String)}, et la fête montre le titre du gagnant à
+     * son tick {@code titreApresTicks} : les symboles qui brillent et la machine qui réagit se voient d'abord. Le titre
+     * vient tout de suite quand la fête ne peut pas partir, et dès qu'elle finit si elle finit avant ; une nouvelle partie
+     * sur la machine l'abandonne (il n'arrive pas pendant que les rouleaux tournent).
+     *
+     * @param titre ce qui montre le titre au gagnant ; null sans titre à attendre
+     */
+    public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison,
+                       Runnable titre) {
         FilPrincipal.verifier("fête d'une partie gagnée");
         if (this.arrete || machine.retiree()) {
+            montrer(titre);
             return;
         }
+        EnCours fete = null;
         try {
             // la tension qui a précédé ce gain s'arrête : la fête reprend les symboles à sa façon
             finirTension(machine.id(), true);
@@ -220,6 +237,7 @@ public final class Fete {
             }
             World monde = this.plugin.getServer().getWorld(machine.bloc().monde());
             if (monde == null) {
+                montrer(titre);
                 return;
             }
             Settings.Fete reglages = this.plugin.settings().fete();
@@ -242,8 +260,9 @@ public final class Fete {
                         bloc.z() + 0.5 + (2 * this.hasard.nextDouble() - 1) * ecart});
             }
             Symboles symboles = palier.pulsations() > 0 || palier.lueur() != null ? this.affichage.symboles(machine).orElse(null) : null;
-            EnCours fete = new EnCours(machine.id(), bloc, monde, point, spectateurs, gagnant, palier, gain, this.horloge, symboles,
+            fete = new EnCours(machine.id(), bloc, monde, point, spectateurs, gagnant, palier, gain, this.horloge, symboles,
                     FeteCalculs.rouleauxGagnants(combinaison), feux, bac, new double[]{avant.x(), 0, avant.z()}, bloc.y() + 0.05);
+            fete.titre = titre;
             fete.fin = fin(fete, reglages);
             animerLeModele(machine, modele, palier);
             particules(fete);
@@ -255,6 +274,22 @@ public final class Fete {
             reveiller();
         } catch (RuntimeException e) {
             signaler("fête de la machine " + machine.id(), e);
+            if (fete == null || this.fetes.get(machine.id()) != fete) {
+                // la fête n'a pas pris le titre en charge : il vient tout de suite
+                montrer(titre);
+            }
+        }
+    }
+
+    /** Montre ce titre (rien sans titre) ; une panne ne remonte pas jusqu'à la fête. */
+    private void montrer(Runnable titre) {
+        if (titre == null) {
+            return;
+        }
+        try {
+            titre.run();
+        } catch (RuntimeException e) {
+            signaler("titre du gagnant d'une fête", e);
         }
     }
 
@@ -265,6 +300,10 @@ public final class Fete {
     public void arreterSymboles(Machine machine) {
         FilPrincipal.verifier("fin de la fête des symboles");
         EnCours fete = this.fetes.get(machine.id());
+        if (fete != null) {
+            // le titre de la partie d'avant n'arrive pas pendant que les rouleaux tournent
+            fete.titre = null;
+        }
         if (fete == null || fete.symboles == null) {
             return;
         }
@@ -536,6 +575,11 @@ public final class Fete {
                 && FeteCalculs.sortie(fete.piecesSorties, fete.pieces, reglages.pieces().etalementTicks()) <= t) {
             sortirPiece(fete, reglages.pieces());
             fete.piecesSorties++;
+        }
+        if (fete.titre != null && t >= palier.titreApresTicks()) {
+            Runnable titre = fete.titre;
+            fete.titre = null;
+            montrer(titre);
         }
         if (this.paquets == null) {
             return;
@@ -885,6 +929,12 @@ public final class Fete {
      * s'ils sont encore à elle. {@code coupee} : arrêtée avant son terme (remplacée, machine partie, plugin arrêté).
      */
     private void finir(EnCours fete, boolean coupee) {
+        if (fete.titre != null) {
+            // la fête finit avant le tick de son titre (titre-apres-ticks au-delà de la fête, machine retirée) : il vient ici
+            Runnable titre = fete.titre;
+            fete.titre = null;
+            montrer(titre);
+        }
         try {
             if (fete.bandeau != null && fete.bandeauMontre) {
                 envoyer(fete.spectateurs, retrait(fete.bandeauId));
