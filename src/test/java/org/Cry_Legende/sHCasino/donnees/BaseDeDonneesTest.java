@@ -381,7 +381,7 @@ class BaseDeDonneesTest {
         return source;
     }
 
-    @Test void lePlusGrandNumeroCouvreLesQuatreTablesNumerotees() throws SQLException {
+    @Test void lePlusGrandNumeroCouvreLesTablesNumerotees() throws SQLException {
         Lectures lectures = new Lectures(this.base);
         assertEquals(0, lectures.plusGrandNumero(), "tout est vide");
         this.base.cible().ecrire(List.of(machine(40, 10, ILE), partie(30, 40, ILE, JOUEUR, 1, 0, 1)));
@@ -392,6 +392,45 @@ class BaseDeDonneesTest {
         assertEquals(9_000_000_000_000L, lectures.plusGrandNumero());
         this.base.cible().ecrire(List.of(new Operation.GainDuSolde(70)));
         assertEquals(9_000_000_000_000L, lectures.plusGrandNumero(), "le plus grand de toutes les tables");
+    }
+
+    // --- boutique et accueil ---------------------------------------------------------------------------------------
+
+    static Operation.AchatBoutique achat(long id, UUID joueur, UUID ile, long date) {
+        return new Operation.AchatBoutique(id, joueur, ile, "casino_machine_classique", 1_000_000_000L, 500, 3, date);
+    }
+
+    @Test void unAchatSEcritEtSeRelitAvecSesTroisPrix() throws SQLException {
+        this.base.cible().ecrire(List.of(achat(1, JOUEUR, ILE, 1_700_000_000_000L)));
+        assertEquals(List.of(achat(1, JOUEUR, ILE, 1_700_000_000_000L)), new Lectures(this.base).achats(0));
+    }
+
+    @Test void lesAchatsSeRelisentDepuisUneDateDuPlusAncienAuPlusRecentEtUnAchatRejoueResteUnSeul() throws SQLException {
+        this.base.cible().ecrire(List.of(achat(3, JOUEUSE, AUTRE_ILE, 3_000), achat(1, JOUEUR, ILE, 1_000), achat(2, JOUEUR, ILE, 2_000)));
+        this.base.cible().ecrire(List.of(achat(2, JOUEUR, ILE, 2_000)));
+        Lectures lectures = new Lectures(this.base);
+        assertEquals(List.of(1L, 2L, 3L), lectures.achats(0).stream().map(Operation.AchatBoutique::id).toList());
+        assertEquals(List.of(2L, 3L), lectures.achats(2_000).stream().map(Operation.AchatBoutique::id).toList(), "la date de départ est comprise");
+        assertEquals(List.of(), lectures.achats(3_001));
+        assertEquals(3, compter("achats"));
+    }
+
+    @Test void lesAchatsCompteLesNumerosDejaDonnes() throws SQLException {
+        this.base.cible().ecrire(List.of(achat(5_000_000_000_000L, JOUEUR, ILE, 1)));
+        assertEquals(5_000_000_000_000L, new Lectures(this.base).plusGrandNumero());
+    }
+
+    @Test void unNomDeDecorationTropLongEstCoupeAvantLEcritureSansFaireRefuserLaLigne() throws SQLException {
+        String long_ = "casino_" + "x".repeat(100);
+        this.base.cible().ecrire(List.of(new Operation.AchatBoutique(1, JOUEUR, ILE, long_, 0, 0, 0, 5)));
+        assertEquals(Sql.LARGEUR_MODELE, new Lectures(this.base).achats(0).get(0).modele().length());
+    }
+
+    @Test void lExplicationLueSeNoteUneFoisParJoueurEtSeRelit() throws SQLException {
+        this.base.cible().ecrire(List.of(new Operation.AccueilVu(JOUEUR, 10), new Operation.AccueilVu(JOUEUSE, 20)));
+        this.base.cible().ecrire(List.of(new Operation.AccueilVu(JOUEUR, 30)));
+        assertEquals(java.util.Set.of(JOUEUR, JOUEUSE), new Lectures(this.base).accueilVus());
+        assertEquals(2, compter("accueil"));
     }
 
     /**

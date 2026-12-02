@@ -583,4 +583,149 @@ class SettingsTest {
         assertEquals(5, Settings.lire(serveur).cascade().chute().rebondTicks());
         assertEquals("normale", Settings.lire(serveur).profilCascadeParDefaut());
     }
+
+    // ---- boutique du casino ----
+
+    @Test
+    void laBoutiqueLivreeVautDixMillionsCinqCentsPointsEtTroisEclats() throws Exception {
+        Settings.Boutique b = Settings.lire(jar()).boutique();
+        assertTrue(b.actif());
+        assertEquals(1_000_000_000L, b.prix().argent());
+        assertEquals(500, b.prix().points());
+        assertEquals(3, b.prix().eclats());
+        assertEquals(org.bukkit.Material.ECHO_SHARD, b.eclat());
+        assertEquals(168L * 3_600_000L, b.limite().dureeMs());
+        assertEquals(1, b.limite().parJoueur());
+        assertEquals(1, b.limite().parIle());
+        assertEquals("%shjobs_player_points%", b.points().placeholder());
+        assertEquals("shjobsadmin points remove {joueur} {points}", b.points().commande());
+        assertEquals("shjobsadmin points give {joueur} {points}", b.points().remboursement());
+        assertEquals("blockdisplaycreator custom-block give {modele} {joueur} 1 silent", b.livraison());
+    }
+
+    @Test
+    void unPrixAZeroRetireSonPaiementEtUnPrixNegatifOuIllisibleEstRefuse() throws Exception {
+        YamlConfiguration gratuit = jar();
+        gratuit.set("boutique.prix.argent", "0");
+        gratuit.set("boutique.prix.points", 0);
+        gratuit.set("boutique.prix.eclats", 0);
+        assertTrue(Settings.lire(gratuit).boutique().prix().gratuit());
+        YamlConfiguration sansMonnaie = jar();
+        sansMonnaie.set("boutique.prix.argent", 0);
+        assertEquals(0, Settings.lire(sansMonnaie).boutique().prix().argent());
+        assertEquals(500, Settings.lire(sansMonnaie).boutique().prix().points());
+
+        YamlConfiguration negatif = jar();
+        negatif.set("boutique.prix.argent", "-5");
+        assertTrue(refus(negatif).startsWith("boutique.prix.argent"), refus(negatif));
+        YamlConfiguration illisible = jar();
+        illisible.set("boutique.prix.argent", "beaucoup");
+        assertTrue(refus(illisible).startsWith("boutique.prix.argent"), refus(illisible));
+        YamlConfiguration points = jar();
+        points.set("boutique.prix.points", -1);
+        assertTrue(refus(points).startsWith("boutique.prix.points"), refus(points));
+        YamlConfiguration eclats = jar();
+        eclats.set("boutique.prix.eclats", Settings.ECLATS_MAX + 1);
+        assertTrue(refus(eclats).startsWith("boutique.prix.eclats"), refus(eclats));
+        eclats.set("boutique.prix.eclats", Settings.ECLATS_MAX);
+        assertEquals(Settings.ECLATS_MAX, Settings.lire(eclats).boutique().prix().eclats());
+    }
+
+    @Test
+    void lObjetDesEclatsDoitExister() throws Exception {
+        YamlConfiguration autre = jar();
+        autre.set("boutique.eclat.objet", "minecraft:amethyst_shard");
+        assertEquals(org.bukkit.Material.AMETHYST_SHARD, Settings.lire(autre).boutique().eclat());
+        YamlConfiguration inconnu = jar();
+        inconnu.set("boutique.eclat.objet", "ECLAT_DE_REVE");
+        assertEquals("boutique.eclat.objet écrit un objet inconnu « ECLAT_DE_REVE »", refus(inconnu));
+        YamlConfiguration air = jar();
+        air.set("boutique.eclat.objet", "AIR");
+        assertTrue(refus(air).startsWith("boutique.eclat.objet"), refus(air));
+        YamlConfiguration vide = jar();
+        vide.set("boutique.eclat.objet", "");
+        assertEquals("boutique.eclat.objet ne peut pas être vide", refus(vide));
+    }
+
+    @Test
+    void laLimiteSeLitEnHeuresEtChaqueNombreADesBornes() throws Exception {
+        YamlConfiguration deux = jar();
+        deux.set("boutique.limite.duree-heures", 24);
+        deux.set("boutique.limite.par-joueur", 2);
+        deux.set("boutique.limite.par-ile", 0);
+        Settings.Boutique b = Settings.lire(deux).boutique();
+        assertEquals(24L * 3_600_000L, b.limite().dureeMs());
+        assertEquals(2, b.limite().parJoueur());
+        assertEquals(0, b.limite().parIle());
+        for (String cle : List.of("duree-heures", "par-joueur", "par-ile")) {
+            YamlConfiguration trop = jar();
+            trop.set("boutique.limite." + cle, cle.equals("duree-heures") ? 8_761 : Settings.ACHATS_MAX + 1);
+            assertTrue(refus(trop).startsWith("boutique.limite." + cle), refus(trop));
+            YamlConfiguration negatif = jar();
+            negatif.set("boutique.limite." + cle, -1);
+            assertTrue(refus(negatif).startsWith("boutique.limite." + cle), refus(negatif));
+        }
+        YamlConfiguration sansDuree = jar();
+        sansDuree.set("boutique.limite.duree-heures", 0);
+        assertTrue(refus(sansDuree).startsWith("boutique.limite.duree-heures"), refus(sansDuree));
+    }
+
+    @Test
+    void lesCommandesDoiventPorterLesVariablesQuiLesRendentUtiles() throws Exception {
+        YamlConfiguration sansJoueur = jar();
+        sansJoueur.set("boutique.livraison.commande", "blockdisplaycreator custom-block give {modele} nina 1 silent");
+        assertEquals("boutique.livraison.commande doit contenir {joueur} (« blockdisplaycreator custom-block give {modele} nina 1 silent » lu)",
+                refus(sansJoueur));
+        YamlConfiguration sansModele = jar();
+        sansModele.set("boutique.livraison.commande", "give {joueur} diamond");
+        assertTrue(refus(sansModele).startsWith("boutique.livraison.commande doit contenir {modele}"), refus(sansModele));
+        YamlConfiguration sansPoints = jar();
+        sansPoints.set("boutique.points.commande", "shjobsadmin points remove {joueur} 500");
+        assertTrue(refus(sansPoints).startsWith("boutique.points.commande doit contenir {points}"), refus(sansPoints));
+        YamlConfiguration sansRemboursement = jar();
+        sansRemboursement.set("boutique.points.remboursement", "");
+        assertEquals("boutique.points.remboursement ne peut pas être vide", refus(sansRemboursement));
+        YamlConfiguration sansPlaceholder = jar();
+        sansPlaceholder.set("boutique.points.placeholder", " ");
+        assertEquals("boutique.points.placeholder ne peut pas être vide", refus(sansPlaceholder));
+        // une barre oblique de tête, comme on tape une commande, est enlevée
+        YamlConfiguration barre = jar();
+        barre.set("boutique.livraison.commande", "/give {joueur} diamond 1 {modele}");
+        assertEquals("give {joueur} diamond 1 {modele}", Settings.lire(barre).boutique().livraison());
+    }
+
+    @Test
+    void sansPointsAPayerLesCommandesDePointsNeSontPasExigees() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("boutique.prix.points", 0);
+        c.set("boutique.points.placeholder", "");
+        c.set("boutique.points.commande", "");
+        c.set("boutique.points.remboursement", "");
+        Settings.Boutique b = Settings.lire(c).boutique();
+        assertEquals(0, b.prix().points());
+        assertEquals("", b.points().commande());
+    }
+
+    @Test
+    void laVerificationDesPointsEtLExplicationOntLeursBornes() throws Exception {
+        YamlConfiguration verification = jar();
+        verification.set("boutique.points.verification-ticks", 0);
+        assertTrue(refus(verification).startsWith("boutique.points.verification-ticks"), refus(verification));
+        YamlConfiguration pose = jar();
+        pose.set("accueil.delai-pose-ticks", 201);
+        assertTrue(refus(pose).startsWith("accueil.delai-pose-ticks"), refus(pose));
+        YamlConfiguration lien = jar();
+        lien.set("accueil.lien-heures", 0);
+        assertTrue(refus(lien).startsWith("accueil.lien-heures"), refus(lien));
+        assertEquals(10, Settings.lire(jar()).accueil().delaiPoseTicks());
+        assertEquals(24, Settings.lire(jar()).accueil().lienHeures());
+    }
+
+    @Test
+    void unServeurSansLaBoutiqueReprendLaCopieDuJar() throws Exception {
+        YamlConfiguration serveur = new YamlConfiguration();
+        serveur.setDefaults(jar());
+        assertEquals(1_000_000_000L, Settings.lire(serveur).boutique().prix().argent());
+        assertEquals(500, Settings.lire(serveur).boutique().prix().points());
+    }
 }

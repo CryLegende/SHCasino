@@ -207,4 +207,44 @@ class ContenuTest {
         Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
         assertTrue(e.getMessage().contains("config.yml") && e.getMessage().contains("taxe.pourcent"), e.getMessage());
     }
+
+    /**
+     * Un serveur mis à jour : son config.yml n'a ni boutique ni accueil, ses menus du propriétaire et des gains n'ont pas les
+     * nouveaux boutons, son menu de la boutique n'existait pas. Tout vient de la copie livrée, sans rien casser.
+     */
+    @Test
+    void unServeurDAvantLaBoutiqueReprendLesNouveautesDuJar(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        File config = new File(dossier, "config.yml");
+        YamlConfiguration ancienne = YamlConfiguration.loadConfiguration(config);
+        ancienne.set("boutique", null);
+        ancienne.set("accueil", null);
+        ancienne.save(config);
+        File proprietaire = new File(dossier, MenuProprietaire.FICHIER);
+        YamlConfiguration menu = YamlConfiguration.loadConfiguration(proprietaire);
+        menu.set("boutons.aide", null);
+        menu.set("boutons.boutique", null);
+        menu.save(proprietaire);
+        File gains = new File(dossier, org.Cry_Legende.sHCasino.menus.ConfigGains.FICHIER);
+        YamlConfiguration fiche = YamlConfiguration.loadConfiguration(gains);
+        fiche.set("boutons.boutique", null);
+        fiche.save(gains);
+        Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
+        assertEquals(500, contenu.settings().boutique().prix().points());
+        assertEquals(10, contenu.settings().accueil().delaiPoseTicks());
+        assertEquals(3, contenu.menuProprietaire().caseDe("aide"));
+        assertEquals(5, contenu.menuProprietaire().caseDe("boutique"));
+        assertEquals(36, contenu.gains().menu().caseDe("boutique"));
+        assertEquals(7, contenu.boutique().casesArticles().size());
+        assertTrue(contenu.messages().brut("menus.boutique.titre", java.util.Map.of()).contains("Boutique"));
+    }
+
+    @Test
+    void laBoutiqueDuServeurAvecUnObjetDeModeleInconnuNommeSonFichier(@TempDir File dossier) throws Exception {
+        copierLivres(dossier);
+        remplacer(dossier, org.Cry_Legende.sHCasino.menus.ConfigBoutique.FICHIER, "casino_pile_ou_face: GOLD_NUGGET",
+                "casino_pile_ou_face: PIECE_D_OR");
+        Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
+        assertTrue(e.getMessage().contains("menus/boutique.yml") && e.getMessage().contains("objets-articles.casino_pile_ou_face"), e.getMessage());
+    }
 }

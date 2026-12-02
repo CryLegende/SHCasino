@@ -1065,7 +1065,7 @@ public final class SHCasino extends JavaPlugin {
                 getLogger()::warning);
         LimitesAchats limites = new LimitesAchats();
         limites.charger(achats);
-        this.boutique = new Boutique(() -> settings().boutique(), this::modeles, this.argent,
+        this.boutique = new Boutique(() -> settings().boutique(), modele -> modeles().containsKey(modele), this.argent,
                 commande -> getServer().dispatchCommand(getServer().getConsoleSender(), commande), this.planificateur,
                 System::currentTimeMillis, this::ecritureSaine, this.ecrivain, limites, getLogger()::warning);
         RegistreAccueil vus = new RegistreAccueil(this.ecrivain, System::currentTimeMillis, getLogger()::warning);

@@ -25,6 +25,10 @@ La rafale de la Cascade (`cascade.rafale`) : une fois la mise confirmée par le 
 
 Pendant les attentes, une barre se vide sur l'étiquette : les mises de la roulette (avec le décompte en grand au-dessus de la roue, la barre d'objets des joueurs qui ont misé et un tic les dernières secondes) et le duel qui attend un adversaire (la pièce flotte et tourne au-dessus du plateau, celui qui a ouvert le duel lit son attente au-dessus de sa barre d'objets).
 
+La boutique du casino (`boutique` de `config.yml`, `menus/boutique.yml`) vend les sept décorations du casino : un bouton « Boutique du casino » dans le menu d'une machine et dans sa fiche des gains l'ouvre à tout joueur, qui y lit pour chaque décoration son nom, ce qu'elle est en une ligne et son prix, chaque ligne du prix en vert quand il peut payer et en rouge avec ce qui lui manque sinon. Le prix par défaut est 10 000 000 Monnaie, 500 points de métier et 3 éclats d'écho ; un montant à 0 retire ce paiement du prix. Un clic ouvre une fenêtre de confirmation, dont le bouton « Acheter » revérifie tout avant de rien prendre : le joueur doit avoir une île et y gérer le casino (chef, ou droit « Gérer le casino »), avoir une case libre dans son inventaire, avoir de quoi payer chaque ligne du prix, et ne pas avoir atteint la limite. Le paiement est tout ou rien : les éclats, la Monnaie, les points, puis la décoration est donnée ; un paiement ou une livraison qui échoue rend tout ce qui a été pris. La limite est glissante (`boutique.limite`, 168 heures par défaut) : un achat par joueur et un par île, donc un second membre de l'île ne peut pas acheter pendant la semaine de l'île ; la boutique dit quand le prochain achat est possible (« dans 3 j 4 h »), à la minute près vers le haut. Les points de métier sont ceux de SHJobs, sans dépendre de son code : ils se lisent par le placeholder `%shjobs_player_points%` de PlaceholderAPI (sans lui, ou si le placeholder ne rend pas un nombre, le paiement en points compte comme manquant), se prennent par la commande de console `shjobsadmin points remove {joueur} {points}` (que SHJobs exécute au tick suivant : le casino relit les points `boutique.points.verification-ticks` plus tard et le dit à la console s'ils n'ont pas baissé), et se rendent par `shjobsadmin points give {joueur} {points}` si l'achat n'aboutit pas. Seuls les éclats d'écho simples du sac comptent : un éclat renommé, décrit ou marqué par un plugin n'est jamais compté ni pris. La décoration est donnée par la commande de console `blockdisplaycreator custom-block give {modele} {joueur} 1 silent`, telle que le fichier de BlockDisplayCreator la définit, sans être liée à une île. Chaque achat est écrit dans la table `achats` (numéro, joueur, île, modèle, Monnaie, points, éclats, date, relue au démarrage pour la limite) et dans le fichier « achats » de SHLogs.
+
+Un nouveau propriétaire de machine lit une explication en quatre étapes (remplir la caisse, choisir la mise et le profil, ouvrir la machine, faire venir des joueurs : les visiteurs jouent, le propriétaire ne joue pas sur ses machines et la marge de la maison va dans sa caisse), dans une fenêtre avec les boutons « Configurer la machine » (le menu de cette machine) et « Compris ». Elle s'ouvre toute seule la première fois qu'un joueur pose une machine de casino (`accueil.delai-pose-ticks` après la pose, pour qui gère l'île), par le lien « Comment ça marche » de la ligne de bienvenue, et par le livre du menu de la machine. Un joueur qui l'a lue est noté dans la table `accueil` : elle ne s'ouvre plus d'elle-même et la ligne de bienvenue ne lui est plus dite. `/shcasino accueil <joueur>` envoie cette ligne de bienvenue (deux lignes de chat, la première avec le lien cliquable, resté valable `accueil.lien-heures`) à un joueur en ligne qui n'a jamais lu l'explication : à lancer depuis la console après avoir donné une machine, par exemple dans les `commandes` d'un lot d'enchère du serveur (`blockdisplaycreator custom-block give casino_machine_classique %player% 1 silent`, puis `shcasino accueil %player%`) ; la boutique la lance elle-même après un achat. Le menu d'une machine met en avant la prochaine étape : le bouton de la caisse brille avec la ligne « Étape suivante » tant que la caisse ne couvre pas le plus gros gain de la machine, puis le bouton d'ouverture tant que la machine est fermée ; et quand sa machine est ouverte, il rappelle à son propriétaire qu'il n'y joue pas.
+
 Une permission de jeu se règle dans `config.yml` (`jouer.permission`), par exemple celle qu'un plugin de temps de jeu donne après quelques heures. Tout se joue sur les décorations, il n'y a aucune commande pour les joueurs.
 
 Utilisé sur : **Opale**.
@@ -32,7 +36,7 @@ Utilisé sur : **Opale**.
 ## Dépendances
 
 - Nécessaires au jeu : `BlockDisplayCreator` 1.5.4.4 version SkyHand (avec ses événements de clic et de pose des blocs), `Vault` (argent des joueurs et des caisses), `SuperiorSkyblock2` (propriétaire d'île et privilège « Gérer le casino »)
-- Optionnelle : `SHLogs` (journal des parties et des caisses)
+- Optionnelles : `SHLogs` (journal des parties, des caisses et des achats), `PlaceholderAPI` (les points de métier de SHJobs, pour payer dans la boutique ; sans lui, le prix en points ne peut pas se payer)
 
 HikariCP et le pilote MariaDB sont chargés par `libraries:` de `plugin.yml` ; les tables vont dans une base MariaDB.
 
@@ -51,6 +55,7 @@ Les commandes du staff sont des sous-commandes de `/shcasino`, utilisables aussi
 | `/shcasino pause` | — | Coupe toutes les parties du serveur ; celles en cours se terminent. | `shcasino.admin.pause` |
 | `/shcasino resume` | — | Rouvre les parties. | `shcasino.admin.resume` |
 | `/shcasino fete <palier>` | — | Joue la fête d'un palier sur la machine à sous ou la Cascade visée, sans argent (pour régler `fete.paliers`). | `shcasino.admin.fete` |
+| `/shcasino accueil <joueur>` | — | Dit à un joueur en ligne qu'il a une machine de casino, avec le lien « Comment ça marche », tant qu'il n'a pas lu l'explication. À lancer depuis la console après avoir donné une machine. | `shcasino.admin.accueil` |
 
 ## Permissions
 
@@ -65,6 +70,7 @@ Les commandes du staff sont des sous-commandes de `/shcasino`, utilisables aussi
 | `shcasino.admin.pause` | `/shcasino pause`, coupe toutes les parties du serveur. | `op` |
 | `shcasino.admin.resume` | `/shcasino resume`, rouvre les parties. | `op` |
 | `shcasino.admin.fete` | `/shcasino fete <palier>`, montre la fête d'un palier sur la machine à sous ou la Cascade visée. | `op` |
+| `shcasino.admin.accueil` | `/shcasino accueil <joueur>`, envoie la ligne de bienvenue du casino à un joueur qui n'a jamais lu l'explication. | `op` |
 
 ## Configuration
 
@@ -72,7 +78,7 @@ Fichiers par défaut, avec des valeurs d'exemple (le mot de passe de la base de 
 
 <pre>
 plugins/SHCasino/
-├── <a href="src/main/resources/config.yml">config.yml</a>               base de données, permission de jeu, mises, taxe, retour des profils, roulette, Pile ou Face, Cascade, rendu, sons
+├── <a href="src/main/resources/config.yml">config.yml</a>               base de données, permission de jeu, mises, taxe, retour des profils, roulette, Pile ou Face, Cascade, boutique, accueil, rendu, sons
 ├── <a href="src/main/resources/messages.yml">messages.yml</a>             tous les textes
 ├── <a href="src/main/resources/modeles.yml">modeles.yml</a>              les décorations qui sont des jeux : rouleaux, roue, bille, pièce, picots et bacs de la Cascade
 ├── jeux/
@@ -83,12 +89,13 @@ plugins/SHCasino/
     ├── <a href="src/main/resources/menus/proprietaire.yml">proprietaire.yml</a>     menu d'une machine pour qui la gère
     ├── <a href="src/main/resources/menus/tapis.yml">tapis.yml</a>            tapis de mise d'une roulette
     ├── <a href="src/main/resources/menus/pile-ou-face.yml">pile-ou-face.yml</a>     les deux menus du Pile ou Face
-    └── <a href="src/main/resources/menus/gains.yml">gains.yml</a>            fiche des gains d'une machine
+    ├── <a href="src/main/resources/menus/gains.yml">gains.yml</a>            fiche des gains d'une machine
+    └── <a href="src/main/resources/menus/boutique.yml">boutique.yml</a>         menu de la boutique du casino
 </pre>
 
 Le nom du serveur (`serveur`) et la section `base-de-donnees` de `config.yml` demandent un redémarrage. Si la base ne répond pas au démarrage, le casino reste fermé et réessaie de démarrer tout seul, de plus en plus lentement (`base.reessai-secondes` et `base.reessai-plafond-secondes`). Un jeu de tables (préfixe) ne sert qu'à un seul serveur : un deuxième serveur sur les mêmes tables est refusé au démarrage.
 
-Chaque partie (une ligne par joueur) va dans le fichier `parties` de SHLogs, chaque mouvement de caisse (dépôt, retrait, réglage du staff, île supprimée) dans le fichier `caisse` ; sans SHLogs, la console les montre. Au démarrage, la caisse d'une île que SuperiorSkyblock2 ne connaît plus est rendue une seule fois au chef de l'île, tel que le dernier mouvement de sa caisse l'a écrit, jamais au joueur du mouvement ; sans chef écrit elle reste en base et la console le dit (`suivi.reconciliation`). Le chef d'une île, ou un membre qui gère le casino, lit à sa connexion un résumé des parties jouées pendant son absence. Un clic droit accroupi sur une machine ouverte montre sa fiche des gains (`menus/gains.yml`).
+Chaque partie (une ligne par joueur) va dans le fichier `parties` de SHLogs, chaque mouvement de caisse (dépôt, retrait, réglage du staff, île supprimée) dans le fichier `caisse`, chaque achat de la boutique dans le fichier `achats` ; sans SHLogs, la console les montre. Au démarrage, la caisse d'une île que SuperiorSkyblock2 ne connaît plus est rendue une seule fois au chef de l'île, tel que le dernier mouvement de sa caisse l'a écrit, jamais au joueur du mouvement ; sans chef écrit elle reste en base et la console le dit (`suivi.reconciliation`). Le chef d'une île, ou un membre qui gère le casino, lit à sa connexion un résumé des parties jouées pendant son absence. Un clic droit accroupi sur une machine ouverte montre sa fiche des gains (`menus/gains.yml`).
 
 ## Compilation
 

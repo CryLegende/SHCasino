@@ -7,11 +7,9 @@ import org.Cry_Legende.sHCasino.argent.PorteMonnaie;
 import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Identifiants;
 import org.Cry_Legende.sHCasino.donnees.Operation;
-import org.Cry_Legende.sHCasino.machines.Modele;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -20,6 +18,7 @@ import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -96,7 +95,7 @@ public final class Boutique {
     }
 
     private final Supplier<Settings.Boutique> reglages;
-    private final Supplier<Map<String, Modele>> modeles;
+    private final Predicate<String> modeleVendu;
     private final PorteMonnaie argent;
     private final Commandes commandes;
     private final Planificateur planificateur;
@@ -110,14 +109,14 @@ public final class Boutique {
 
     /**
      * @param reglages relu à chaque demande : un rechargement de config.yml change les prix et la limite tout de suite
-     * @param modeles  les modèles du casino (modeles.yml), relus de même ; la boutique vend ceux-là
+     * @param modeleVendu vrai pour un modèle du casino (modeles.yml, relu à chaque demande) : la boutique vend ceux-là
      * @param avertir  reçoit une ligne pour la console quand un achat ne s'est pas passé comme prévu
      */
-    public Boutique(Supplier<Settings.Boutique> reglages, Supplier<Map<String, Modele>> modeles, PorteMonnaie argent,
+    public Boutique(Supplier<Settings.Boutique> reglages, Predicate<String> modeleVendu, PorteMonnaie argent,
                     Commandes commandes, Planificateur planificateur, LongSupplier horloge, BooleanSupplier ecritureSaine,
                     Ecrivain ecrivain, LimitesAchats limites, Consumer<String> avertir) {
         this.reglages = Objects.requireNonNull(reglages, "reglages");
-        this.modeles = Objects.requireNonNull(modeles, "modeles");
+        this.modeleVendu = Objects.requireNonNull(modeleVendu, "modeleVendu");
         this.argent = Objects.requireNonNull(argent, "argent");
         this.commandes = Objects.requireNonNull(commandes, "commandes");
         this.planificateur = Objects.requireNonNull(planificateur, "planificateur");
@@ -169,7 +168,7 @@ public final class Boutique {
         if (!r.actif()) {
             return Issue.de(Refus.FERMEE);
         }
-        if (modele == null || !this.modeles.get().containsKey(modele)) {
+        if (modele == null || !this.modeleVendu.test(modele)) {
             return Issue.de(Refus.MODELE_INCONNU);
         }
         Optional<UUID> ile = acheteur.ile();
