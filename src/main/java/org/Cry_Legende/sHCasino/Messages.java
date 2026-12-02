@@ -106,6 +106,28 @@ public final class Messages {
         return lignes;
     }
 
+    /**
+     * Comme {@link #lignes}, sauf qu'une ligne que ses variables vident (rien que des codes &amp; ou des espaces une fois
+     * remplie) ne se montre pas : une ligne {@code {barre}} hors d'une attente ne laisse pas de trou. Une ligne vide dans le
+     * fichier reste.
+     */
+    public List<Component> lignesSansVides(String cle, Map<String, String> variables) {
+        List<Component> lignes = new ArrayList<>();
+        for (String ligne : this.fichier.getStringList(cle)) {
+            String remplie = remplacer(ligne, variables);
+            if (sansTexte(remplie) && !sansTexte(ligne)) {
+                continue;
+            }
+            lignes.add(droit(LEGACY.deserialize(remplie)));
+        }
+        return lignes;
+    }
+
+    /** Vrai quand il ne reste rien à lire une fois les codes &amp; de couleur et les espaces enlevés. */
+    private static boolean sansTexte(String texte) {
+        return texte.replaceAll("(?i)&[0-9a-fk-or]", "").isBlank();
+    }
+
     /** Lignes brutes d'une liste (codes & laissés tels quels). */
     public List<String> liste(String cle) {
         return List.copyOf(this.fichier.getStringList(cle));

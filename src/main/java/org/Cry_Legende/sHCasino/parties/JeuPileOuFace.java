@@ -14,6 +14,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.menus.MenuPileOuFace;
 import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
@@ -50,6 +51,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
     private final Map<Long, Map<UUID, MenuPileOuFace>> menus = new HashMap<>();
     /** Le dernier duel réglé de chaque table, jusqu'au versement de son gain (le duel est vidé au repos, le versement peut venir après). */
     private final Map<Long, Dernier> derniers = new HashMap<>();
+    private boolean attenteSignalee;
 
     public JeuPileOuFace(SHCasino plugin) {
         this.plugin = plugin;
@@ -187,15 +189,62 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
         }
         redessiner(duel.table());
         this.plugin.renduPileOuFace().tableChangee(duel.table());
+        // la pièce monte et flotte, et celui qui défie lit sa barre d'objets tout de suite
+        this.plugin.renduPileOuFace().attendre(duel.table(), duel);
+        attenteDuChallenger(duel, false);
     }
 
-    /** Une seconde de moins : l'en-tête des menus de la table et son étiquette. */
+    /**
+     * Une seconde de moins : l'en-tête des menus de la table, son étiquette, la barre d'objets de celui qui a ouvert le duel (où
+     * qu'il soit) et le tic des dernières secondes.
+     */
     @Override
     public void seconde(Duel duel) {
         for (MenuPileOuFace menu : ouverts(duel.table())) {
             menu.entete();
         }
         this.plugin.renduPileOuFace().seconde(duel.table(), duel);
+        attenteDuChallenger(duel, true);
+    }
+
+    /**
+     * La barre d'objets de celui qui a ouvert le duel, {@code barre.duel-attente} (un texte vide la coupe), et, quand {@code tic} et
+     * dans les dernières {@code pile-ou-face.tic-dernieres-secondes}, le son {@code tic}. Une panne ne touche jamais au duel : dite
+     * une fois à la console.
+     */
+    private void attenteDuChallenger(Duel duel, boolean tic) {
+        try {
+            Player challenger = this.plugin.getServer().getPlayer(duel.challenger());
+            if (challenger == null) {
+                return;
+            }
+            Messages messages = this.plugin.messages();
+            Settings settings = this.plugin.settings();
+            int secondes = duel.secondesRestantes();
+            Map<String, String> v = Map.of("secondes", String.valueOf(secondes),
+                    "barre", Etiquette.barre(settings.attente().barre(), secondes, duel.attenteTotale()));
+            if (!messages.brut("barre.duel-attente", v).isEmpty()) {
+                challenger.sendActionBar(messages.texte("barre.duel-attente", v));
+            }
+            int ticSecondes = settings.pileOuFace().ticDernieresSecondes();
+            if (tic && ticSecondes > 0 && secondes > 0 && secondes <= ticSecondes) {
+                this.plugin.sons().jouer(challenger, "tic");
+            }
+        } catch (RuntimeException e) {
+            if (!this.attenteSignalee) {
+                this.attenteSignalee = true;
+                this.plugin.getLogger().log(Level.WARNING, "barre d'objets du duel de la table " + duel.table().id()
+                        + " pas montrée, le duel se joue quand même (signalé une seule fois)", e);
+            }
+        }
+    }
+
+    /** L'attente est finie (duel relevé, expiré ou annulé) : la barre d'objets de celui qui avait ouvert le duel s'efface. */
+    private void effacerAttente(UUID joueur) {
+        Player present = this.plugin.getServer().getPlayer(joueur);
+        if (present != null && !this.plugin.messages().brut("barre.duel-attente", Map.of("secondes", "0", "barre", "")).isEmpty()) {
+            present.sendActionBar(Component.empty());
+        }
     }
 
     /**
@@ -206,6 +255,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
     public void accepte(Duel duel) {
         Machine table = duel.table();
         fermerMenus(table);
+        effacerAttente(duel.challenger());
         Modele modele = this.plugin.modeles().get(table.modele());
         if (modele != null) {
             Animation.partie(table.bloc(), modele, cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle,
@@ -294,6 +344,7 @@ public final class JeuPileOuFace implements Jeu, Duels.Suites {
      */
     @Override
     public void rendu(Duel duel, UUID joueur, long verse, long garde, String raison) {
+        effacerAttente(joueur);
         Player present = this.plugin.getServer().getPlayer(joueur);
         if (present != null) {
             Messages messages = this.plugin.messages();

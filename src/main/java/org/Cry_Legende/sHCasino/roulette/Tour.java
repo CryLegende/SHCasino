@@ -62,6 +62,11 @@ public final class Tour {
         return this.phase == Phase.MISES ? this.secondesRestantes : 0;
     }
 
+    /** Le décompte entier que la manche a pris à son premier jeton, en secondes ; 0 au repos. */
+    public int decompteTotal() {
+        return this.ouverture == null ? 0 : this.ouverture.regles().decompteSecondes();
+    }
+
     /** Le profil de la manche, pris à son premier jeton ; null au repos. */
     public ProfilRoulette profil() {
         return this.ouverture == null ? null : this.ouverture.profil();

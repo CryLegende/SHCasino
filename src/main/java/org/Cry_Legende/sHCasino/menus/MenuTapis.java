@@ -12,6 +12,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.Cry_Legende.sHCasino.roulette.Tour;
 import org.Cry_Legende.sHCasino.roulette.ToursRoulette;
 import org.bukkit.entity.Player;
@@ -144,10 +145,13 @@ public final class MenuTapis extends Menu {
                 "jeton", Prix.ecrire(jeton(tour)),
                 "jetons", Prix.ecrireEntier(tour == null ? 0 : tour.jetons(this.joueur)),
                 "max", Prix.ecrireEntier(this.plugin.settings().jetonsMaxParJoueur()),
-                "jetons-table", Prix.ecrireEntier(tour == null ? 0 : tour.totalJetons()));
+                "jetons-table", Prix.ecrireEntier(tour == null ? 0 : tour.totalJetons()),
+                // la barre qui se vide n'existe que pendant les mises : au repos sa ligne ne se montre pas
+                "barre", mises ? Etiquette.barre(this.plugin.settings().attente().barre(), tour.secondesRestantes(),
+                        tour.decompteTotal()) : "");
         poser(c.caseDe("entete"), objetSimple(c.objet("entete", "objet"),
                 t.texte(mises ? "menus.tapis.entete.nom-mises" : "menus.tapis.entete.nom-attente", v),
-                t.lignes("menus.tapis.entete.description", v)), null);
+                t.lignesSansVides("menus.tapis.entete.description", v)), null);
     }
 
     /**

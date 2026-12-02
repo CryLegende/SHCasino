@@ -42,11 +42,13 @@ import java.util.Set;
  * @param echelleEtiquette taille du texte des étiquettes, 1 = la taille d'un nom de joueur
  * @param sons            sons du plugin par nom, le nom du son de Minecraft restant du texte jusqu'au moment de le jouer
  * @param rouleaux        les rouleaux des machines à sous : où se posent leurs symboles et à quel rythme ils tournent
- * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille et le numéro sorti
- * @param pileOuFace      les duels de Pile ou Face : mises, commissions, temps d'attente et vol de la pièce
+ * @param roulette        ce qui se voit d'une roulette : le décompte sur la barre d'objets, la bille, le numéro sorti et le
+ *                        décompte en grand
+ * @param pileOuFace      les duels de Pile ou Face : mises, commissions, temps d'attente, vol de la pièce et pièce qui flotte
  * @param fete            la fête d'une partie gagnée à la machine à sous, par palier de gain
  * @param reconciliation  vrai quand le casino rend, au démarrage, la caisse des îles que SuperiorSkyblock2 ne connaît plus
  * @param delaiReconciliationTicks attente après la mise en route avant cette remise en ordre, en ticks
+ * @param attente         ce que les deux attentes (mises de la roulette, duel de Pile ou Face) ont en commun : la barre qui se vide
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -56,7 +58,8 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int distanceRendu, int distanceSymboles, int distanceEtiquette, double echelleEtiquette, int delaiGainsDusTicks,
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
-                       Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks) {
+                       Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks,
+                       Attente attente) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -89,8 +92,40 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * Ce qui se voit d'une roulette (section roulette de config.yml, en dehors des règles de la manche).
      *
      * @param distanceBarre distance en blocs à laquelle un joueur lit le décompte au-dessus de sa barre d'objets
+     * @param decompteGeant le décompte des mises montré en grand au-dessus de la roue
+     * @param ticDernieresSecondes un tic chaque seconde de ces dernières secondes des mises, pour les joueurs qui ont posé un
+     *                             jeton (0 = aucun)
      */
-    public record Roulette(int distanceBarre, Bille bille, NumeroSorti numeroSorti) {
+    public record Roulette(int distanceBarre, Bille bille, NumeroSorti numeroSorti, DecompteGeant decompteGeant,
+                           int ticDernieresSecondes) {
+    }
+
+    /**
+     * Le décompte des mises en grand, au même endroit que le numéro sorti (section roulette.decompte-geant).
+     *
+     * @param actif       faux pour ne rien montrer au-dessus de la roue pendant les mises
+     * @param taille      taille du texte, de plus de 0 à 10
+     * @param fond        fond du texte, en ARGB (#AARRGGBB dans le fichier)
+     * @param finSecondes à partir de ces dernières secondes le décompte prend le texte {@code decompte-geant-fin} (0 = jamais)
+     */
+    public record DecompteGeant(boolean actif, double taille, int fond, int finSecondes) {
+    }
+
+    /**
+     * Ce que les attentes ont en commun (section attente).
+     *
+     * @param barre la barre qui se vide, la même sur l'étiquette, la barre d'objets et les menus
+     */
+    public record Attente(Barre barre) {
+    }
+
+    /**
+     * La barre qui se vide (section attente.barre) : {@code segments} fois {@code caractere} en gras, la part qui reste dans la
+     * couleur de ce qui reste (au-dessus de la moitié : haute, au-dessus du quart : moyenne, sinon basse), le reste en
+     * {@code couleurVide}. Les couleurs sont des codes &amp; (par exemple &amp;a).
+     */
+    public record Barre(int segments, String caractere, String couleurHaute, String couleurMoyenne, String couleurBasse,
+                        String couleurVide) {
     }
 
     /**
@@ -130,13 +165,28 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param attenteSecondes     temps qu'un duel ouvert attend un adversaire avant d'être annulé
      * @param resultatSecondes    temps du résultat avant qu'un nouveau duel puisse s'ouvrir
      * @param vol                 le vol de la pièce
+     * @param attente             la pièce qui flotte pendant qu'un duel ouvert attend un adversaire
+     * @param ticDernieresSecondes un tic chaque seconde de ces dernières secondes d'attente, pour celui qui a ouvert le duel
+     *                             (0 = aucun)
      * @param membresJouent       les membres de l'île, le chef compris, défient et relèvent les duels des tables de leur île
      */
     public record PileOuFace(List<Long> mises, List<Integer> commissions, int commissionParDefaut, int attenteSecondes,
-                             int resultatSecondes, Vol vol, boolean membresJouent) {
+                             int resultatSecondes, Vol vol, PieceEnAttente attente, int ticDernieresSecondes, boolean membresJouent) {
 
         /** Le plus de mises qu'un propriétaire peut avoir à activer (les cases de son menu). */
         public static final int MISES_MAX = 7;
+    }
+
+    /**
+     * La pièce qui flotte pendant l'attente d'un adversaire (section pile-ou-face.attente) : elle monte de {@code hauteur}
+     * pixels du modèle, montre d'abord le côté de celui qui défie et tourne lentement autour de son axe de retournement.
+     *
+     * @param actif     faux pour laisser la pièce posée sur la table
+     * @param hauteur   hauteur au-dessus de sa pose, en pixels du modèle, de 0 à 16
+     * @param tourTicks temps d'un tour entier
+     * @param pasTicks  la pièce change de position tous les ce nombre de ticks (le client glisse de l'une à l'autre)
+     */
+    public record PieceEnAttente(boolean actif, double hauteur, int tourTicks, int pasTicks) {
     }
 
     /**
@@ -339,7 +389,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
                 sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe), fete(c),
-                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0));
+                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c));
     }
 
     private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe) {
@@ -369,7 +419,46 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                     + vol.pasTicks() + ") font tourner la pièce de " + ecrit(Math.round(parImage)) + " degrés à chaque image, il en faut"
                     + " moins de 150 pour que le client la voie tourner dans le bon sens");
         }
-        return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol, booleen(c, "pile-ou-face.membres-jouent"));
+        return new PileOuFace(mises, commissions, parDefaut, attente, resultat, vol, pieceEnAttente(c),
+                entier(c, "pile-ou-face.tic-dernieres-secondes", 0), booleen(c, "pile-ou-face.membres-jouent"));
+    }
+
+    /** La pièce qui flotte : chaque pas tourne de moins de 150 degrés, pour que le client la voie tourner dans le bon sens. */
+    private static PieceEnAttente pieceEnAttente(ConfigurationSection c) {
+        String section = "pile-ou-face.attente.";
+        PieceEnAttente attente = new PieceEnAttente(booleen(c, section + "actif"), decimal(c, section + "hauteur", 0, 16),
+                entier(c, section + "tour-ticks", 1), entier(c, section + "pas-ticks", 1));
+        double parImage = 360.0 * attente.pasTicks() / attente.tourTicks();
+        if (parImage >= 150) {
+            throw new IllegalArgumentException(section + "tour-ticks (" + attente.tourTicks() + ") et " + section + "pas-ticks ("
+                    + attente.pasTicks() + ") font tourner la pièce de " + ecrit(Math.round(parImage)) + " degrés à chaque image, il"
+                    + " en faut moins de 150 pour que le client la voie tourner dans le bon sens");
+        }
+        return attente;
+    }
+
+    /** Ce que les attentes ont en commun : la barre qui se vide. */
+    private static Attente attente(ConfigurationSection c) {
+        String barre = "attente.barre.";
+        String caractere = texte(c, barre + "caractere");
+        if (caractere.codePointCount(0, caractere.length()) != 1 || Character.isWhitespace(caractere.codePointAt(0))
+                || caractere.equals("&") || caractere.equals("{") || caractere.equals("}")) {
+            throw new IllegalArgumentException(barre + "caractere doit être un seul caractère visible, ni &, ni { ni } (« "
+                    + caractere + " » lu)");
+        }
+        return new Attente(new Barre(entier(c, barre + "segments", 1, 100), caractere, codesCouleur(c, barre + "couleur-haute"),
+                codesCouleur(c, barre + "couleur-moyenne"), codesCouleur(c, barre + "couleur-basse"),
+                codesCouleur(c, barre + "couleur-vide")));
+    }
+
+    /** Un ou plusieurs codes & de couleur ou de style (&a, &e&l) : rien d'autre, ils se collent tels quels dans le texte. */
+    private static String codesCouleur(ConfigurationSection c, String cle) {
+        String valeur = texte(c, cle).trim();
+        if (!valeur.matches("(?i)(&[0-9a-fk-or])+")) {
+            throw new IllegalArgumentException(cle + " s'écrit avec des codes & de Minecraft, par exemple &a ou &e&l (« " + valeur
+                    + " » lu)");
+        }
+        return valeur;
     }
 
     private static Fete fete(ConfigurationSection c) {
@@ -577,7 +666,10 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         String numero = "roulette.numero-sorti.";
         NumeroSorti n = new NumeroSorti(decimal(c, numero + "hauteur", 0, 4), plusQueZero(c, numero + "taille", 10),
                 couleur(c, numero + "fond-rouge"), couleur(c, numero + "fond-noir"), couleur(c, numero + "fond-vert"));
-        return new Roulette(entier(c, "roulette.distance-barre", 1), b, n);
+        String geant = "roulette.decompte-geant.";
+        DecompteGeant g = new DecompteGeant(booleen(c, geant + "actif"), plusQueZero(c, geant + "taille", 10),
+                couleur(c, geant + "fond"), entier(c, geant + "fin-secondes", 0));
+        return new Roulette(entier(c, "roulette.distance-barre", 1), b, n, g, entier(c, "roulette.tic-dernieres-secondes", 0));
     }
 
     private static Rouleaux rouleaux(ConfigurationSection c) {
@@ -758,6 +850,15 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         if (nombre < minimum) {
             throw new IllegalArgumentException(minimum == 0 ? cle + " ne peut pas être négatif (" + nombre + " lu)"
                     : cle + " doit être plus grand que " + (minimum - 1) + " (" + nombre + " lu)");
+        }
+        return nombre;
+    }
+
+    /** Un nombre entier de {@code minimum} à {@code maximum}, bornes comprises. */
+    private static int entier(ConfigurationSection c, String cle, int minimum, int maximum) {
+        int nombre = entier(c, cle, minimum);
+        if (nombre > maximum) {
+            throw new IllegalArgumentException(cle + " doit aller de " + minimum + " à " + maximum + " (" + nombre + " lu)");
         }
         return nombre;
     }

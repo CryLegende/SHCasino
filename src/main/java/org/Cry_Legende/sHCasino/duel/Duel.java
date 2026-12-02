@@ -104,6 +104,11 @@ public final class Duel {
         return this.phase == Phase.OUVERT ? this.secondes : 0;
     }
 
+    /** Le temps d'attente entier que le duel a pris à son ouverture, en secondes ; 0 au repos. */
+    public int attenteTotale() {
+        return this.regles == null ? 0 : this.regles.attenteSecondes();
+    }
+
     /** LANCER et RESULTAT : qui a relevé le défi. */
     public UUID adversaire() {
         return this.adversaire;

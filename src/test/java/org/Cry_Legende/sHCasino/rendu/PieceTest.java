@@ -175,4 +175,71 @@ class PieceTest {
         assertEquals(monde.x(), new Vector3f(tourne.getTranslation()).sub(lacet.transform(
                 new Quaternionf(zero.getLeftRotation()).transform(new Vector3f(0, 0.03f, 0)))).x, 1e-3);
     }
+
+    // --- la pièce qui flotte en attendant un adversaire ------------------------------------------------------------------
+
+    /** Les réglages livrés : 3 pixels, un tour en 40 ticks, une image tous les 10 ticks. */
+    static final Settings.PieceEnAttente ATTENTE = new Settings.PieceEnAttente(true, 3, 40, 10);
+
+    /** La montée : la pièce prend sa hauteur en montrant le côté de celui qui défie, en un glissement d'un pas. */
+    @Test
+    void laPieceMonteEnMontrantLeCoteDeCeluiQuiDefie() {
+        for (Duel.Cote cote : Duel.Cote.values()) {
+            Piece.Image montee = Piece.imageAttente(PIECE, ATTENTE, cote, 0);
+            assertEquals(0, montee.tick());
+            assertEquals(3, montee.hauteur());
+            assertEquals(Piece.angleRepos(PIECE, cote), montee.angle(), 1e-9, cote.name());
+            assertEquals(10, montee.interpolationTicks());
+        }
+    }
+
+    /** Chaque image tourne la pièce de 360 × pas ÷ tour degrés, sous les 150 degrés du client, et un tour entier prend tour-ticks. */
+    @Test
+    void laPieceTourneLentementAutourDeSonAxe() {
+        for (Duel.Cote cote : Duel.Cote.values()) {
+            for (int k = 0; k < 12; k++) {
+                Piece.Image avant = Piece.imageAttente(PIECE, ATTENTE, cote, k);
+                Piece.Image apres = Piece.imageAttente(PIECE, ATTENTE, cote, k + 1);
+                assertEquals(90, apres.angle() - avant.angle(), 1e-9);
+                assertTrue(apres.angle() - avant.angle() < 150);
+                assertEquals(10, apres.tick() - avant.tick());
+                assertEquals(3, apres.hauteur(), "elle ne redescend pas");
+            }
+            assertEquals(360, Piece.imageAttente(PIECE, ATTENTE, cote, 4).angle() - Piece.imageAttente(PIECE, ATTENTE, cote, 0).angle(), 1e-9,
+                    "quatre images de 10 ticks : un tour entier en 40 ticks");
+            assertEquals(40, Piece.imageAttente(PIECE, ATTENTE, cote, 4).tick());
+        }
+        Settings.PieceEnAttente fine = new Settings.PieceEnAttente(true, 1.5, 60, 5);
+        assertEquals(30, Piece.imageAttente(PIECE, fine, Duel.Cote.FACE, 1).angle(), 1e-9);
+        assertEquals(5, Piece.imageAttente(PIECE, fine, Duel.Cote.FACE, 1).interpolationTicks());
+        assertEquals(1.5, Piece.imageAttente(PIECE, fine, Duel.Cote.FACE, 7).hauteur());
+    }
+
+    /** Elle monte de sa hauteur sans glisser de côté : la transformation de la montée est celle du repos, 3 pixels plus haut. */
+    @Test
+    void laPieceFlotteAuDessusDeSaPose() {
+        for (Duel.Cote cote : Duel.Cote.values()) {
+            Piece.Image montee = Piece.imageAttente(PIECE, ATTENTE, cote, 0);
+            Transformation haut = Piece.transformation(PIECE, montee.hauteur(), montee.angle(), 0);
+            Transformation repos = Piece.transformation(PIECE, 0, Piece.angleRepos(PIECE, cote), 0);
+            assertEquals(repos.getTranslation().x(), haut.getTranslation().x(), 1e-6f);
+            assertEquals(repos.getTranslation().y() + 3f / 16, haut.getTranslation().y(), 1e-6f);
+            assertEquals(repos.getTranslation().z(), haut.getTranslation().z(), 1e-6f);
+            assertEquals(0, repos.getLeftRotation().angle() - haut.getLeftRotation().angle(), 1e-5f);
+        }
+    }
+
+    /** Le retour : un seul glissement à la hauteur 0, côté montré vers le haut, pas après pas. */
+    @Test
+    void laPieceRevientSurSaPoseEnUneImage() {
+        for (Duel.Cote montre : Duel.Cote.values()) {
+            Piece.Image repos = Piece.imageRepos(PIECE, ATTENTE, montre);
+            assertEquals(0, repos.hauteur());
+            assertEquals(Piece.angleRepos(PIECE, montre), repos.angle(), 1e-9);
+            assertEquals(10, repos.interpolationTicks());
+            Transformation pose = Piece.transformation(PIECE, repos.hauteur(), repos.angle(), 0);
+            Transformation avant = Piece.transformation(PIECE, 0, Piece.angleRepos(PIECE, montre), 0);
+            assertEquals(avant.getTranslation().y(), pose.getTranslation().y(), 1e-6f, "la pose, comme avant l'attente");
+        }
+    }
 }

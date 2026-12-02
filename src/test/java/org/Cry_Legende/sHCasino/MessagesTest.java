@@ -374,8 +374,9 @@ class MessagesTest {
         livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
         Messages m = depuis(dossier, "{}\n");
         Map<String, String> v = Map.of("jeton", "5 000", "retour", "97,2 %", "secondes", "14", "numeros", "&817 &a0",
-                "numero", "17 noir", "gain", "25 000", "objet", "minecraft:boule");
+                "numero", "17 noir", "gain", "25 000", "objet", "minecraft:boule", "jetons", "3", "barre", "&a&l|||&8&l|||");
         List<String> cles = new java.util.ArrayList<>(List.of("etiquette.jeton", "etiquette.decompte", "etiquette.rien-ne-va-plus",
+                "etiquette.decompte-barre", "etiquette.decompte-geant", "etiquette.decompte-geant-fin", "barre.mises-joueur",
                 "etiquette.derniers", "etiquette.numero-rouge", "etiquette.numero-noir", "etiquette.numero-vert",
                 "etiquette.miser", "etiquette.numero-sorti", "barre.mises", "console.bille-inconnue"));
         for (String issue : List.of("perdu", "gagne", "record", "gros-gain")) {
@@ -401,6 +402,16 @@ class MessagesTest {
         assertEquals("Le 17 noir sort • perdu",
                 PlainTextComponentSerializer.plainText().serialize(m.texte("resultat-roulette.perdu.sous-titre", v)));
         assertTrue(m.brut("barre.mises", v).contains("14") && m.brut("barre.mises", v).contains("5 000"));
+        // la barre qui se vide est sur la barre d'objets de tous : ceux qui ont misé, ceux qui regardent, celui qui défie
+        for (String cle : List.of("barre.mises", "barre.mises-joueur", "barre.duel-attente", "etiquette.decompte-barre",
+                "etiquette.duel-barre")) {
+            assertTrue(m.brut(cle, v).contains("&a&l|||&8&l|||"), cle);
+        }
+        assertTrue(m.brut("barre.mises-joueur", v).contains("3") && m.brut("barre.mises-joueur", v).contains("14"));
+        assertEquals("14", PlainTextComponentSerializer.plainText().serialize(m.texte("etiquette.decompte-geant", v)));
+        assertEquals("14", PlainTextComponentSerializer.plainText().serialize(m.texte("etiquette.decompte-geant-fin", v)));
+        assertTrue(m.brut("etiquette.decompte-geant", v).contains("&e") && m.brut("etiquette.decompte-geant-fin", v).contains("&c"),
+                "jaune puis rouge pour les dernières secondes");
         assertTrue(m.brut("console.bille-inconnue", v).contains("minecraft:boule"));
     }
 
@@ -581,5 +592,32 @@ class MessagesTest {
                 || messages.brut("menus.reglages-pile-ou-face.mise.nom-activee", Map.of("mise", "5 000")).startsWith("&a"));
         assertTrue(messages.brut("menus.reglages-pile-ou-face.mise.nom-eteinte", Map.of("mise", "5 000")).startsWith("&c")
                 || messages.brut("menus.reglages-pile-ou-face.mise.nom-eteinte", Map.of("mise", "5 000")).startsWith("§c"));
+    }
+
+    /**
+     * Une ligne que ses variables vident ne se montre pas : la ligne {barre} d'un en-tête hors d'une attente ne laisse pas de
+     * trou. Une ligne vide écrite à dessein, elle, reste.
+     */
+    @Test
+    void uneLigneQueSesVariablesVidentNeSeMontrePas(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "liste:\n  - \"&7Un\"\n  - \"{barre}\"\n  - \"&c{barre}\"\n  - \"\"\n  - \"&7Deux\"\n");
+        List<String> sans = m.lignesSansVides("liste", Map.of("barre", "")).stream()
+                .map(l -> PlainTextComponentSerializer.plainText().serialize(l)).toList();
+        assertEquals(List.of("Un", "", "Deux"), sans, "les deux lignes vidées partent, la ligne vide du fichier reste");
+        List<String> avec = m.lignesSansVides("liste", Map.of("barre", "|||")).stream()
+                .map(l -> PlainTextComponentSerializer.plainText().serialize(l)).toList();
+        assertEquals(List.of("Un", "|||", "|||", "", "Deux"), avec);
+        assertEquals(5, m.lignes("liste", Map.of("barre", "")).size(), "lignes() garde toutes les lignes");
+        // l'en-tête livré du tapis : sa ligne de barre se montre pendant les mises, jamais au repos
+        Messages livre = depuis(dossier, "{}\n");
+        Map<String, String> mises = Map.of("jeton", "5 000", "jetons", "2", "max", "10", "jetons-table", "4", "barre", "&a&l|||");
+        Map<String, String> repos = Map.of("jeton", "5 000", "jetons", "0", "max", "10", "jetons-table", "0", "barre", "");
+        assertEquals(livre.lignes("menus.tapis.entete.description", mises).size() - 1,
+                livre.lignesSansVides("menus.tapis.entete.description", repos).size(), "au repos : une ligne de moins");
+        assertEquals(livre.lignes("menus.tapis.entete.description", mises).size(),
+                livre.lignesSansVides("menus.tapis.entete.description", mises).size(), "pendant les mises : toutes les lignes");
+        assertTrue(livre.liste("menus.tapis.entete.description").contains("{barre}"));
+        assertTrue(livre.liste("menus.pile-ou-face.entete.description-mien").contains("{barre}"));
+        assertTrue(livre.liste("menus.pile-ou-face.entete.description-accepter").contains("{barre}"));
     }
 }

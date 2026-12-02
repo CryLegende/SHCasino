@@ -183,9 +183,14 @@ public final class JeuRoulette implements Jeu, ToursRoulette.Suites {
             }
         }
         this.plugin.caisseChangee(tour.table().ile());
+        // le premier jeton ouvre la manche : son décompte en grand et la barre d'objets du joueur n'attendent pas la première seconde
+        this.plugin.renduRoulette().mises(tour.table(), tour, joueur);
     }
 
-    /** Une seconde de moins : l'en-tête des tapis, l'étiquette de la table et la barre d'objets des joueurs proches. */
+    /**
+     * Une seconde de moins : l'en-tête des tapis, l'étiquette de la table, le décompte en grand au-dessus de la roue, la barre
+     * d'objets des joueurs de la manche (où qu'ils soient) et des joueurs proches, le tic des dernières secondes.
+     */
     @Override
     public void seconde(Tour tour) {
         for (MenuTapis menu : ouverts(tour.table())) {

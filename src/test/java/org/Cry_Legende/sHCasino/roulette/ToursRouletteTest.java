@@ -189,6 +189,7 @@ class ToursRouletteTest {
         assertSame(tour, t.tour(table));
         assertEquals(Tour.Phase.MISES, tour.phase());
         assertEquals(20, tour.secondesRestantes());
+        assertEquals(20, tour.decompteTotal(), "le décompte entier que la barre vide");
         assertEquals(List.of(20), horloge.delais);
         assertEquals(9 * J, comptes.solde(A));
         assertEquals(2 * J, tour.reserve());
@@ -224,6 +225,7 @@ class ToursRouletteTest {
         assertEquals(0, tour.jeton());
         assertEquals(0, tour.reserve());
         assertEquals(0, tour.secondesRestantes());
+        assertEquals(0, tour.decompteTotal());
         assertEquals(0, tour.jetons(A));
         assertEquals(0, tour.jetons(A, "rouge"));
         assertEquals(List.of(), tour.joueurs());

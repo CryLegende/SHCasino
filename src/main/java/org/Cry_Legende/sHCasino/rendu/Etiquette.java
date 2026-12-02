@@ -116,14 +116,58 @@ public final class Etiquette {
         return ProfilInvalide.nombre(dixiemes) + " %";
     }
 
+    // --- la barre qui se vide ----------------------------------------------------------------------------------------
+
+    /**
+     * Pure : la barre qui se vide, {@code segments} fois le caractère en gras. La part qui reste (arrondie vers le haut : tant
+     * qu'il reste une seconde, un segment reste) prend la couleur de ce qui reste, plus de la moitié du temps haute, plus du
+     * quart moyenne, sinon basse ; le reste de la barre est de la couleur du vide. Écrite avec des codes &amp;, comme
+     * messages.yml, pour se glisser dans {@code {barre}}. Vide sans temps total ; un reste hors de 0 à {@code total} est ramené
+     * dans ces bornes.
+     */
+    public static String barre(Settings.Barre reglages, int restant, int total) {
+        if (total <= 0) {
+            return "";
+        }
+        int reste = Math.max(0, Math.min(restant, total));
+        int segments = reglages.segments();
+        int pleins = (int) (((long) segments * reste + total - 1) / total);
+        String couleur = reste * 2L > total ? reglages.couleurHaute() : reste * 4L > total ? reglages.couleurMoyenne()
+                : reglages.couleurBasse();
+        StringBuilder barre = new StringBuilder();
+        if (pleins > 0) {
+            barre.append(couleur).append("&l").append(reglages.caractere().repeat(pleins));
+        }
+        if (pleins < segments) {
+            barre.append(reglages.couleurVide()).append("&l").append(reglages.caractere().repeat(segments - pleins));
+        }
+        return barre.toString();
+    }
+
     // --- tables de roulette ------------------------------------------------------------------------------------------
 
-    /** A roulette table's label, raw values only (compared before any packet). */
+    /**
+     * A roulette table's label, raw values only (compared before any packet). {@code barre} : la barre qui se vide sous le
+     * décompte, déjà écrite avec ses codes &amp; (vide hors des mises : la ligne ne se montre pas).
+     */
     public record EtatTable(boolean ouverte, String nom, long jeton, double retour, Tour.Phase phase, int secondes,
-                            List<String> derniers, boolean couverte) {
+                            List<String> derniers, boolean couverte, String barre) {
 
         public EtatTable {
             derniers = List.copyOf(derniers);
+            barre = barre == null ? "" : barre;
+        }
+
+        /** Un état sans barre. */
+        public EtatTable(boolean ouverte, String nom, long jeton, double retour, Tour.Phase phase, int secondes,
+                         List<String> derniers, boolean couverte) {
+            this(ouverte, nom, jeton, retour, phase, secondes, derniers, couverte, "");
+        }
+
+        /** Le même état avec cette barre. */
+        EtatTable avecBarre(String barre) {
+            return new EtatTable(this.ouverte, this.nom, this.jeton, this.retour, this.phase, this.secondes, this.derniers,
+                    this.couverte, barre);
         }
     }
 
@@ -140,7 +184,12 @@ public final class Etiquette {
         }
         Caisses caisses = plugin.caisses();
         Caisse caisse = caisses == null ? null : caisses.existante(table.ile()).orElse(null);
-        return etatTable(table, MenuProprietaire.nom(plugin, table), profil, caisse, tour);
+        EtatTable etat = etatTable(table, MenuProprietaire.nom(plugin, table), profil, caisse, tour);
+        if (tour != null && etat.phase() == Tour.Phase.MISES) {
+            // la barre se vide : le décompte total est celui que la manche a pris à son premier jeton
+            return etat.avecBarre(barre(plugin.settings().attente().barre(), etat.secondes(), tour.decompteTotal()));
+        }
+        return etat;
     }
 
     /** L'état d'une table sous ce nom, avec ce profil (null : aucun, elle ne joue pas), sa caisse (null : aucune) et son tour. */
@@ -163,7 +212,10 @@ public final class Etiquette {
         ajouter(lignes, messages, "etiquette.jeton", Map.of("jeton", Prix.ecrireInsecable(etat.jeton()),
                 "retour", pourcent(etat.retour())));
         switch (etat.phase()) {
-            case MISES -> ajouter(lignes, messages, "etiquette.decompte", Map.of("secondes", String.valueOf(etat.secondes())));
+            case MISES -> {
+                ajouter(lignes, messages, "etiquette.decompte", Map.of("secondes", String.valueOf(etat.secondes())));
+                ajouter(lignes, messages, "etiquette.decompte-barre", Map.of("barre", etat.barre()));
+            }
             case TIRAGE -> ajouter(lignes, messages, "etiquette.rien-ne-va-plus", Map.of());
             case ATTENTE, RESULTAT -> {
                 if (!etat.derniers().isEmpty()) {
@@ -218,18 +270,31 @@ public final class Etiquette {
 
     /**
      * A duel table's label, raw values only (compared before any packet); names and amounts as they will be written. Ce que la
-     * phase ne montre pas est laissé à zéro ou à null : un changement invisible ne refait aucun paquet.
+     * phase ne montre pas est laissé à zéro ou à null : un changement invisible ne refait aucun paquet. {@code barre} : la
+     * barre qui se vide pendant l'attente, déjà écrite avec ses codes &amp; (vide sinon : la ligne ne se montre pas).
      */
     public record EtatDuel(boolean ouverte, String nom, Duel.Phase phase, long miseMin, long miseMax, int commission,
                            String joueur, Duel.Cote cote, long mise, int secondes, String adversaire, long pot,
-                           Duel.Cote sortie, String gagnant, long gain) {
+                           Duel.Cote sortie, String gagnant, long gain, String barre) {
+
+        public EtatDuel {
+            barre = barre == null ? "" : barre;
+        }
+
+        /** Un état sans barre. */
+        public EtatDuel(boolean ouverte, String nom, Duel.Phase phase, long miseMin, long miseMax, int commission, String joueur,
+                        Duel.Cote cote, long mise, int secondes, String adversaire, long pot, Duel.Cote sortie, String gagnant,
+                        long gain) {
+            this(ouverte, nom, phase, miseMin, miseMax, commission, joueur, cote, mise, secondes, adversaire, pot, sortie,
+                    gagnant, gain, "");
+        }
     }
 
     /**
      * Server thread: from the table and its duel ({@code duel} null : rien n'a encore joué depuis le démarrage). Les mises
      * permises et la commission au repos ; qui défie, son côté, sa mise et le temps qui reste pendant l'attente ; les deux
      * joueurs et le pot pendant la pièce en l'air et le résultat ; le côté sorti, le gagnant et son gain seulement au résultat,
-     * jamais pendant le vol.
+     * jamais pendant le vol. Pendant l'attente, la barre qui se vide.
      */
     public static EtatDuel etatDuel(SHCasino plugin, Machine table, Duel duel) {
         Settings.PileOuFace reglages = plugin.settings().pileOuFace();
@@ -238,7 +303,8 @@ public final class Etiquette {
         switch (phase) {
             case OUVERT -> {
                 return new EtatDuel(table.ouverte(), nom, phase, 0, 0, 0, duel.nomChallenger(), duel.cote(), duel.mise(),
-                        duel.secondesRestantes(), null, 0, null, null, 0);
+                        duel.secondesRestantes(), null, 0, null, null, 0,
+                        barre(plugin.settings().attente().barre(), duel.secondesRestantes(), duel.attenteTotale()));
             }
             case LANCER, RESULTAT -> {
                 Duels.Reglement r = duel.reglement();
@@ -276,6 +342,7 @@ public final class Etiquette {
                         "cote", cote(messages, etat.cote()), "mise", Prix.ecrireInsecable(etat.mise())));
                 ajouter(lignes, messages, "etiquette.duel-prendre", Map.of("autre", cote(messages, etat.cote().autre()),
                         "secondes", String.valueOf(etat.secondes())));
+                ajouter(lignes, messages, "etiquette.duel-barre", Map.of("barre", etat.barre()));
             }
             case LANCER, RESULTAT -> {
                 ajouter(lignes, messages, "etiquette.duel-lance", Map.of("joueur", etat.joueur(), "adversaire", etat.adversaire(),
