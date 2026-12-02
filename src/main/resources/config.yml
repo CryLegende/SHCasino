@@ -189,8 +189,9 @@ fete:
         - "0:BLOCK_BELL_USE;1.0;0.8"
         - "8:BLOCK_BELL_USE;1.0;1.0"
         - "16:BLOCK_BELL_USE;1.0;1.2"
-  # Taille d'un symbole gagnant au plus fort d'une pulsation, en multiple de sa taille (de 1 à 2)
-  pulsation-echelle: 1.3
+  # Taille d'un symbole gagnant au plus fort d'une pulsation, en multiple de sa taille (de 1 à 2) ; au-delà de 1.1 il déborde
+  # de sa fenêtre et passe sur le cadre de la machine
+  pulsation-echelle: 1.1
   # Durée d'une pulsation, grossir puis revenir, en ticks
   pulsation-ticks: 6
   bandeau:
@@ -388,8 +389,9 @@ pile-ou-face:
   attente:
     # La pièce flotte et tourne lentement pendant qu'un duel ouvert attend un adversaire (false = elle reste posée sur la table)
     actif: true
-    # Hauteur de la pièce au-dessus de sa pose, en pixels du modèle (0 à 16)
-    hauteur: 3
+    # Hauteur de la pièce au-dessus de sa pose, en pixels du modèle (0 à 16) ; au moins la moitié de la largeur de la pièce
+    # (3,6 avec la pièce livrée) plus un peu d'air, sinon elle rentre dans le plateau quand elle passe à la verticale
+    hauteur: 4.5
     # Temps d'un tour entier, en ticks
     tour-ticks: 40
     # La pièce change de position tous les ce nombre de ticks, le client glisse de l'une à l'autre (un pas de moins de 150 degrés :

@@ -69,7 +69,7 @@ class SettingsTest {
                 new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16),
                 new Settings.DecompteGeant(true, 1.6, 0x80000000, 5), 5), s.roulette());
         assertEquals(new Settings.PileOuFace(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), List.of(2, 5, 10), 5,
-                60, 3, new Settings.Vol(10, 36, 10, 4, 0.8, 5, 2), new Settings.PieceEnAttente(true, 3, 40, 10), 5, true,
+                60, 3, new Settings.Vol(10, 36, 10, 4, 0.8, 5, 2), new Settings.PieceEnAttente(true, 4.5, 40, 10), 5, true,
                 new Settings.ContreCaisse(190, true)), s.pileOuFace());
         assertEquals(new Settings.Attente(new Settings.Barre(20, "|", "&a", "&e", "&c", "&8")), s.attente());
         assertEquals(56, s.pileOuFace().vol().enLAir());
@@ -365,7 +365,7 @@ class SettingsTest {
         ancien.set("serveur", "autre");
         ancien.setDefaults(jar());
         assertEquals(new Settings.Attente(new Settings.Barre(20, "|", "&a", "&e", "&c", "&8")), Settings.lire(ancien).attente());
-        assertEquals(new Settings.PieceEnAttente(true, 3, 40, 10), Settings.lire(ancien).pileOuFace().attente());
+        assertEquals(new Settings.PieceEnAttente(true, 4.5, 40, 10), Settings.lire(ancien).pileOuFace().attente());
         assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.6f, 1.6f), Settings.lire(ancien).sons().get("tic"));
     }
 
