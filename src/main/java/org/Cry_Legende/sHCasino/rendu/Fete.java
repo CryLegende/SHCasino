@@ -437,7 +437,7 @@ public final class Fete {
         try {
             Tension enCours = this.tensions.get(machine.id());
             Set<Object> billes = new HashSet<>();
-            if (proprietaire != null && enCours != null) {
+            if (proprietaire != null && enCours != null && !enCours.proprietaires.isEmpty()) {
                 if (!FeteCalculs.tensionRemplace(enCours.palier.aPartirDeCentiemes(), palier.aPartirDeCentiemes())) {
                     enCours.proprietaires.add(proprietaire);
                     // elle ne s'éteint pas avant la fin de l'attente de cette bille non plus

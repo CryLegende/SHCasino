@@ -10,6 +10,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -211,5 +212,43 @@ class FeteCalculsTest {
         for (SequenceRouleaux.Image lent : lents) {
             assertTrue(lent.symbole() != 5, "jamais le gain avant l'arrêt : " + lent);
         }
+    }
+
+    // ---- plusieurs billes sur la même machine ----
+
+    /** Une tension en cours n'est remplacée que par un palier plus haut ; un palier pareil ou plus bas la rejoint. */
+    @Test
+    void uneTensionNEstRemplaceeQueParUnPalierPlusHaut() {
+        assertTrue(FeteCalculs.tensionRemplace(500, 2_000), "beau puis gros : la tension monte");
+        assertFalse(FeteCalculs.tensionRemplace(2_000, 500), "gros puis beau : elle n'est pas relancée");
+        assertFalse(FeteCalculs.tensionRemplace(2_000, 2_000), "le même palier : elle n'est pas relancée non plus");
+    }
+
+    /** Une fête plus petite ne coupe pas une plus grande ; une pareille ou plus grande la remplace. */
+    @Test
+    void uneFetePlusPetiteNeCoupePasUnePlusGrande() {
+        assertFalse(FeteCalculs.feteRemplace(5_000, 500), "un beau gain pendant le jackpot");
+        assertTrue(FeteCalculs.feteRemplace(500, 5_000));
+        assertTrue(FeteCalculs.feteRemplace(500, 500), "un palier pareil : la plus récente");
+    }
+
+    @Test
+    void lesPiecesEnVolSontComptees() {
+        assertEquals(24, FeteCalculs.piecesAutorisees(24, 0, 24));
+        assertEquals(10, FeteCalculs.piecesAutorisees(24, 14, 24));
+        assertEquals(0, FeteCalculs.piecesAutorisees(24, 24, 24));
+        assertEquals(0, FeteCalculs.piecesAutorisees(6, 30, 24), "jamais négatif");
+        assertEquals(6, FeteCalculs.piecesAutorisees(6, 5, 24), "une petite fête sort toutes ses pièces");
+    }
+
+    /** Dix billes qui rebondissent ne font pas vingt-trois sons par seconde ; une bille seule (un rebond tous les 5 ticks) sonne à chaque fois. */
+    @Test
+    void lesSonsDeRebondSontEspacesSurUneMemeMachine() {
+        assertTrue(FeteCalculs.rebondAudible(-1, 100, 2), "le premier");
+        assertFalse(FeteCalculs.rebondAudible(100, 100, 2), "au même tick");
+        assertFalse(FeteCalculs.rebondAudible(100, 101, 2));
+        assertTrue(FeteCalculs.rebondAudible(100, 102, 2));
+        assertTrue(FeteCalculs.rebondAudible(100, 105, 2), "une bille seule rebondit tous les 5 ticks : chaque rebond sonne");
+        assertTrue(FeteCalculs.rebondAudible(100, 100, 0), "intervalle 0 : chaque rebond sonne");
     }
 }

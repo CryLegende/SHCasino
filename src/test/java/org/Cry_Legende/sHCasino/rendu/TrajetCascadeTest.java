@@ -252,4 +252,34 @@ public class TrajetCascadeTest {
         assertTrue(sommet <= haut + s.cascade().chute().rebondHauteur() + 1e-9, "sans dépasser la hauteur de l'arc");
         assertTrue(placeAuTick(t, fin).lieu().y() < placeAuTick(t, debut).lieu().y(), "puis elle retombe sur le picot plus bas");
     }
+
+    /**
+     * Une bille lâchée pendant qu'une autre roule change de place moins souvent : mêmes rebonds, même arrivée, même tension, même
+     * fin, moitié moins de places (moitié moins de paquets) ; la dernière est toujours exactement à l'arrivée.
+     */
+    @Test void uneBilleDeRafaleAMoinsDePlacesEtLesMemesTemps() throws Exception {
+        Settings s = reglages();
+        ProfilCascade risquee = profil("risquee");
+        Modele neon = modeles().get("casino_cascade_a");
+        for (int n : new int[]{0, 85, 255}) {
+            ResultatCascade partie = partie(risquee, chemin(n));
+            TrajetCascade.Trajet seule = TrajetCascade.calculer(neon.cascade(), partie, risquee, s.cascade(), s.tension());
+            TrajetCascade.Trajet rafale = TrajetCascade.calculer(neon.cascade(), partie, risquee, s.cascade(), s.tension(),
+                    s.cascade().rafale().pasTicks());
+            assertEquals(s.cascade().chute().pasTicks(), seule.pas(), "sans pas donné, celui de cascade.chute");
+            assertEquals(s.cascade().rafale().pasTicks(), rafale.pas());
+            assertEquals(java.util.Arrays.toString(seule.rebonds()), java.util.Arrays.toString(rafale.rebonds()), "chemin " + n);
+            assertEquals(seule.bac(), rafale.bac());
+            assertEquals(seule.fin(), rafale.fin());
+            assertEquals(seule.tension(), rafale.tension());
+            assertTrue(rafale.places().size() < seule.places().size() * 0.65,
+                    "chemin " + n + " : " + rafale.places().size() + " places contre " + seule.places().size());
+            assertEquals(seule.places().getLast(), rafale.places().getLast(), "la même arrivée, au même tick");
+            assertEquals(seule.places().getFirst(), rafale.places().getFirst());
+            // chaque rebond reste exactement sur son picot
+            for (int rang = 0; rang < Chemin.RANGEES; rang++) {
+                assertEquals(placeAuTick(seule, seule.rebonds()[rang]).lieu(), placeAuTick(rafale, rafale.rebonds()[rang]).lieu());
+            }
+        }
+    }
 }

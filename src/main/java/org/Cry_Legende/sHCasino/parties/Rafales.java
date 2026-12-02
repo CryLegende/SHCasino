@@ -170,6 +170,8 @@ public final class Rafales {
 
     private final Map<Long, Serie> series = new HashMap<>();
     private final LongSupplier horloge;
+    /** Le dernier numéro de contrôle donné : jamais deux séries, ni deux moments d'une série, avec le même. */
+    private int versions;
 
     /** @param horloge millisecondes */
     public Rafales(LongSupplier horloge) {
@@ -205,7 +207,7 @@ public final class Rafales {
         serie.billes++;
         serie.mise += mise;
         serie.enVol++;
-        serie.version++;
+        serie.version = ++this.versions;
         serie.dernierRefus = null;
         return new Lancement(serie, precedent);
     }
@@ -222,7 +224,7 @@ public final class Rafales {
         }
         serie.enVol = Math.max(0, serie.enVol - 1);
         serie.gagne += gain;
-        serie.version++;
+        serie.version = ++this.versions;
         if (serie.billes == 1 && serie.enVol == 0) {
             clore(serie);
             return new Posee(serie, true);

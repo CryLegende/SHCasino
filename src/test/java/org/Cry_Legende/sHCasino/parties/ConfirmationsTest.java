@@ -127,4 +127,48 @@ class ConfirmationsTest {
         c.oublierMachine(3);
         assertTrue(c.compte(B, 3, MAINTIEN, RELACHE));
     }
+
+    // --- la rafale : mise confirmée et cadence ---------------------------------------------------------------------------
+
+    /** Un clic maintenu de la Cascade peut jouer, mais seulement une mise que son joueur a confirmée lui-même. */
+    @Test void laMiseSeLitConfirmeeSansJamaisLaConfirmer() {
+        assertFalse(c.confirmee(A, 1, 500_000), "rien n'a été confirmé");
+        assertFalse(c.confirmer(A, 1, 500_000, 5_000));
+        assertFalse(c.confirmee(A, 1, 500_000), "le premier clic n'a pas confirmé : la lire ne le fait pas non plus");
+        assertTrue(c.confirmer(A, 1, 500_000, 5_000));
+        assertTrue(c.confirmee(A, 1, 500_000));
+        assertFalse(c.confirmee(A, 1, 2_500_000), "une autre mise redemande");
+        assertFalse(c.confirmee(A, 2, 500_000), "chaque machine a la sienne");
+        assertFalse(c.confirmee(B, 1, 500_000), "et chaque joueur");
+    }
+
+    /** Une bille de plus part quand 4 ticks entiers ont passé depuis la dernière, au tick le plus proche. */
+    @Test void laCadenceSeCompteEnTicksEntiersAuPlusProche() {
+        assertTrue(c.cadence(A, 1, 4), "aucune bille encore");
+        c.lancer(A, 1);
+        for (long ms : new long[]{0, 50, 100, 149, 174}) {
+            maintenant.set(1_000 + ms);
+            assertFalse(c.cadence(A, 1, 4), ms + " ms : moins de 4 ticks");
+        }
+        for (long ms : new long[]{175, 200, 224, 400}) {
+            maintenant.set(1_000 + ms);
+            assertTrue(c.cadence(A, 1, 4), ms + " ms : 4 ticks");
+        }
+        maintenant.set(1_000 + 249);
+        assertFalse(c.cadence(A, 1, 6), "6 ticks demandés : 250 ms");
+        maintenant.set(1_000 + 275);
+        assertTrue(c.cadence(A, 1, 6));
+    }
+
+    @Test void laCadenceEstParJoueurEtParMachineEtSOublie() {
+        c.lancer(A, 1);
+        assertTrue(c.cadence(B, 1, 4), "une bille d'un autre joueur ne retient pas celui-ci");
+        assertTrue(c.cadence(A, 2, 4), "ni celle d'une autre machine");
+        assertFalse(c.cadence(A, 1, 4));
+        c.oublier(A);
+        assertTrue(c.cadence(A, 1, 4));
+        c.lancer(B, 3);
+        c.oublierMachine(3);
+        assertTrue(c.cadence(B, 3, 4));
+    }
 }

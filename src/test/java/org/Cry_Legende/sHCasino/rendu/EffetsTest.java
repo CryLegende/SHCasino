@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Ce que montre et fait entendre la fin d'une partie, selon le gain, son multiple, le record d'avant et le seuil du gros gain. */
@@ -94,5 +95,27 @@ class EffetsTest {
         // la machine à sous garde ses propres clés
         assertEquals("resultat.gros", Effets.cleGain(PALIER_GROS, 13_500_000, 0, tous));
         assertEquals("resultat.record", Effets.cleGain(PALIER_PETIT, 600_000, 500_000, tous));
+    }
+
+    // ---- la rafale : qui fait sa fête entière ----
+
+    @Test
+    void uneBilleDeRafaleFaitSaFeteEntiereAPartirDuPalierReglePasEnDessous() throws Exception {
+        Settings.Fete fete = org.Cry_Legende.sHCasino.rendu.TrajetCascadeTest.reglages().fete();
+        Settings.Palier beau = fete.paliers().stream().filter(p -> p.id().equals("beau")).findFirst().orElseThrow();
+        // une mise de 5 000 : ×1,1 petit, ×5 beau, ×11 beau, ×27 gros, ×60 jackpot
+        assertEquals("petit", Effets.palierDeLaBille(fete, 5_500, 5_000, 110).id());
+        assertFalse(Effets.feteEntiere(Effets.palierDeLaBille(fete, 5_500, 5_000, 110), beau), "un petit gain : bac allumé et son seulement");
+        assertTrue(Effets.feteEntiere(Effets.palierDeLaBille(fete, 25_000, 5_000, 500), beau), "×5 : le palier beau, fête entière");
+        assertTrue(Effets.feteEntiere(Effets.palierDeLaBille(fete, 135_000, 5_000, 2_700), beau));
+        assertTrue(Effets.feteEntiere(Effets.palierDeLaBille(fete, 300_000, 5_000, 6_000), beau));
+        // un bac sous la mise rend une part : ce n'est pas un gain, aucune fête
+        assertNull(Effets.palierDeLaBille(fete, 2_000, 5_000, 40));
+        assertNull(Effets.palierDeLaBille(fete, 0, 5_000, 0));
+        assertFalse(Effets.feteEntiere(null, beau));
+        // le plancher est réglable : à partir du gros, le beau gain n'a plus sa fête
+        Settings.Palier gros = fete.paliers().stream().filter(p -> p.id().equals("gros")).findFirst().orElseThrow();
+        assertFalse(Effets.feteEntiere(Effets.palierDeLaBille(fete, 55_000, 5_000, 1_100), gros));
+        assertTrue(Effets.feteEntiere(Effets.palierDeLaBille(fete, 135_000, 5_000, 2_700), gros));
     }
 }

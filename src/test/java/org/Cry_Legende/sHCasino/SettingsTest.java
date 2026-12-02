@@ -486,6 +486,91 @@ class SettingsTest {
         assertTrue(refus(illisible).contains("cascade.bacs.couleurs") && refus(illisible).contains("#RRGGBB"), refus(illisible));
     }
 
+    // ---- la rafale de la Cascade ----
+
+    @Test
+    void laRafaleLivreeSeLit() throws Exception {
+        Settings.Cascade.Rafale r = Settings.lire(jar()).cascade().rafale();
+        assertTrue(r.actif());
+        assertEquals(4, r.intervalleTicks(), "le rythme du client pour un clic droit maintenu");
+        assertEquals(10, r.billesMax());
+        assertEquals(20, r.finSerieTicks());
+        assertEquals(2, r.pasTicks());
+        assertEquals("beau", r.feteAPartirDe());
+        assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_CHIME", 0.6f, 0.7f), r.bacSon());
+        assertEquals(1.9f, r.bacHauteurFin());
+        assertEquals(2, r.rebondSonIntervalleTicks());
+        assertEquals(12, r.bacAllumeTicks());
+        assertEquals(24, r.piecesMax());
+    }
+
+    @Test
+    void uneRafaleMalReglee() throws Exception {
+        for (String[] faux : new String[][]{
+                {"cascade.rafale.actif", "peut-être", "cascade.rafale.actif"},
+                {"cascade.rafale.intervalle-ticks", "0", "cascade.rafale.intervalle-ticks"},
+                {"cascade.rafale.intervalle-ticks", "21", "cascade.rafale.intervalle-ticks"},
+                {"cascade.rafale.billes-max", "0", "cascade.rafale.billes-max"},
+                {"cascade.rafale.billes-max", "21", "cascade.rafale.billes-max"},
+                {"cascade.rafale.fin-serie-ticks", "-1", "cascade.rafale.fin-serie-ticks"},
+                {"cascade.rafale.fin-serie-ticks", "201", "cascade.rafale.fin-serie-ticks"},
+                {"cascade.rafale.pas-ticks", "0", "cascade.rafale.pas-ticks"},
+                {"cascade.rafale.pas-ticks", "11", "cascade.rafale.pas-ticks"},
+                {"cascade.rafale.fete-a-partir-de", " ", "cascade.rafale.fete-a-partir-de"},
+                {"cascade.rafale.son-bac", "BLOCK_NOTE_BLOCK_CHIME", "cascade.rafale.son-bac"},
+                {"cascade.rafale.son-bac", "BLOCK_NOTE_BLOCK_CHIME;0.6;3", "cascade.rafale.son-bac"},
+                {"cascade.rafale.son-bac-hauteur-fin", "2.5", "cascade.rafale.son-bac-hauteur-fin"},
+                {"cascade.rafale.son-bac-hauteur-fin", "0.4", "cascade.rafale.son-bac-hauteur-fin"},
+                {"cascade.rafale.rebond-son-intervalle-ticks", "-1", "cascade.rafale.rebond-son-intervalle-ticks"},
+                {"cascade.rafale.bac-allume-ticks", "201", "cascade.rafale.bac-allume-ticks"},
+                {"cascade.rafale.pieces-max", "-1", "cascade.rafale.pieces-max"},
+                {"cascade.rafale.pieces-max", "201", "cascade.rafale.pieces-max"}}) {
+            YamlConfiguration c = jar();
+            c.set(faux[0], faux[1].matches("-?\\d+(\\.\\d+)?") ? (Object) Double.valueOf(faux[1]).doubleValue() : faux[1]);
+            String message = refus(c);
+            assertTrue(message.contains(faux[2]), faux[0] + " = " + faux[1] + " : " + message);
+        }
+    }
+
+    /** Le palier de la fête d'une rafale est un palier qui existe, et un palier retiré par l'équipe est dit à son nom. */
+    @Test
+    void laFeteDeLaRafaleSeFaitAUnPalierQuiExiste() throws Exception {
+        YamlConfiguration inconnu = jar();
+        inconnu.set("cascade.rafale.fete-a-partir-de", "legendaire");
+        String message = refus(inconnu);
+        assertTrue(message.contains("cascade.rafale.fete-a-partir-de") && message.contains("legendaire")
+                && message.contains("petit, beau, gros, jackpot"), message);
+        YamlConfiguration gros = jar();
+        gros.set("cascade.rafale.fete-a-partir-de", "gros");
+        assertEquals("gros", Settings.lire(gros).cascade().rafale().feteAPartirDe());
+        // un palier retiré de fete.paliers laisse le réglage sans palier : refusé
+        YamlConfiguration retire = jar();
+        retire.set("fete.paliers.beau", null);
+        assertTrue(refus(retire).contains("cascade.rafale.fete-a-partir-de"), refus(retire));
+    }
+
+    /** Le son de la bille qui tombe monte avec le multiplicateur : sa hauteur de fin n'est jamais sous celle de départ. */
+    @Test
+    void leSonDuBacDeLaRafaleMonteAvecLeMultiplicateur() throws Exception {
+        YamlConfiguration c = jar();
+        c.set("cascade.rafale.son-bac", "BLOCK_NOTE_BLOCK_CHIME;0.6;1.5");
+        c.set("cascade.rafale.son-bac-hauteur-fin", 1.2);
+        String message = refus(c);
+        assertTrue(message.contains("cascade.rafale.son-bac-hauteur-fin") && message.contains("monte"), message);
+        c.set("cascade.rafale.son-bac-hauteur-fin", 1.5);
+        assertEquals(1.5f, Settings.lire(c).cascade().rafale().bacHauteurFin(), "égales : un son qui ne monte pas, permis");
+    }
+
+    @Test
+    void uneRafaleEteinteOuAbsenteDuFichierDuServeur() throws Exception {
+        YamlConfiguration eteinte = jar();
+        eteinte.set("cascade.rafale.actif", false);
+        assertFalse(Settings.lire(eteinte).cascade().rafale().actif());
+        YamlConfiguration serveur = new YamlConfiguration();
+        serveur.setDefaults(jar());
+        assertEquals(10, Settings.lire(serveur).cascade().rafale().billesMax(), "un serveur sans la section reprend celle du jar");
+    }
+
     @Test
     void uneCascadeAbsenteDuFichierDuServeurReprendLaCopieDuJar() throws Exception {
         YamlConfiguration serveur = new YamlConfiguration();

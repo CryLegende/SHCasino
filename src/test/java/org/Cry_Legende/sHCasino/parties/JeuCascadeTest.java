@@ -95,6 +95,53 @@ class JeuCascadeTest {
                 .orElseThrow().multiplicateurCentiemes());
     }
 
+    /** Le son de la bille d'une rafale monte avec le multiplicateur de son bac : du plus bas du profil au plus haut. */
+    @Test void leSonDUneBilleDeRafaleMonteAvecLeMultiplicateurDeSonBac() throws Exception {
+        for (String id : List.of("douce", "normale", "risquee")) {
+            ProfilCascade profil = TrajetCascadeTest.profil(id);
+            float dernier = -1;
+            java.util.TreeMap<Integer, Float> parMultiplicateur = new java.util.TreeMap<>();
+            for (int bac = 0; bac < 9; bac++) {
+                float h = JeuCascade.hauteurDuBac(profil, bac, 0.7f, 1.9f);
+                assertTrue(h >= 0.7f && h <= 1.9f, id + " bac " + bac + " : " + h);
+                // deux bacs qui paient pareil sonnent pareil
+                Float deja = parMultiplicateur.put(profil.multiplicateurCentiemes(bac), h);
+                assertTrue(deja == null || deja == h, id + " bac " + bac);
+            }
+            for (float h : parMultiplicateur.values()) {
+                assertTrue(h > dernier, id + " : plus le bac paie, plus le son est aigu " + parMultiplicateur);
+                dernier = h;
+            }
+            assertEquals(0.7f, parMultiplicateur.firstEntry().getValue(), "le bac qui paie le moins");
+            assertEquals(1.9f, parMultiplicateur.lastEntry().getValue(), "le bac qui paie le plus");
+        }
+        ProfilCascade normale = TrajetCascadeTest.profil("normale");
+        assertEquals(1.9f, JeuCascade.hauteurDuBac(normale, 0, 0.7f, 1.9f), "×11 au bord");
+        assertEquals(0.7f, JeuCascade.hauteurDuBac(normale, 4, 0.7f, 1.9f), "×0,4 au centre");
+        assertEquals(1.2f, JeuCascade.hauteurDuBac(normale, 2, 1.2f, 1.2f), "un son qui ne monte pas");
+    }
+
+    /** La bille d'une rafale se compte dans la barre d'action et le résultat, avec les textes de messages.yml. */
+    @Test void laRafaleALaBarreDActionEtSonResultatEtSaLigneDeChat() throws Exception {
+        Messages m = messages();
+        Map<String, String> v = Map.of("billes", "7", "mise", "35 000", "gain", "31 200", "gardes", "5 000");
+        assertEquals("7 billes • misé 35 000 • gagné 31 200", plat(m.texte("rafale.barre", v)));
+        for (String issue : List.of("perdu", "rendu", "gagne")) {
+            String cle = "resultat-rafale." + issue;
+            assertEquals("", plat(m.texte(cle + ".titre", v)), "un seul résultat : une ligne, sans titre");
+            String ligne = plat(m.texte(cle + ".sous-titre", v));
+            assertTrue(ligne.contains("7 billes") && ligne.contains("misé 35 000"), ligne);
+            assertFalse(ligne.contains("{") || ligne.contains("}"), ligne);
+        }
+        assertTrue(plat(m.texte("resultat-rafale.gagne.sous-titre", v)).contains("+31 200 Monnaie (/money)"));
+        assertTrue(plat(m.texte("resultat-rafale.rendu.sous-titre", v)).contains("+31 200 Monnaie rendus"));
+        assertTrue(plat(m.texte("resultat-rafale.perdu.sous-titre", v)).contains("perdu"));
+        assertTrue(plat(m.chat("succes.cascade-rafale-gagnee", v)).contains("+31 200 Monnaie (/money)"), "comme les autres lignes de gain");
+        assertTrue(plat(m.chat("succes.cascade-rafale-rendue", v)).contains("+31 200 Monnaie rendus (/money)"));
+        assertTrue(plat(m.chat("alerte.cascade-rafale-garde", v)).contains("dont 5 000 gardés pour toi"));
+        assertEquals("", plat(m.chat("info.cascade-rafale-perdue", v)), "livrée muette : la perte se lit sous le viseur");
+    }
+
     @Test void lesMultiplicateursSEcriventALaFrancaise() {
         assertEquals("27", JeuCascade.multiplicateur(2700));
         assertEquals("4,3", JeuCascade.multiplicateur(430));

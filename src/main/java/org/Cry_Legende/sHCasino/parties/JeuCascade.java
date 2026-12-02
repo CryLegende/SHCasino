@@ -202,7 +202,7 @@ public final class JeuCascade implements Jeu {
             return min;
         }
         int rang = distincts.headSet(profil.multiplicateurCentiemes(bac)).size();
-        return min + (max - min) * rang / (distincts.size() - 1);
+        return (float) Math.min(max, min + (double) (max - min) * rang / (distincts.size() - 1));
     }
 
     /** La durée d'une partie, du clic à sa fin : la bille posée et son bac pulsé, ou la fin de l'animation du modèle si elle dure plus. */
