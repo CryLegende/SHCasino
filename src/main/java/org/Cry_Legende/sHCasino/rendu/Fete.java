@@ -67,6 +67,27 @@ public final class Fete {
     public record Symboles(ItemDisplay[] entites, int[] ids, float[] echelles) {
     }
 
+    /**
+     * D'où une fête part quand le modèle n'est pas une machine à sous (la Cascade : le bac où la bille est tombée) : le point des
+     * particules et des sons, d'où sortent les pièces (position du monde, en blocs) et le lacet de la machine, qui dit où est sa
+     * façade.
+     *
+     * @param point  où se font les particules et les sons
+     * @param sortie où les pièces jaillissent, {x, y, z} du monde
+     * @param lacet  le lacet de la machine, en degrés
+     */
+    public record Lieu(Location point, double[] sortie, double lacet) {
+
+        public Lieu {
+            sortie = sortie.clone();
+        }
+
+        @Override
+        public double[] sortie() {
+            return this.sortie.clone();
+        }
+    }
+
     /** Une fête en route sur une machine. */
     private static final class EnCours {
         final long machine;
@@ -222,6 +243,15 @@ public final class Fete {
      */
     public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison,
                        Runnable titre) {
+        lancer(machine, modele, gagnant, palier, gain, combinaison, titre, null);
+    }
+
+    /**
+     * Comme {@link #lancer(Machine, Modele, UUID, Settings.Palier, long, String, Runnable)}, avec le {@code lieu} d'où elle part
+     * quand ce n'est pas celui d'une machine à sous (null : ses rouleaux et le bac de son modèle).
+     */
+    public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison,
+                       Runnable titre, Lieu lieu) {
         FilPrincipal.verifier("fête d'une partie gagnée");
         if (this.arrete || machine.retiree()) {
             montrer(titre);
@@ -243,14 +273,23 @@ public final class Fete {
             Settings.Fete reglages = this.plugin.settings().fete();
             CleBloc bloc = machine.bloc();
             List<Player> spectateurs = List.copyOf(this.lesSpectateurs.proches(bloc, reglages.distance()));
-            Location point = this.affichage.pointDesRouleaux(machine)
-                    .orElseGet(() -> new Location(monde, bloc.x() + 0.5, bloc.y() + 1.2, bloc.z() + 0.5));
-            double lacet = this.affichage.lacet(machine).orElse(0.0);
-            Vecteur avant = Reperes.devant(lacet);
-            Vecteur bacModele = modele == null || modele.bac() == null ? null : Reperes.versMonde(modele.bac(), lacet);
-            double[] bac = bacModele != null
-                    ? new double[]{bloc.x() + 0.5 + bacModele.x(), bloc.y() + bacModele.y(), bloc.z() + 0.5 + bacModele.z()}
-                    : new double[]{point.getX() + avant.x() * 0.3, Math.max(bloc.y() + 0.3, point.getY() - 0.5), point.getZ() + avant.z() * 0.3};
+            Location point;
+            double[] bac;
+            Vecteur avant;
+            if (lieu != null) {
+                point = lieu.point();
+                avant = Reperes.devant(lieu.lacet());
+                bac = lieu.sortie();
+            } else {
+                point = this.affichage.pointDesRouleaux(machine)
+                        .orElseGet(() -> new Location(monde, bloc.x() + 0.5, bloc.y() + 1.2, bloc.z() + 0.5));
+                double lacet = this.affichage.lacet(machine).orElse(0.0);
+                avant = Reperes.devant(lacet);
+                Vecteur bacModele = modele == null || modele.bac() == null ? null : Reperes.versMonde(modele.bac(), lacet);
+                bac = bacModele != null
+                        ? new double[]{bloc.x() + 0.5 + bacModele.x(), bloc.y() + bacModele.y(), bloc.z() + 0.5 + bacModele.z()}
+                        : new double[]{point.getX() + avant.x() * 0.3, Math.max(bloc.y() + 0.3, point.getY() - 0.5), point.getZ() + avant.z() * 0.3};
+            }
             double hauteurEtiquette = modele == null ? 1.5 : modele.etiquetteHauteur();
             List<double[]> feux = new ArrayList<>();
             double ecart = reglages.feux().ecart();
@@ -321,7 +360,15 @@ public final class Fete {
      * animation de tension (modeles.yml, animations-tension). Une tension encore en route sur la machine est remplacée.
      */
     public void tension(Machine machine, Modele modele, Settings.PalierTension palier, int duree) {
-        FilPrincipal.verifier("tension d'une machine à sous");
+        tension(machine, modele, palier, duree, null);
+    }
+
+    /**
+     * Comme {@link #tension(Machine, Modele, Settings.PalierTension, int)}, les battements de cœur entendus depuis ce {@code point}
+     * du monde (la bille d'une Cascade) ; null : depuis les rouleaux de la machine à sous.
+     */
+    public void tension(Machine machine, Modele modele, Settings.PalierTension palier, int duree, Location lieu) {
+        FilPrincipal.verifier("tension d'une machine");
         if (this.arrete || machine.retiree() || palier == null) {
             return;
         }
@@ -333,7 +380,7 @@ public final class Fete {
             }
             CleBloc bloc = machine.bloc();
             List<Player> spectateurs = List.copyOf(this.lesSpectateurs.proches(bloc, this.plugin.settings().fete().distance()));
-            Location point = this.affichage.pointDesRouleaux(machine)
+            Location point = lieu != null ? lieu : this.affichage.pointDesRouleaux(machine)
                     .orElseGet(() -> new Location(monde, bloc.x() + 0.5, bloc.y() + 1.2, bloc.z() + 0.5));
             Symboles symboles = palier.lueur() != null ? this.affichage.symboles(machine).orElse(null) : null;
             Tension tension = new Tension(machine.id(), bloc, point, spectateurs, palier, this.horloge, Math.max(1, duree),

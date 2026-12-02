@@ -11,11 +11,10 @@ import org.Cry_Legende.sHCasino.donnees.Ecrivain;
 import org.Cry_Legende.sHCasino.donnees.Identifiants;
 import org.Cry_Legende.sHCasino.donnees.Operation;
 import org.Cry_Legende.sHCasino.gains.GainsDus;
+import org.Cry_Legende.sHCasino.jeux.ProfilJeu;
+import org.Cry_Legende.sHCasino.jeux.ResultatJeu;
 import org.Cry_Legende.sHCasino.jeux.Tirage;
-import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
-import org.Cry_Legende.sHCasino.jeux.sous.ResultatSous;
 import org.Cry_Legende.sHCasino.machines.Machine;
-import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.prix.Prix;
 
 import java.math.BigDecimal;
@@ -29,7 +28,7 @@ import java.util.function.LongSupplier;
 import java.util.function.ToIntFunction;
 
 /**
- * Les parties de machine à sous. Une partie se règle entièrement au clic, sur le fil du serveur :
+ * Les parties de machine à sous et de Cascade (tout jeu à {@link ProfilJeu}). Une partie se règle entièrement au clic, sur le fil du serveur :
  *
  * <ol>
  *   <li>refus sans rien toucher : clic maintenu, écriture en base pas saine, verrous, caisse qui ne couvre pas le plus
@@ -72,7 +71,7 @@ public final class ServiceParties {
     }
 
     /** Ce que devient un clic : refus (avec sa raison) ou partie acceptée, déjà tirée et réglée. */
-    public record Resultat(Refus refus, ResultatSous tirage, long mise, long gain, long partieId) {
+    public record Resultat(Refus refus, ResultatJeu tirage, long mise, long gain, long partieId) {
 
         static Resultat refuse(Refus refus) {
             return new Resultat(refus, null, 0, 0, 0);
@@ -84,8 +83,18 @@ public final class ServiceParties {
     }
 
     /** Une partie à la fin de son animation : tout ce qu'il faut pour le dire au joueur. */
-    public record Fin(UUID joueur, Machine machine, ProfilSous profil, ResultatSous tirage, long mise, long gain,
+    public record Fin(UUID joueur, Machine machine, ProfilJeu<?> profil, ResultatJeu tirage, long mise, long gain,
                       long partieId) {
+
+        /** Ce que la partie a tiré, sous le type que le jeu qui l'a lancée connaît ; ClassCastException pour un autre jeu. */
+        public <R extends ResultatJeu> R tirage(Class<R> type) {
+            return type.cast(this.tirage);
+        }
+
+        /** Le profil de la partie, sous le type que le jeu qui l'a lancée connaît ; ClassCastException pour un autre jeu. */
+        public <P extends ProfilJeu<?>> P profil(Class<P> type) {
+            return type.cast(this.profil);
+        }
     }
 
     /** Ce que le jeu fait à la fin : fin() toujours, versement() seulement pour un gain, quand GainsDus répond. */
@@ -148,17 +157,18 @@ public final class ServiceParties {
      *                          déjà prise et pas encore réglée dans la caisse, revient au joueur par un gain dû
      *                          « remboursement » ; l'exception ou l'erreur est ensuite relancée telle quelle
      */
-    public Resultat jouer(UUID joueur, Machine machine, ProfilSous profil, Regles regles, int dureeTicks, Suites suites) {
+    public <R extends ResultatJeu> Resultat jouer(UUID joueur, Machine machine, ProfilJeu<R> profil, Regles regles, int dureeTicks,
+                                                   Suites suites) {
         return jouer(joueur, machine, profil, regles, tirage -> dureeTicks, suites);
     }
 
     /**
-     * Comme {@link #jouer(UUID, Machine, ProfilSous, Regles, int, Suites)}, mais la fin part dans le nombre de ticks que
+     * Comme {@link #jouer(UUID, Machine, ProfilJeu, Regles, int, Suites)}, mais la fin part dans le nombre de ticks que
      * {@code dureeTicks} donne pour le tirage obtenu (les rouleaux d'un suspense tournent plus longtemps). La durée se
      * calcule juste après le tirage, la mise prise : une durée qui lève rend la réserve et la mise comme un tirage en panne.
      */
-    public Resultat jouer(UUID joueur, Machine machine, ProfilSous profil, Regles regles, ToIntFunction<ResultatSous> dureeTicks,
-                          Suites suites) {
+    public <R extends ResultatJeu> Resultat jouer(UUID joueur, Machine machine, ProfilJeu<R> profil, Regles regles,
+                                                   ToIntFunction<R> dureeTicks, Suites suites) {
         FilPrincipal.verifier("partie de machine à sous");
         Objects.requireNonNull(dureeTicks, "dureeTicks");
         Objects.requireNonNull(suites, "suites");
@@ -177,7 +187,7 @@ public final class ServiceParties {
         }
         // tout ce qui peut lever sur des valeurs incohérentes le fait ici, avant que l'argent bouge
         long mise = machine.mise();
-        long gainMax = ProfilSous.gain(mise, profil.multiplicateurMaxCentiemes());
+        long gainMax = ProfilJeu.gain(mise, profil.multiplicateurMaxCentiemes());
         long taxe = Taxe.sur(mise, regles.taxePourcent());
         Caisse caisse = this.caisses.existante(machine.ile()).orElse(null);
         if (caisse == null || caisse.disponible() < gainMax) {
@@ -206,15 +216,15 @@ public final class ServiceParties {
                 return Resultat.refuse(Refus.SOLDE);
             }
             avancement.etape = Etape.MISE_PRISE;
-            ResultatSous tire = profil.tirer(this.tirage);
+            R tire = profil.tirer(this.tirage);
             int duree = dureeTicks.applyAsInt(tire);
-            long gain = ProfilSous.gain(mise, tire.multiplicateurCentiemes());
+            long gain = ProfilJeu.gain(mise, tire.multiplicateurCentiemes());
             if (gain > gainMax) {
                 throw new IllegalStateException("gain de " + gain + " au-dessus du plus gros possible (" + gainMax + ")");
             }
             long id = Identifiants.prochain();
             Operation.PartieJouee partie = new Operation.PartieJouee(id, machine.id(), machine.ile(), joueur,
-                    Modeles.MACHINE_A_SOUS, mise, taxe, gain, resultat(profil, tire), this.horloge.getAsLong());
+                    profil.jeu(), mise, taxe, gain, profil.ecrire(tire), this.horloge.getAsLong());
             caisse.payerSurReserve(gainMax, gain);
             // les gains dus déjà là se comptent avec l'étape : rien de ce qui suit (encaisser, lignes, machine) ne peut les fausser
             avancement.gain = gain;
@@ -224,7 +234,8 @@ public final class ServiceParties {
             List<Operation> lignes = new ArrayList<>(3);
             lignes.add(partie);
             lignes.add(new Operation.SoldeCaisse(machine.ile(), caisse.solde(), partie.date()));
-            if (gain > machine.record().gain()) {
+            // un gain sous la mise n'est pas un gain (un bac de la Cascade qui rend une part) : il ne bat aucun record
+            if (gain >= mise && gain > machine.record().gain()) {
                 machine.record(new Machine.RecordGain(gain, joueur, partie.date()));
                 lignes.add(machine.instantane(this.serveur));
             }
@@ -273,15 +284,6 @@ public final class ServiceParties {
         boolean verrousRendus;
         /** Où en est la mise : vide tant qu'aucun remboursement n'a été tenté. */
         String mise = "";
-    }
-
-    /** « trois:charbon charbon charbon charbon » : la combinaison puis les symboles des trois rouleaux. */
-    static String resultat(ProfilSous profil, ResultatSous tirage) {
-        StringBuilder texte = new StringBuilder(tirage.combinaison());
-        for (int i : tirage.rouleaux()) {
-            texte.append(' ').append(profil.symboles().get(i).id());
-        }
-        return texte.toString();
     }
 
     /** Le joueur a-t-il la mise ? Une économie qui lève vaut « non » : rien n'a bougé. */

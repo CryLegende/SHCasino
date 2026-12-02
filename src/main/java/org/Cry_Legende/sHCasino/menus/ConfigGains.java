@@ -16,14 +16,25 @@ import java.util.Set;
  * @param casesLignes   les cases des gains, de la première à la dernière
  * @param objetRoulette l'objet d'un type de mise de roulette
  * @param objetDuel     l'objet d'une mise de Pile ou Face
+ * @param objetsCascade l'objet du bac d'une Cascade, du bac du centre vers ceux du bord (cinq, comme les gains d'un profil)
  */
-public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material objetRoulette, Material objetDuel) {
+public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material objetRoulette, Material objetDuel,
+                          List<Material> objetsCascade) {
 
     public static final String FICHIER = "menus/gains.yml";
     public static final List<String> BOUTONS = List.of("entete", "precedent", "dernieres", "suivant", "fermer");
 
+    /** Les objets du bac d'une Cascade qu'un fichier doit écrire : un par distance au centre, du centre au bord. */
+    public static final int OBJETS_CASCADE = 5;
+
     public ConfigGains {
         casesLignes = List.copyOf(casesLignes);
+        objetsCascade = List.copyOf(objetsCascade);
+    }
+
+    /** L'objet du bac {@code bac} (de 0 à 8) d'une Cascade : selon sa distance au centre. */
+    public Material objetDuBac(int bac) {
+        return this.objetsCascade.get(Math.abs(bac - OBJETS_CASCADE + 1));
     }
 
     /**
@@ -33,7 +44,7 @@ public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material o
     public static ConfigGains lire(ConfigurationSection c) {
         ConfigMenu menu = ConfigMenu.lire(c, BOUTONS);
         return new ConfigGains(menu, cases(c.getString("cases-lignes"), menu), materiau(c.getString("objet-roulette"), "objet-roulette"),
-                materiau(c.getString("objet-duel"), "objet-duel"));
+                materiau(c.getString("objet-duel"), "objet-duel"), objetsCascade(c));
     }
 
     private static List<Integer> cases(String ecrit, ConfigMenu menu) {
@@ -63,6 +74,19 @@ public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material o
             cases.add(i);
         }
         return cases;
+    }
+
+    private static List<Material> objetsCascade(ConfigurationSection c) {
+        List<String> ecrits = c.getStringList("objets-cascade");
+        if (ecrits.size() != OBJETS_CASCADE) {
+            throw new IllegalArgumentException("objets-cascade veut " + OBJETS_CASCADE + " objets, du bac du centre vers ceux du bord ("
+                    + ecrits.size() + " lus)");
+        }
+        List<Material> objets = new ArrayList<>(OBJETS_CASCADE);
+        for (String ecrit : ecrits) {
+            objets.add(materiau(ecrit, "objets-cascade"));
+        }
+        return objets;
     }
 
     private static Material materiau(String texte, String cle) {

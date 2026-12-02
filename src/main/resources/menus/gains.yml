@@ -1,5 +1,5 @@
 # ======================================================================== #
-# Fiche des gains d'une machine, d'une roulette ou d'une table de Pile ou Face : un clic droit accroupi sur une machine ouverte
+# Fiche des gains d'une machine, d'une roulette, d'une Cascade ou d'une table de Pile ou Face : un clic droit accroupi sur une machine ouverte
 # (visiteurs et propriétaire) l'ouvre. Les textes sont dans messages.yml (menus.gains). Cases de 0 (en haut à gauche) à
 # lignes * 9 - 1 (en bas à droite). Les gains de la machine remplissent cases-lignes, page après page.
 # ======================================================================== #
@@ -35,3 +35,10 @@ cases-lignes: "9-35"
 objet-roulette: RED_CONCRETE
 # Objet d'une mise de Pile ou Face
 objet-duel: GOLD_NUGGET
+# Objet du bac d'une Cascade, du bac du centre vers ceux du bord (cinq, comme les gains d'un profil)
+objets-cascade:
+  - GREEN_CONCRETE
+  - LIME_CONCRETE
+  - YELLOW_CONCRETE
+  - ORANGE_CONCRETE
+  - RED_CONCRETE

@@ -6,6 +6,7 @@ import org.Cry_Legende.sHCasino.SHCasino;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
+import org.Cry_Legende.sHCasino.parties.JeuCascade;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
 import org.bukkit.Material;
@@ -57,6 +58,10 @@ public final class MenuGains extends Menu {
             fiche = profil == null ? null : FicheGains.roulette(messages, profil);
         } else if (Modeles.PILE_OU_FACE.equals(jeu)) {
             fiche = FicheGains.duel(messages, plugin.settings(), machine);
+        } else if (Modeles.CASCADE.equals(jeu)) {
+            var profil = JeuCascade.profil(plugin.profilsCascade(), machine.profil(), plugin.settings().profilCascadeParDefaut());
+            fiche = profil == null ? null : FicheGains.cascade(messages, profil,
+                    plugin.menuGains().objetsCascade().stream().map(Enum::name).toList());
         }
         return fiche == null ? null : new MenuGains(plugin, machine, fiche, jeu);
     }

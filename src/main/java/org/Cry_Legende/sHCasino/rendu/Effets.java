@@ -4,6 +4,8 @@ import org.Cry_Legende.sHCasino.FilPrincipal;
 import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.SHCasino;
 import org.Cry_Legende.sHCasino.Settings;
+import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
+import org.Cry_Legende.sHCasino.jeux.sous.ResultatSous;
 import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
@@ -120,14 +122,27 @@ public final class Effets {
      * {@code resultat.gagne}.
      */
     static String cleGain(Settings.Palier palier, long gain, long recordAvant, java.util.function.Predicate<String> ecrit) {
+        return cleGain("resultat", palier, gain, recordAvant, ecrit);
+    }
+
+    /** Comme {@link #cleGain(Settings.Palier, long, long, java.util.function.Predicate)}, pour les textes d'un jeu : {@code prefixe}.record, .gagne, .<palier>. */
+    static String cleGain(String prefixe, Settings.Palier palier, long gain, long recordAvant, java.util.function.Predicate<String> ecrit) {
         boolean record = recordAvant > 0 && gain > recordAvant;
         if (record && (palier == null || !palier.annonceIle())) {
-            return "resultat.record";
+            return prefixe + ".record";
         }
-        if (palier != null && ecrit.test("resultat." + palier.id() + ".sous-titre")) {
-            return "resultat." + palier.id();
+        if (palier != null && ecrit.test(prefixe + "." + palier.id() + ".sous-titre")) {
+            return prefixe + "." + palier.id();
         }
-        return "resultat.gagne";
+        return prefixe + ".gagne";
+    }
+
+    /**
+     * Une partie gagnée : elle rend au moins la mise. Un gain plus petit, la part d'une mise qu'un bac de la Cascade rend, n'est
+     * pas un gain : ni fête, ni record, ni « Gagné » ; une machine à sous ne paie jamais moins que sa mise.
+     */
+    public static boolean gagne(long gain, long mise) {
+        return gain > 0 && gain >= mise;
     }
 
     /**
@@ -139,18 +154,39 @@ public final class Effets {
      * @param recordAvant le plus gros gain de la machine avant cette partie (le record est réglé au clic)
      */
     public void resultat(ServiceParties.Fin fin, long recordAvant) {
+        Map<String, String> variables;
+        try {
+            variables = Map.of("symboles", JeuMachineASous.symboles(fin.profil(ProfilSous.class), fin.tirage(ResultatSous.class)),
+                    "gain", Prix.ecrire(fin.gain()), "multiplicateur",
+                    JeuMachineASous.multiplicateur(fin.tirage().multiplicateurCentiemes()));
+        } catch (RuntimeException e) {
+            signaler("résultat de la partie " + fin.partieId(), e);
+            return;
+        }
+        resultat(fin, recordAvant, "resultat", variables, null);
+    }
+
+    /**
+     * La fin d'une partie de n'importe quel jeu à profil : comme {@link #resultat(ServiceParties.Fin, long)}, avec les textes de
+     * {@code prefixe} dans messages.yml ({@code prefixe}.perdu, .rendu, .gagne, .record, .&lt;palier&gt;) et leurs {@code variables}.
+     * Une partie qui rend une part de la mise sans la rendre toute dit {@code prefixe}.rendu : ni fête, ni record, ni gain à l'île.
+     *
+     * @param lieu d'où la fête part quand ce n'est pas une machine à sous ; null pour les rouleaux de la machine
+     */
+    public void resultat(ServiceParties.Fin fin, long recordAvant, String prefixe, Map<String, String> variables,
+                         Supplier<Fete.Lieu> lieu) {
         FilPrincipal.verifier("résultat d'une partie");
         Machine machine = fin.machine();
         int centiemes = fin.tirage().multiplicateurCentiemes();
+        boolean gagne = gagne(fin.gain(), fin.mise());
+        boolean rendu = fin.gain() > 0 && !gagne;
         Settings.Palier palier;
         String cle;
-        Map<String, String> variables;
         try {
             Messages messages = this.plugin.messages();
-            palier = fin.gain() > 0 ? this.plugin.settings().fete().palier(centiemes) : null;
-            cle = fin.gain() <= 0 ? "resultat.perdu" : cleGain(palier, fin.gain(), recordAvant, ligne -> !messages.brut(ligne, Map.of()).isEmpty());
-            variables = Map.of("symboles", JeuMachineASous.symboles(fin.profil(), fin.tirage()), "gain", Prix.ecrire(fin.gain()),
-                    "multiplicateur", JeuMachineASous.multiplicateur(centiemes));
+            palier = gagne ? this.plugin.settings().fete().palier(centiemes) : null;
+            cle = fin.gain() <= 0 ? prefixe + ".perdu" : rendu ? prefixe + ".rendu"
+                    : cleGain(prefixe, palier, fin.gain(), recordAvant, ligne -> !messages.brut(ligne, Map.of()).isEmpty());
         } catch (RuntimeException e) {
             signaler("résultat de la partie " + fin.partieId(), e);
             return;
@@ -163,7 +199,7 @@ public final class Effets {
                 Messages messages = this.plugin.messages();
                 net.kyori.adventure.text.Component titre = messages.texte(cle + ".titre", variables);
                 net.kyori.adventure.text.Component sousTitre = messages.texte(cle + ".sous-titre", variables);
-                if (fin.gain() > 0 && palier != null && palier.titreApresTicks() > 0 && !machine.retiree()) {
+                if (gagne && palier != null && palier.titreApresTicks() > 0 && !machine.retiree()) {
                     java.util.UUID id = joueur.getUniqueId();
                     titreAttendu = () -> {
                         Player present = this.plugin.getServer().getPlayer(id);
@@ -176,6 +212,8 @@ public final class Effets {
                 }
                 if (fin.gain() <= 0) {
                     this.plugin.sons().jouer(joueur, "perte");
+                } else if (rendu) {
+                    this.plugin.sons().jouer(joueur, "rendu");
                 } else if (palier == null || palier.sons().isEmpty()) {
                     // sans son de palier, le son d'une partie gagnée
                     this.plugin.sons().jouer(joueur, "gain");
@@ -184,14 +222,14 @@ public final class Effets {
                 signaler("résultat de la partie " + fin.partieId() + " montré au joueur", e);
             }
         }
-        if (fin.gain() <= 0 || palier == null || machine.retiree()) {
+        if (!gagne || palier == null || machine.retiree()) {
             // aucune fête ne reprend les symboles : la tension, s'il y en avait une, s'éteint ici
             this.plugin.fete().finirTension(machine.id(), true);
             return;
         }
         try {
             this.plugin.fete().lancer(machine, this.plugin.modeles().get(machine.modele()), fin.joueur(), palier, fin.gain(),
-                    fin.tirage().combinaison(), titreAttendu);
+                    fin.tirage().combinaison(), titreAttendu, lieu == null ? null : lieu.get());
         } catch (RuntimeException e) {
             signaler("fête de la partie " + fin.partieId(), e);
         }

@@ -12,10 +12,13 @@ import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.jeux.ProfilInvalide;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.Roue;
+import org.Cry_Legende.sHCasino.jeux.ProfilJeu;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.roulette.TypeMise;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
+import org.Cry_Legende.sHCasino.parties.JeuCascade;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
@@ -65,17 +68,29 @@ public final class Etiquette {
     }
 
     /**
+     * Server thread: comme {@link #etat(SHCasino, Machine)}, pour une Cascade : son profil vient de
+     * {@link JeuCascade#profil}, son plus gros multiple est celui de son profil.
+     */
+    public static Etat etatCascade(SHCasino plugin, Machine machine) {
+        ProfilCascade profil = JeuCascade.profil(plugin.profilsCascade(), machine.profil(),
+                plugin.settings().profilCascadeParDefaut());
+        Caisses caisses = plugin.caisses();
+        Caisse caisse = caisses == null ? null : caisses.existante(machine.ile()).orElse(null);
+        return etat(machine, MenuProprietaire.nomDonne(machine), profil, caisse);
+    }
+
+    /**
      * L'état d'une machine sous ce nom (null : aucun donné), avec ce profil (null : aucun, elle ne joue pas) et la caisse de
      * son île (null : aucune).
      */
-    static Etat etat(Machine machine, String nom, ProfilSous profil, Caisse caisse) {
+    static Etat etat(Machine machine, String nom, ProfilJeu<?> profil, Caisse caisse) {
         int max = profil == null ? 0 : profil.multiplicateurMaxCentiemes();
         return new Etat(machine.ouverte(), nom, machine.mise(), max, profil != null && couverte(caisse, machine.mise(), max));
     }
 
     /** Ce que la caisse doit avoir de disponible pour qu'une partie se joue à cette mise : son plus gros gain possible. */
     public static long couverture(long mise, int multiplicateurMaxCentiemes) {
-        return ProfilSous.gain(mise, multiplicateurMaxCentiemes);
+        return ProfilJeu.gain(mise, multiplicateurMaxCentiemes);
     }
 
     /**

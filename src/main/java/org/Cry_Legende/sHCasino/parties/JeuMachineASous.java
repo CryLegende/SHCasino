@@ -81,9 +81,10 @@ public final class JeuMachineASous implements Jeu {
                 Map.of("modele", modele.id(), "animation", modele.animation()))),
                 e -> this.plugin.getLogger().log(Level.WARNING, "animation de partie de " + modele.id()
                         + " pas jouée par BlockDisplayCreator, la partie se joue sans (signalé une seule fois)", e));
-        Settings.PalierTension tension = tension(profil, r.tirage(), settings.tension());
-        int[] rouleaux = r.tirage().rouleaux();
-        this.plugin.affichage().lancer(machine, profil, r.tirage(), tension, rouleau -> {
+        ResultatSous tire = (ResultatSous) r.tirage();
+        Settings.PalierTension tension = tension(profil, tire, settings.tension());
+        int[] rouleaux = tire.rouleaux();
+        this.plugin.affichage().lancer(machine, profil, tire, tension, rouleau -> {
             this.plugin.effets().arretRouleau(machine, rouleau);
             if (rouleau == 1 && tension != null) {
                 // les deux premiers sont pareils et trois valent gros : la tension dure jusqu'à l'arrêt du troisième
@@ -174,7 +175,7 @@ public final class JeuMachineASous implements Jeu {
     }
 
     private static Map<String, String> variables(ServiceParties.Fin fin) {
-        return Map.of("symboles", symboles(fin.profil(), fin.tirage()), "gain", Prix.ecrire(fin.gain()),
+        return Map.of("symboles", symboles(fin.profil(ProfilSous.class), fin.tirage(ResultatSous.class)), "gain", Prix.ecrire(fin.gain()),
                 "multiplicateur", multiplicateur(fin.tirage().multiplicateurCentiemes()));
     }
 

@@ -5,6 +5,8 @@ import org.Cry_Legende.sHCasino.Messages;
 import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.duel.Partage;
+import org.Cry_Legende.sHCasino.jeux.cascade.Chemin;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.TypeMise;
 import org.Cry_Legende.sHCasino.jeux.sous.LigneGain;
@@ -17,6 +19,7 @@ import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.Cry_Legende.sHCasino.suivi.Gagnants;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -58,6 +61,34 @@ public final class FicheGains {
         return new Fiche(m.texte("menus.gains.entete.nom", Map.of("nom", profil.nom())),
                 m.lignes("menus.gains.entete.description-sous", Map.of("retour", Etiquette.pourcent(profil.retour()),
                         "sur", Prix.ecrireEntier(sur))), List.copyOf(entrees));
+    }
+
+    /**
+     * Cascade : chacun des neuf bacs, de la gauche à la droite du joueur, avec son gain et sa chance en pourcent. Un bac qui paie
+     * moins que la mise le dit : il rend une part, ce n'est pas un gain.
+     *
+     * @param objets l'objet de chaque bac, du bac du centre vers ceux du bord (un nom de matériau de Minecraft)
+     */
+    public static Fiche cascade(Messages m, ProfilCascade profil, List<String> objets) {
+        List<Entree> entrees = new ArrayList<>();
+        for (int bac = 0; bac < Chemin.BACS; bac++) {
+            int centiemes = profil.multiplicateurCentiemes(bac);
+            Map<String, String> v = Map.of("bac", String.valueOf(bac + 1), "multiple", multiple(centiemes),
+                    "chance", pourcentChance(profil.chance(bac)), "sur", Prix.ecrireEntier(Chemin.CHEMINS / Chemin.chemins(bac)));
+            String cle = centiemes >= 100 ? "menus.gains.ligne-cascade" : "menus.gains.ligne-cascade-rendu";
+            String objet = objets.get(Math.abs(bac - (Chemin.BACS - 1) / 2));
+            entrees.add(new Entree(objet, m.texte(cle + ".nom", v), m.lignes(cle + ".description", v)));
+        }
+        return new Fiche(m.texte("menus.gains.entete.nom", Map.of("nom", profil.nom())),
+                m.lignes("menus.gains.entete.description-cascade", Map.of("retour", Etiquette.pourcent(profil.retour()),
+                        "sur", Prix.ecrireEntier(surCombien(profil.chanceGain())), "max", multiple(profil.multiplicateurMaxCentiemes()))),
+                List.copyOf(entrees));
+    }
+
+    /** Une chance en pourcent à la française, deux décimales au plus et sans zéros inutiles : 0,39 %, 3,13 %, 27,34 %. */
+    static String pourcentChance(double chance) {
+        BigDecimal pourcent = BigDecimal.valueOf(chance).movePointRight(2).setScale(2, RoundingMode.HALF_UP);
+        return pourcent.stripTrailingZeros().toPlainString().replace('.', ',') + " %";
     }
 
     /** Roulette : chaque type de mise avec ses numéros, ce qu'il paie et ce qu'il rend. */

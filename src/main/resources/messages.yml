@@ -21,7 +21,10 @@ noms:
     casino_table_roulette: "Table de roulette"
     casino_roulette_seule: "Roulette"
     casino_pile_ou_face: "Pile ou Face"
+    casino_cascade_a: "Cascade Néon"
+    casino_cascade_b: "Cascade Foraine"
   machine-a-sous: "Machine à sous"
+  cascade: "Cascade"
   roulette: "Roulette"
   machine: "Machine"
   # Couleur d'un numéro de la roulette dans les lignes de résultat
@@ -62,6 +65,11 @@ succes:
   manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
   # Duel gagné, une fois le gain versé. {cote} = le côté sorti, {adversaire} = le perdant, {gain} = ce qui est versé
   duel-gagne: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &a+{gain} Monnaie &7(/money)"
+  # Fin d'une Cascade, une fois le gain versé. {bac} = le bac où la bille est tombée (de 1 à 9), {multiplicateur} = son multiple de
+  # la mise, {gain} = ce qui est versé, {mise}. cascade-gagnee quand le gain atteint la mise, cascade-rendue quand le bac n'en rend
+  # qu'une part
+  cascade-gagnee: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  cascade-rendue: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus sur {mise} (/money)"
 
 info:
   # À la connexion du chef d'une île (ou d'un membre qui gère le casino) quand des parties s'y sont jouées pendant son absence.
@@ -88,6 +96,8 @@ info:
   gros-gain-ile: "&e{joueur} &7gagne &a{gain} Monnaie &7sur &f{machine} &8• &7×{multiplicateur}"
   # Fin d'une manche de roulette perdue (vide = rien dans le chat, le résultat se lit sous le viseur). {numero}
   manche-perdue: ""
+  # Fin d'une Cascade qui ne rend rien (un bac à ×0), même principe. {bac}, {multiplicateur}, {mise}
+  cascade-perdue: ""
   # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
   jetons-rendus: "&7Manche annulée, tes jetons te sont rendus &8• &a+{montant} Monnaie &7(/money)"
   # Pile ou Face. Duel ouvert : {cote} = ton côté, {mise}, {secondes} = le temps laissé à un adversaire
@@ -120,6 +130,8 @@ alerte:
   duel-gain-garde: "&f{cote} &7sort, tu gagnes contre &f{adversaire} &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
   # Mise rendue que l'économie n'a pas pu verser tout de suite. {montant}
   duel-mise-gardee: "&e{montant} Monnaie &7de ta mise gardés pour toi, versés à ta prochaine connexion."
+  # Cascade : gain ou part de la mise pas versé tout de suite. {bac}, {multiplicateur}, {gain}
+  cascade-gain-garde: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
   # {min} et {max} = longueurs permises d'un nom de machine
@@ -220,6 +232,10 @@ etiquette:
   jusqua: "&7jusqu'à &a×{max}"
   jouer: "&aClic droit"
   caisse-vide: "&cCaisse vide"
+  # Cascade : le multiplicateur écrit sous chaque bac, très petit (la face d'un bac fait 2,4 pixels de large, quatre caractères au
+  # plus tiennent). {multiplicateur} = le gain du bac en multiple de la mise (27, 4,3, 0,4). Sa couleur vient de cascade.bacs de
+  # config.yml, sauf si ce texte écrit la sienne
+  cascade-bac: "×{multiplicateur}"
   # Roulette, en plus de nom et caisse-vide : {jeton} = la valeur d'un jeton, {retour} = la part des mises rendue au mieux
   jeton: "&7Jeton &e{jeton} &8· &7rend &a{retour}"
   # {secondes} = ce qui reste avant « Rien ne va plus »
@@ -282,6 +298,11 @@ resultat:
   record:
     titre: "&6&lNouveau record"
     sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  # Une partie qui rend une part de la mise sans la rendre toute (un gain sous ×1, la machine à sous n'en a pas par défaut) : ce
+  # n'est pas un gain, ni fête ni record
+  rendu:
+    titre: ""
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus"
   # Petit et beau gain : seulement la ligne, le gain s'écrit en grand au-dessus de la machine et les symboles gagnants
   # brillent au centre de l'écran (un titre les cacherait)
   petit:
@@ -306,6 +327,37 @@ fete:
     gros: "&6&lGros gain"
     jackpot: "&e&lJACKPOT"
     gain: "&a&l+{gain}"
+
+# Fin d'une Cascade sous le viseur de celui qui joue, en un titre et une ligne dessous. {bac} = le bac où la bille est tombée (de 1
+# à 9), {multiplicateur} = son multiple de la mise, {gain} = ce que la partie rend, {mise}. Même principe que resultat : à partir de la
+# mise, la partie est gagnée et prend le texte de son palier (fete.paliers de config.yml), un nouveau record de la machine prend
+# record sauf aux paliers annoncés à l'île ; un bac sous ×1 prend rendu (ce qui revient de la mise, ni fête ni record).
+resultat-cascade:
+  perdu:
+    titre: ""
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &7perdu"
+  rendu:
+    titre: ""
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus sur {mise}"
+  gagne:
+    titre: "&a&lGagné"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  record:
+    titre: "&6&lNouveau record"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  # Petit et beau gain : seulement la ligne, le gain s'écrit en grand au-dessus de la machine
+  petit:
+    titre: ""
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  beau:
+    titre: ""
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  gros:
+    titre: "&6&lGros gain"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  jackpot:
+    titre: "&e&lJACKPOT"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
 
 # Fin d'une manche de roulette sous le viseur de chaque joueur qui a misé. {numero} = le numéro sorti et sa couleur,
 # {gain} = ce qu'il gagne, jetons compris. Un titre vide ne montre que la ligne.
@@ -401,6 +453,9 @@ menus:
       ligne-actuel: "&a▶ &f{profil} &8• &7rend &a{retour} &8• &7gagne 1 partie sur &e{sur}"
       ligne-roulette: "&7{profil} &8• &7rend &a{retour}"
       ligne-roulette-actuel: "&a▶ &f{profil} &8• &7rend &a{retour}"
+      # Cascade : {max} = le plus gros gain du profil, en multiple de la mise
+      ligne-cascade: "&7{profil} &8• &7rend &a{retour} &8• &7jusqu'à &e×{max}"
+      ligne-cascade-actuel: "&a▶ &f{profil} &8• &7rend &a{retour} &8• &7jusqu'à &e×{max}"
     nom:
       nom: "&dNom de la machine"
       description:
@@ -439,6 +494,11 @@ menus:
       description-roulette:
         - "&7Rend jusqu'à &a{retour} &7des mises"
         - "&7Chaque type paie le jeton compris"
+      # {retour} = ce que le profil rend en moyenne, {sur} = une partie sur combien rend au moins la mise, {max} = le plus gros gain
+      description-cascade:
+        - "&7Rend &a{retour} &7des mises"
+        - "&71 partie sur &e{sur} &7rend au moins la mise"
+        - "&7Plus gros gain &a×{max}"
       # {commission} = la part des deux mises que garde la table
       description-duel:
         - "&7Commission de la table &e{commission}"
@@ -453,6 +513,17 @@ menus:
       description:
         - "&7Les deux premiers rouleaux, le troisième différent"
         - "&71 sur &e{sur}"
+    # Cascade, un bac par entrée. {bac} = son numéro (de 1, le premier à gauche, à 9), {multiple} = ce qu'il paie en multiple de la mise,
+    # {chance} = sa chance en pourcent, {sur} = une partie sur combien y fait tomber la bille. Sous ×1, le bac rend une part de la mise
+    ligne-cascade:
+      nom: "&fBac {bac} &8• &a×{multiple}"
+      description:
+        - "&7Chance &e{chance} &8• &71 sur &e{sur}"
+    ligne-cascade-rendu:
+      nom: "&fBac {bac} &8• &e×{multiple}"
+      description:
+        - "&7Chance &e{chance} &8• &71 sur &e{sur}"
+        - "&7Rend une part de la mise"
     # {type}, {multiplicateur} = ce que paie un jeton, jeton compris, {numeros}, {retour}
     ligne-roulette:
       nom: "&f{type} &8• &a×{multiplicateur}"
@@ -728,6 +799,8 @@ console:
   symbole-inconnu: "Le symbole {symbole} montre l'objet « {objet} », que ce serveur ne connaît pas, une barrière le remplace dans les fenêtres."
   # {objet} = roulette.bille.objet de config.yml
   bille-inconnue: "La bille des roulettes montre l'objet « {objet} », que ce serveur ne connaît pas, une boule de neige la remplace."
+  # {objet} = cascade.bille.objet de config.yml
+  bille-cascade-inconnue: "La bille des Cascades montre l'objet « {objet} », que ce serveur ne connaît pas, une boule de neige la remplace."
 
 # Lignes du journal : fichiers « parties » et « caisse » de SHLogs, ou la console quand SHLogs est absent
 journal:

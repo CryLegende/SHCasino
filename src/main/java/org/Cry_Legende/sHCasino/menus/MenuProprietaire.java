@@ -12,6 +12,7 @@ import org.Cry_Legende.sHCasino.donnees.BaseDeDonnees;
 import org.Cry_Legende.sHCasino.donnees.Lectures;
 import org.Cry_Legende.sHCasino.duel.Duels;
 import org.Cry_Legende.sHCasino.ile.Role;
+import org.Cry_Legende.sHCasino.jeux.cascade.ProfilCascade;
 import org.Cry_Legende.sHCasino.jeux.roulette.ProfilRoulette;
 import org.Cry_Legende.sHCasino.jeux.roulette.TypeMise;
 import org.Cry_Legende.sHCasino.jeux.sous.ProfilSous;
@@ -20,6 +21,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.machines.Modeles;
 import org.Cry_Legende.sHCasino.machines.Registre;
 import org.Cry_Legende.sHCasino.machines.Reglages;
+import org.Cry_Legende.sHCasino.parties.JeuCascade;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.JeuRoulette;
@@ -234,6 +236,9 @@ public final class MenuProprietaire extends Menu {
         if (Modeles.MACHINE_A_SOUS.equals(jeu)) {
             return List.copyOf(this.plugin.profilsSous().keySet());
         }
+        if (Modeles.CASCADE.equals(jeu)) {
+            return List.copyOf(this.plugin.profilsCascade().keySet());
+        }
         if (Modeles.ROULETTE.equals(jeu)) {
             Modele modele = this.plugin.modeles().get(this.machine.modele());
             return modele == null ? List.of() : Modeles.profilsPossibles(modele, this.plugin.profilsRoulette());
@@ -249,11 +254,18 @@ public final class MenuProprietaire extends Menu {
         Messages t = this.plugin.messages();
         List<Component> lignes = new ArrayList<>(t.lignes("menus.proprietaire.profil.description", variables()));
         boolean machine = Modeles.MACHINE_A_SOUS.equals(jeu());
+        boolean cascade = Modeles.CASCADE.equals(jeu());
         for (String id : permis) {
             String nom;
             double retour;
             String sur = "";
-            if (machine) {
+            String max = "";
+            if (cascade) {
+                ProfilCascade profil = this.plugin.profilsCascade().get(id);
+                nom = profil.nom();
+                retour = profil.retour();
+                max = JeuCascade.multiplicateur(profil.multiplicateurMaxCentiemes());
+            } else if (machine) {
                 ProfilSous profil = this.plugin.profilsSous().get(id);
                 nom = profil.nom();
                 retour = profil.retour();
@@ -263,9 +275,9 @@ public final class MenuProprietaire extends Menu {
                 nom = profil.nom();
                 retour = profil.retourMax();
             }
-            String cle = "menus.proprietaire.profil.ligne" + (machine ? "" : "-roulette")
+            String cle = "menus.proprietaire.profil.ligne" + (cascade ? "-cascade" : machine ? "" : "-roulette")
                     + (id.equals(this.machine.profil()) ? "-actuel" : "");
-            lignes.add(t.texte(cle, Map.of("profil", nom, "retour", Etiquette.pourcent(retour), "sur", sur)));
+            lignes.add(t.texte(cle, Map.of("profil", nom, "retour", Etiquette.pourcent(retour), "sur", sur, "max", max)));
         }
         return lignes;
     }
@@ -396,6 +408,11 @@ public final class MenuProprietaire extends Menu {
         if (Modeles.MACHINE_A_SOUS.equals(jeu)) {
             ProfilSous profil = JeuMachineASous.profil(this.plugin.profilsSous(), this.machine.profil(),
                     this.plugin.settings().profilSousParDefaut());
+            couverture = profil == null ? null
+                    : couverture(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil.multiplicateurMaxCentiemes());
+        } else if (Modeles.CASCADE.equals(jeu)) {
+            ProfilCascade profil = JeuCascade.profil(this.plugin.profilsCascade(), this.machine.profil(),
+                    this.plugin.settings().profilCascadeParDefaut());
             couverture = profil == null ? null
                     : couverture(this.plugin.messages(), caisseDeLIle(), this.machine.mise(), profil.multiplicateurMaxCentiemes());
         } else if (Modeles.ROULETTE.equals(jeu)) {
