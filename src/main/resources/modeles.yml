@@ -47,6 +47,19 @@ casino_machine_classique:
     x: 0
     y: 9
     z: -7
+  # Animation du fichier BDC jouée sur la machine par la fête d'une partie gagnée, par palier (fete.paliers de config.yml) ;
+  # un palier absent, ou une animation que le fichier BDC n'a pas, ne fait rien sur le modèle
+  animations-fete:
+    petit: fete_petit
+    beau: fete_beau
+    gros: fete_gros
+    jackpot: fete_jackpot
+  # Animation du fichier BDC jouée sur la machine par la tension (tension.paliers de config.yml), de l'arrêt du deuxième
+  # rouleau à celui du troisième
+  animations-tension:
+    beau: tension_beau
+    gros: tension_gros
+    jackpot: tension_jackpot
 
 casino_machine_compacte:
   jeu: machine-a-sous
@@ -80,6 +93,15 @@ casino_machine_compacte:
     x: 0
     y: 2.5
     z: -7
+  animations-fete:
+    petit: fete_petit
+    beau: fete_beau
+    gros: fete_gros
+    jackpot: fete_jackpot
+  animations-tension:
+    beau: tension_beau
+    gros: tension_gros
+    jackpot: tension_jackpot
 
 casino_table_roulette:
   jeu: roulette

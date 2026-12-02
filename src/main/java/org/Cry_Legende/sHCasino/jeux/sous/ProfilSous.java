@@ -188,6 +188,16 @@ public final class ProfilSous {
     }
 
     /** Le plus gros gain que le profil puisse verser, en centièmes de mise (0 si rien ne peut gagner). */
+    /** Le gain de ce symbole sur les deux premiers rouleaux seulement, en centièmes de la mise. */
+    public int deuxCentiemes(int symbole) {
+        return this.deux[symbole];
+    }
+
+    /** Le gain de trois fois ce symbole (son indice dans {@link #symboles()}), en centièmes de la mise. */
+    public int troisCentiemes(int symbole) {
+        return this.trois[symbole];
+    }
+
     public int multiplicateurMaxCentiemes() {
         return multiplicateurMax;
     }

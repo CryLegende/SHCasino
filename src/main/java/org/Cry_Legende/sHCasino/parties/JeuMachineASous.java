@@ -67,10 +67,11 @@ public final class JeuMachineASous implements Jeu {
         }
         // le record d'avant la partie : la partie le règle au clic, sa fin dit s'il est battu
         long recordAvant = machine.record().gain();
-        // la partie finit quand le dernier rouleau est posé (le suspense la rallonge), ou avec l'animation si elle dure plus
+        Settings settings = this.plugin.settings();
+        // la partie finit quand le dernier rouleau est posé (la tension la rallonge), ou avec l'animation si elle dure plus
         ServiceParties.Resultat r = this.plugin.parties().jouer(joueur.getUniqueId(), machine, profil,
-                ServiceParties.Regles.de(this.plugin.settings()), tirage -> duree(modele, tirage, this.plugin.settings().rouleaux()),
-                suites(recordAvant));
+                ServiceParties.Regles.de(settings), tirage -> duree(modele, tirage, settings.rouleaux(),
+                        tension(profil, tirage, settings.tension())), suites(recordAvant));
         if (!r.accepte()) {
             this.plugin.retours().refus(joueur, r.refus(), mise);
             return;
@@ -80,7 +81,51 @@ public final class JeuMachineASous implements Jeu {
                 Map.of("modele", modele.id(), "animation", modele.animation()))),
                 e -> this.plugin.getLogger().log(Level.WARNING, "animation de partie de " + modele.id()
                         + " pas jouée par BlockDisplayCreator, la partie se joue sans (signalé une seule fois)", e));
-        this.plugin.affichage().lancer(machine, profil, r.tirage(), rouleau -> this.plugin.effets().arretRouleau(machine, rouleau));
+        Settings.PalierTension tension = tension(profil, r.tirage(), settings.tension());
+        int[] rouleaux = r.tirage().rouleaux();
+        this.plugin.affichage().lancer(machine, profil, r.tirage(), tension, rouleau -> {
+            this.plugin.effets().arretRouleau(machine, rouleau);
+            if (rouleau == 1 && tension != null) {
+                // les deux premiers sont pareils et trois valent gros : la tension dure jusqu'à l'arrêt du troisième
+                this.plugin.fete().tension(machine, modele, tension, SequenceRouleaux.arret(2, rouleaux, settings.rouleaux(), tension)
+                        - SequenceRouleaux.arret(1, rouleaux, settings.rouleaux(), tension));
+            }
+        });
+    }
+
+    /**
+     * Un tirage de ce profil dont le gain tombe dans ce palier de fête (pour l'aperçu du staff) : trois pareils d'abord, puis
+     * deux pareils suivis d'un autre ; vide quand aucune combinaison du profil n'y tombe.
+     */
+    public static java.util.Optional<ResultatSous> tiragePourPalier(ProfilSous profil, Settings.Fete fete, String palier) {
+        int n = profil.symboles().size();
+        for (int s = 0; s < n; s++) {
+            Settings.Palier atteint = fete.palier(profil.troisCentiemes(s));
+            if (profil.troisCentiemes(s) > 0 && atteint != null && atteint.id().equals(palier)) {
+                return java.util.Optional.of(new ResultatSous(new int[]{s, s, s}, profil.troisCentiemes(s),
+                        "trois:" + profil.symboles().get(s).id()));
+            }
+        }
+        for (int s = 0; s < n && n > 1; s++) {
+            Settings.Palier atteint = fete.palier(profil.deuxCentiemes(s));
+            if (profil.deuxCentiemes(s) > 0 && atteint != null && atteint.id().equals(palier)) {
+                return java.util.Optional.of(new ResultatSous(new int[]{s, s, (s + 1) % n}, profil.deuxCentiemes(s),
+                        "deux:" + profil.symboles().get(s).id()));
+            }
+        }
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Le palier de tension de ce tirage : les deux premiers rouleaux pareils, et trois de ce symbole valent au moins le premier
+     * palier de tension (le gain possible) ; null sinon.
+     */
+    public static Settings.PalierTension tension(ProfilSous profil, ResultatSous tirage, Settings.Tension tension) {
+        int[] rouleaux = tirage.rouleaux();
+        if (rouleaux[0] != rouleaux[1]) {
+            return null;
+        }
+        return tension.palier(profil.troisCentiemes(rouleaux[0]));
     }
 
     @Override
@@ -147,7 +192,17 @@ public final class JeuMachineASous implements Jeu {
      * l'animation du modèle si elle dure plus (R30).
      */
     static int duree(Modele modele, ResultatSous tirage, Settings.Rouleaux rythme) {
-        return Math.max(modele.dureeAnimationTicks(), SequenceRouleaux.duree(tirage.rouleaux(), rythme));
+        return duree(modele, tirage, rythme, null);
+    }
+
+    /** La durée d'une partie d'essai du staff (/shcasino fete) : celle d'une vraie partie pour ce tirage. */
+    public static int dureeEssai(Modele modele, ResultatSous tirage, Settings.Rouleaux rythme, Settings.PalierTension tension) {
+        return duree(modele, tirage, rythme, tension);
+    }
+
+    /** Comme {@link #duree(Modele, ResultatSous, Settings.Rouleaux)}, la tension du tirage rallongeant le troisième rouleau. */
+    static int duree(Modele modele, ResultatSous tirage, Settings.Rouleaux rythme, Settings.PalierTension tension) {
+        return Math.max(modele.dureeAnimationTicks(), SequenceRouleaux.duree(tirage.rouleaux(), rythme, tension));
     }
 
     /** Les noms des symboles des trois rouleaux, de gauche à droite. */

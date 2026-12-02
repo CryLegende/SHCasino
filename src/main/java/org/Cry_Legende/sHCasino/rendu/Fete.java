@@ -151,6 +151,38 @@ public final class Fete {
     private final Paquets paquets;
     private final Affichage affichage;
     private final Map<Long, EnCours> fetes = new LinkedHashMap<>();
+
+    /** Une tension en route sur une machine : ses deux premiers symboles qui brillent et les battements de cœur. */
+    private static final class Tension {
+        final long machine;
+        final CleBloc bloc;
+        final Location point;
+        final List<Player> spectateurs;
+        final Settings.PalierTension palier;
+        final long debut;
+        final int duree;
+        final List<Integer> battements;
+        int prochainBattement;
+        /** Les deux premiers symboles ; null quand la machine n'est pas dessinée ou qu'ils ont repris leur repos. */
+        Symboles symboles;
+
+        Tension(long machine, CleBloc bloc, Location point, List<Player> spectateurs, Settings.PalierTension palier, long debut,
+                int duree, List<Integer> battements, Symboles symboles) {
+            this.machine = machine;
+            this.bloc = bloc;
+            this.point = point;
+            this.spectateurs = spectateurs;
+            this.palier = palier;
+            this.debut = debut;
+            this.duree = duree;
+            this.battements = battements;
+            this.symboles = symboles;
+        }
+    }
+
+    private final Map<Long, Tension> tensions = new LinkedHashMap<>();
+    /** Les deux premiers rouleaux, ceux qui brillent pendant une tension. */
+    private static final int[] DEUX_PREMIERS = {0, 1};
     private final List<PieceVolante> pieces = new ArrayList<>();
     private final Map<String, ItemStack> objets = new HashMap<>();
     private final SplittableRandom hasard = new SplittableRandom();
@@ -180,6 +212,8 @@ public final class Fete {
             return;
         }
         try {
+            // la tension qui a précédé ce gain s'arrête : la fête reprend les symboles à sa façon
+            finirTension(machine.id(), true);
             EnCours ancienne = this.fetes.remove(machine.id());
             if (ancienne != null) {
                 finir(ancienne, true);
@@ -211,6 +245,7 @@ public final class Fete {
             EnCours fete = new EnCours(machine.id(), bloc, monde, point, spectateurs, gagnant, palier, gain, this.horloge, symboles,
                     FeteCalculs.rouleauxGagnants(combinaison), feux, bac, new double[]{avant.x(), 0, avant.z()}, bloc.y() + 0.05);
             fete.fin = fin(fete, reglages);
+            animerLeModele(machine, modele, palier);
             particules(fete);
             if (this.paquets != null && palier.bandeau() > 0) {
                 construireBandeau(fete, reglages, hauteurEtiquette);
@@ -241,9 +276,105 @@ public final class Fete {
         fete.symboles = null;
     }
 
+    /**
+     * La tension d'une machine, de l'arrêt du deuxième rouleau à celui du troisième ({@code duree} ticks) : ses deux premiers
+     * symboles brillent de la lueur du palier, le cœur bat de plus en plus vite près de la machine, et le modèle joue son
+     * animation de tension (modeles.yml, animations-tension). Une tension encore en route sur la machine est remplacée.
+     */
+    public void tension(Machine machine, Modele modele, Settings.PalierTension palier, int duree) {
+        FilPrincipal.verifier("tension d'une machine à sous");
+        if (this.arrete || machine.retiree() || palier == null) {
+            return;
+        }
+        try {
+            finirTension(machine.id(), true);
+            World monde = this.plugin.getServer().getWorld(machine.bloc().monde());
+            if (monde == null) {
+                return;
+            }
+            CleBloc bloc = machine.bloc();
+            List<Player> spectateurs = List.copyOf(this.lesSpectateurs.proches(bloc, this.plugin.settings().fete().distance()));
+            Location point = this.affichage.pointDesRouleaux(machine)
+                    .orElseGet(() -> new Location(monde, bloc.x() + 0.5, bloc.y() + 1.2, bloc.z() + 0.5));
+            Symboles symboles = palier.lueur() != null ? this.affichage.symboles(machine).orElse(null) : null;
+            Tension tension = new Tension(machine.id(), bloc, point, spectateurs, palier, this.horloge, Math.max(1, duree),
+                    FeteCalculs.battements(palier.battementDebutTicks(), palier.battementFinTicks(), Math.max(1, duree)), symboles);
+            this.tensions.put(machine.id(), tension);
+            if (symboles != null && this.paquets != null) {
+                List<Object> paquetsLueur = new ArrayList<>(2);
+                for (int r : DEUX_PREMIERS) {
+                    ItemDisplay entite = symboles.entites()[r];
+                    entite.setGlowColorOverride(Color.fromRGB(palier.lueur()));
+                    entite.setGlowing(true);
+                    Object changements = this.paquets.changements(entite, symboles.ids()[r]);
+                    if (changements != null) {
+                        paquetsLueur.add(changements);
+                    }
+                }
+                if (!paquetsLueur.isEmpty()) {
+                    envoyer(spectateurs, paquetsLueur.size() == 1 ? paquetsLueur.getFirst() : this.paquets.groupe(paquetsLueur));
+                }
+            }
+            String animation = modele == null ? null : modele.animationsTension().get(palier.id());
+            if (animation != null) {
+                org.Cry_Legende.sHCasino.bdc.Animation.nommee(machine.bloc(), modele.id(), animation,
+                        cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle, Map.of("modele", modele.id(),
+                                "animation", animation))),
+                        e -> this.plugin.getLogger().log(Level.WARNING, "animation de tension « " + animation + " » de " + modele.id()
+                                + " pas jouée par BlockDisplayCreator, la tension se fait sans (signalé une seule fois)", e));
+            }
+            avancerTension(tension, 0);
+            reveiller();
+        } catch (RuntimeException e) {
+            signaler("tension de la machine " + machine.id(), e);
+        }
+    }
+
+    /**
+     * La tension de cette machine s'arrête. {@code reposer} : ses deux premiers symboles perdent leur lueur, pour tous ceux qui
+     * ont le chunk (une fête qui suit les reprend aussitôt). Rien quand la machine n'est pas en tension.
+     */
+    public void finirTension(long machine, boolean reposer) {
+        FilPrincipal.verifier("fin de la tension d'une machine");
+        Tension tension = this.tensions.remove(machine);
+        if (tension == null || !reposer || tension.symboles == null || this.paquets == null) {
+            return;
+        }
+        try {
+            List<Object> paquetsRepos = new ArrayList<>(2);
+            for (int r : DEUX_PREMIERS) {
+                ItemDisplay entite = tension.symboles.entites()[r];
+                entite.setGlowing(false);
+                entite.setGlowColorOverride(null);
+                paquetsRepos.add(this.paquets.donnees(entite, tension.symboles.ids()[r]));
+            }
+            Object paquet = this.paquets.groupe(paquetsRepos);
+            for (Player joueur : this.lesSpectateurs.duChunk(tension.bloc)) {
+                envoyer(joueur, paquet);
+            }
+            this.affichage.apparitionARefaire(machine);
+        } catch (RuntimeException e) {
+            signaler("fin de la tension de la machine " + machine, e);
+        }
+    }
+
+    /** Les battements dus à ce tick ; une tension qui dure bien au-delà de son troisième rouleau s'arrête d'elle-même. */
+    private void avancerTension(Tension tension, int t) {
+        while (tension.prochainBattement < tension.battements.size() && tension.battements.get(tension.prochainBattement) <= t) {
+            tension.prochainBattement++;
+            Settings.Son son = this.plugin.settings().tension().battement();
+            for (Player spectateur : tension.spectateurs) {
+                if (spectateur.isOnline()) {
+                    this.plugin.sons().jouer(spectateur, tension.point, son, null, "tension.battement");
+                }
+            }
+        }
+    }
+
     /** La machine s'en va : sa fête et ses pièces partent tout de suite de chez ceux qui les voyaient. */
     public void retirer(Machine machine) {
         FilPrincipal.verifier("retrait de la fête d'une machine");
+        this.tensions.remove(machine.id());
         EnCours fete = this.fetes.remove(machine.id());
         if (fete != null) {
             fete.symboles = null;
@@ -264,6 +395,7 @@ public final class Fete {
     public void arreter() {
         FilPrincipal.verifier("arrêt des fêtes");
         this.arrete = true;
+        this.tensions.clear();
         for (EnCours fete : List.copyOf(this.fetes.values())) {
             finir(fete, true);
         }
@@ -275,10 +407,22 @@ public final class Fete {
         dormirSiRienNeBouge();
     }
 
+    /** L'animation BDC du palier sur le modèle (modeles.yml, animations-fete) ; rien quand le modèle n'en a pas pour ce palier. */
+    private void animerLeModele(Machine machine, Modele modele, Settings.Palier palier) {
+        String animation = modele == null ? null : modele.animationsFete().get(palier.id());
+        if (animation == null) {
+            return;
+        }
+        org.Cry_Legende.sHCasino.bdc.Animation.nommee(machine.bloc(), modele.id(), animation,
+                cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle, Map.of("modele", modele.id(), "animation", animation))),
+                e -> this.plugin.getLogger().log(Level.WARNING, "animation de fête « " + animation + " » de " + modele.id()
+                        + " pas jouée par BlockDisplayCreator, la fête se fait sans (signalé une seule fois)", e));
+    }
+
     // --- le minuteur -------------------------------------------------------------------------------------------------
 
     private void reveiller() {
-        if (this.minuteur != null || (this.fetes.isEmpty() && this.pieces.isEmpty())) {
+        if (this.minuteur != null || (this.fetes.isEmpty() && this.pieces.isEmpty() && this.tensions.isEmpty())) {
             return;
         }
         try {
@@ -291,7 +435,7 @@ public final class Fete {
     }
 
     private void dormirSiRienNeBouge() {
-        if (this.fetes.isEmpty() && this.pieces.isEmpty() && this.minuteur != null) {
+        if (this.fetes.isEmpty() && this.pieces.isEmpty() && this.tensions.isEmpty() && this.minuteur != null) {
             this.minuteur.cancel();
             this.minuteur = null;
         }
@@ -299,6 +443,23 @@ public final class Fete {
 
     private void tick() {
         this.horloge++;
+        for (Tension tension : List.copyOf(this.tensions.values())) {
+            if (this.tensions.get(tension.machine) != tension) {
+                continue;
+            }
+            int t = (int) (this.horloge - tension.debut);
+            try {
+                avancerTension(tension, t);
+            } catch (RuntimeException e) {
+                signaler("tension de la machine " + tension.machine, e);
+                finirTension(tension.machine, true);
+                continue;
+            }
+            if (t > tension.duree + 60) {
+                // aucune fin de partie n'est venue la reprendre (partie perdue en route) : elle s'éteint d'elle-même
+                finirTension(tension.machine, true);
+            }
+        }
         for (EnCours fete : List.copyOf(this.fetes.values())) {
             if (this.fetes.get(fete.machine) != fete) {
                 continue;

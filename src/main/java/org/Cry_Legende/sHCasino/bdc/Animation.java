@@ -68,6 +68,18 @@ public final class Animation {
     }
 
     /**
+     * Une autre animation nommée du modèle (une animation de fête), comme {@link #partie} : depuis son début, pour tous ceux
+     * qui voient la machine ; mêmes avertissements, une fois par modèle et par raison.
+     */
+    public static boolean nommee(CleBloc bloc, String modele, String animation, Consumer<String> avertir,
+                                 Consumer<RuntimeException> panne) {
+        DisplayRenderer rendu = rendu();
+        Block b = bloc(bloc);
+        return jouer(rendu == null || b == null ? null : () -> rendu.play(b, animation, null), modele + "/" + animation, avertir,
+                panne);
+    }
+
+    /**
      * Le cœur de {@link #partie}, sans serveur : {@code lancer} joue l'animation (null : pas de rendu ou pas de bloc).
      * Rend vrai si elle joue ; ne lève jamais.
      */

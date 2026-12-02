@@ -16,24 +16,36 @@ import java.util.List;
  * @param piece               la pièce d'un Pile ou Face ; null pour les autres jeux
  * @param bac                 d'où sortent les pièces d'un gain d'une machine à sous ; null quand le modèle n'en écrit pas
  *                            (elles sortent alors devant la machine, sous ses rouleaux)
+ * @param animationsFete      l'animation BDC que la fête d'une partie gagnée joue sur le modèle, par palier de fete.paliers ;
+ *                            un palier absent ne joue rien sur le modèle
+ * @param animationsTension   l'animation BDC que la tension joue sur le modèle, par palier de tension.paliers
  */
 public record Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
-                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac) {
+                     List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac,
+                     java.util.Map<String, String> animationsFete, java.util.Map<String, String> animationsTension) {
 
     public Modele {
         rouleaux = List.copyOf(rouleaux);
+        animationsFete = animationsFete == null ? java.util.Map.of() : java.util.Map.copyOf(animationsFete);
+        animationsTension = animationsTension == null ? java.util.Map.of() : java.util.Map.copyOf(animationsTension);
+    }
+
+    /** Un modèle sans animation de fête ni de tension. */
+    public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
+                  List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece, Vecteur bac) {
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, bac, null, null);
     }
 
     /** Un modèle sans bac. */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille, PieceDessinee piece) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, piece, null, null, null);
     }
 
     /** Un modèle sans pièce (machine à sous, roulette). */
     public Modele(String id, String jeu, String animation, int dureeAnimationTicks, double etiquetteHauteur,
                   List<FenetreRouleau> rouleaux, RoueDessinee roue, BilleDessinee bille) {
-        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null, null);
+        this(id, jeu, animation, dureeAnimationTicks, etiquetteHauteur, rouleaux, roue, bille, null, null, null, null);
     }
 
     /** La fenêtre d'un rouleau : son centre et sa taille. */

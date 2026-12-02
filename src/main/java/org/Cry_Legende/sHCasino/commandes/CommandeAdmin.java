@@ -102,9 +102,10 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
     }
 
     /**
-     * fete &lt;palier&gt; : la fête de ce palier sur la machine à sous visée, montrée aux joueurs proches comme après une vraie
-     * partie (titre sous le viseur de qui tape, bandeau, pièces vers lui, feux, sons), sans argent, sans record et sans ligne
-     * à l'île. Le gain montré est la mise de la machine au seuil du palier (une mise et demie au moins).
+     * fete &lt;palier&gt; : une partie d'essai sur la machine à sous visée, sans argent, sans record et sans ligne à l'île : les
+     * rouleaux tournent vers une combinaison du profil de la machine dont le gain tombe dans ce palier (sa tension comprise),
+     * puis la fête du palier se montre aux joueurs proches comme après une vraie partie. Sans combinaison dans ce palier, la
+     * fête seule, au seuil du palier (une mise et demie au moins).
      */
     private void fete(CommandSender expediteur, String[] args) {
         Messages messages = this.plugin.messages();
@@ -129,15 +130,58 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
             messages.envoyer(expediteur, "erreur.commande-pas-machine-a-sous");
             return;
         }
-        int centiemes = Math.max(150, palier.aPartirDeCentiemes());
+        if (machine.occupee()) {
+            messages.envoyer(expediteur, "erreur.partie-en-cours");
+            return;
+        }
+        Settings settings = this.plugin.settings();
+        org.Cry_Legende.sHCasino.jeux.sous.ProfilSous profil = JeuMachineASous.profil(this.plugin.profilsSous(), machine.profil(),
+                settings.profilSousParDefaut());
+        java.util.Optional<org.Cry_Legende.sHCasino.jeux.sous.ResultatSous> tirage = profil == null ? java.util.Optional.empty()
+                : JeuMachineASous.tiragePourPalier(profil, settings.fete(), palier.id());
+        int centiemes = tirage.map(org.Cry_Legende.sHCasino.jeux.sous.ResultatSous::multiplicateurCentiemes)
+                .orElse(Math.max(150, palier.aPartirDeCentiemes()));
         long gain = Math.multiplyExact(machine.mise(), (long) centiemes) / 100;
-        Map<String, String> v = Map.of("symboles", messages.brut("commande.apercu-symboles", Map.of()), "gain", Prix.ecrire(gain),
+        Map<String, String> v = Map.of("symboles", tirage.isPresent() ? JeuMachineASous.symboles(profil, tirage.get())
+                        : messages.brut("commande.apercu-symboles", Map.of()), "gain", Prix.ecrire(gain),
                 "multiplicateur", JeuMachineASous.multiplicateur(centiemes));
         String cle = messages.brut("resultat." + palier.id() + ".sous-titre", Map.of()).isEmpty() ? "resultat.gagne" : "resultat." + palier.id();
-        this.plugin.retours().resultat(joueur, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
-        this.plugin.fete().lancer(machine, modele, joueur.getUniqueId(), palier, gain, "trois:apercu");
+        Runnable fete = () -> {
+            machine.occupee(false);
+            if (machine.retiree()) {
+                return;
+            }
+            Player present = this.plugin.getServer().getPlayer(joueur.getUniqueId());
+            if (present != null) {
+                this.plugin.retours().resultat(present, messages.texte(cle + ".titre", v), messages.texte(cle + ".sous-titre", v));
+            }
+            this.plugin.fete().lancer(machine, modele, joueur.getUniqueId(), palier, gain,
+                    tirage.map(org.Cry_Legende.sHCasino.jeux.sous.ResultatSous::combinaison).orElse("trois:apercu"));
+        };
         messages.envoyer(expediteur, "succes.commande-fete", Map.of("palier", palier.id(), "machine",
                 MenuProprietaire.nom(this.plugin, machine)));
+        if (tirage.isEmpty()) {
+            fete.run();
+            return;
+        }
+        // les rouleaux tournent comme pour une partie : tension comprise, la fête vient à leur arrêt
+        Settings.PalierTension tension = JeuMachineASous.tension(profil, tirage.get(), settings.tension());
+        int[] rouleaux = tirage.get().rouleaux();
+        machine.occupee(true);
+        org.Cry_Legende.sHCasino.bdc.Animation.partie(machine.bloc(), modele, cle2 -> { }, e -> { });
+        this.plugin.affichage().lancer(machine, profil, tirage.get(), tension, rouleau -> {
+            this.plugin.effets().arretRouleau(machine, rouleau);
+            if (rouleau == 1 && tension != null) {
+                this.plugin.fete().tension(machine, modele, tension, org.Cry_Legende.sHCasino.rendu.SequenceRouleaux.arret(2, rouleaux,
+                        settings.rouleaux(), tension) - org.Cry_Legende.sHCasino.rendu.SequenceRouleaux.arret(1, rouleaux,
+                        settings.rouleaux(), tension));
+            }
+        });
+        try {
+            this.plugin.planificateur().apres(JeuMachineASous.dureeEssai(modele, tirage.get(), settings.rouleaux(), tension), fete);
+        } catch (RuntimeException e) {
+            machine.occupee(false);
+        }
     }
 
     /** La machine que ce joueur regarde. */

@@ -251,6 +251,43 @@ fete:
     # Écart des feux de part et d'autre de la machine, en blocs au plus
     ecart: 1.5
 
+# Tension : quand les deux premiers rouleaux s'arrêtent sur le même symbole, le troisième se fait attendre. Plus le gain
+# possible (trois fois ce symbole, en multiple de la mise) est gros, plus il tarde et ralentit, plus les deux symboles
+# brillent, plus le cœur bat vite, et la machine s'emballe (modeles.yml, animations-tension). Le palier le plus haut atteint
+# compte ; sous le premier, animation.rouleaux.suspense-ticks.
+tension:
+  paliers:
+    beau:
+      # Gain possible à partir duquel ce palier vaut, en multiple de la mise
+      a-partir-de: 5
+      # Attente de plus avant l'arrêt du troisième rouleau, en ticks
+      ticks: 20
+      # Le troisième rouleau ralentit dès l'arrêt du deuxième : son pas monte de animation.rouleaux.pas-ticks jusqu'à ce
+      # nombre de ticks à son arrêt
+      ralenti-pas-ticks: 4
+      # Contour des deux premiers symboles pendant l'attente, écrit #RRGGBB (vide = aucun)
+      lueur: "#FFD54A"
+      # Battements de cœur entendus près de la machine : écart entre deux battements au début puis à la fin de l'attente, en
+      # ticks (0 = aucun battement)
+      battement-debut-ticks: 0
+      battement-fin-ticks: 0
+    gros:
+      a-partir-de: 20
+      ticks: 40
+      ralenti-pas-ticks: 6
+      lueur: "#FFAA00"
+      battement-debut-ticks: 10
+      battement-fin-ticks: 4
+    jackpot:
+      a-partir-de: 50
+      ticks: 60
+      ralenti-pas-ticks: 8
+      lueur: "#FF5555"
+      battement-debut-ticks: 8
+      battement-fin-ticks: 3
+  # Son d'un battement de cœur, entendu depuis la machine
+  battement: "BLOCK_NOTE_BLOCK_BASEDRUM;1.0;0.6"
+
 roulette:
   # Durée de la prise des mises avant « Rien ne va plus », en secondes
   decompte-secondes: 20

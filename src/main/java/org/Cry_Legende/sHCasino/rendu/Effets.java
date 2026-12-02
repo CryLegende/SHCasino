@@ -171,6 +171,8 @@ public final class Effets {
             }
         }
         if (fin.gain() <= 0 || palier == null || machine.retiree()) {
+            // aucune fête ne reprend les symboles : la tension, s'il y en avait une, s'éteint ici
+            this.plugin.fete().finirTension(machine.id(), true);
             return;
         }
         try {

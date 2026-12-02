@@ -142,4 +142,69 @@ class FeteCalculsTest {
         assertEquals("resultat.gagne", Effets.cleGain(fete.palier(800), 4_000_000, 0, cle -> false), "palier sans texte");
         assertEquals("resultat.gagne", Effets.cleGain(null, 4_000_000, 0, cle -> true));
     }
+
+    // --- tension ---------------------------------------------------------------------------------------------------------
+
+    private static Settings.Tension tensionLivree() {
+        YamlConfiguration c = YamlConfiguration.loadConfiguration(new InputStreamReader(
+                FeteCalculsTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+        return Settings.lire(c).tension();
+    }
+
+    private static Settings.Rouleaux rouleauxLivres() {
+        YamlConfiguration c = YamlConfiguration.loadConfiguration(new InputStreamReader(
+                FeteCalculsTest.class.getResourceAsStream("/config.yml"), StandardCharsets.UTF_8));
+        return Settings.lire(c).rouleaux();
+    }
+
+    /** Les paliers livrés : rien sous ×5, beau dès ×5, gros dès ×20 (trois lingots), jackpot dès ×50 (diamants, étoiles). */
+    @Test
+    void lesPaliersDeTensionLivres() {
+        Settings.Tension t = tensionLivree();
+        assertNull(t.palier(499));
+        assertEquals("beau", t.palier(500).id());
+        assertEquals("gros", t.palier(2_500).id());
+        assertEquals("jackpot", t.palier(10_000).id());
+        assertTrue(t.palier(10_000).ticks() > t.palier(2_500).ticks() && t.palier(2_500).ticks() > t.palier(500).ticks());
+    }
+
+    /** Le cœur bat tout de suite puis s'accélère ; un écart nul ne bat jamais. */
+    @Test
+    void leCoeurSAccelere() {
+        List<Integer> b = FeteCalculs.battements(10, 4, 50);
+        assertEquals(0, b.getFirst());
+        for (int i = 2; i < b.size(); i++) {
+            assertTrue(b.get(i) - b.get(i - 1) <= b.get(i - 1) - b.get(i - 2), b.toString());
+        }
+        assertTrue(b.getLast() < 50);
+        assertTrue(FeteCalculs.battements(0, 0, 50).isEmpty());
+    }
+
+    /**
+     * Sous tension, le troisième rouleau s'arrête plus tard (les ticks du palier au lieu du suspense), ralentit dès l'arrêt
+     * du deuxième, ne montre jamais trois symboles pareils avant son arrêt, et s'arrête sur le tirage.
+     */
+    @Test
+    void leTroisiemeRouleauRalentitSousTension() {
+        Settings.Rouleaux r = rouleauxLivres();
+        Settings.PalierTension jackpot = tensionLivree().palier(10_000);
+        int[] tirage = {5, 5, 5};
+        assertEquals(r.arretsTicks().get(2) + jackpot.ticks(), SequenceRouleaux.arret(2, tirage, r, jackpot));
+        assertEquals(r.arretsTicks().get(2) + r.suspenseTicks(), SequenceRouleaux.arret(2, tirage, r), "sans tension, le suspense");
+        List<SequenceRouleaux.Image> images = SequenceRouleaux.pour(new int[]{0, 1, 2}, tirage, 6, r, jackpot);
+        int deuxieme = SequenceRouleaux.arret(1, tirage, r, jackpot);
+        List<SequenceRouleaux.Image> lents = images.stream().filter(i -> i.rouleau() == 2 && !i.arret() && i.tick() >= deuxieme).toList();
+        assertTrue(lents.size() >= 4, lents.toString());
+        // la dernière image peut être plus courte : son pas s'arrête à l'arrêt du rouleau
+        for (int k = 1; k < lents.size() - 1; k++) {
+            assertTrue(lents.get(k).interpolationTicks() >= lents.get(k - 1).interpolationTicks(), "il ralentit : " + lents);
+        }
+        assertTrue(lents.getLast().interpolationTicks() > r.pasTicks(), "plus lent qu'au départ");
+        SequenceRouleaux.Image arret = images.stream().filter(i -> i.rouleau() == 2 && i.arret()).findFirst().orElseThrow();
+        assertEquals(5, arret.symbole());
+        assertEquals(SequenceRouleaux.arret(2, tirage, r, jackpot), arret.tick());
+        for (SequenceRouleaux.Image lent : lents) {
+            assertTrue(lent.symbole() != 5, "jamais le gain avant l'arrêt : " + lent);
+        }
+    }
 }

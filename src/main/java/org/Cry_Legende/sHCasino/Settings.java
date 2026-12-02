@@ -49,6 +49,7 @@ import java.util.Set;
  * @param reconciliation  vrai quand le casino rend, au démarrage, la caisse des îles que SuperiorSkyblock2 ne connaît plus
  * @param delaiReconciliationTicks attente après la mise en route avant cette remise en ordre, en ticks
  * @param attente         ce que les deux attentes (mises de la roulette, duel de Pile ou Face) ont en commun : la barre qui se vide
+ * @param tension         la tension d'une machine à sous quand ses deux premiers rouleaux sont pareils, par gain possible
  */
 public record Settings(String serveur, BaseConfig base, String permissionJouer, boolean confirmationPremierClic,
                        int confirmationSecondes, int clicMaintenuMs, int relacheMs, int refusIntervalleMs, int maxOuvertesParIle, List<Long> mises, long miseParDefaut,
@@ -59,7 +60,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                        int refusBaseSecondes, int verificationVerrouSecondes, int reessaiBaseSecondes,
                        int reessaiBasePlafondSecondes, boolean aveuglerPendantDialogues, Map<String, Son> sons, Rouleaux rouleaux,
                        Roulette roulette, PileOuFace pileOuFace, Fete fete, boolean reconciliation, int delaiReconciliationTicks,
-                       Attente attente) {
+                       Attente attente, Tension tension) {
 
     public record BaseConfig(String hote, int port, String nom, String utilisateur, String motDePasse, String prefixe) {
     }
@@ -342,6 +343,46 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
         }
     }
 
+    /**
+     * La tension d'une machine à sous (section tension) : quand les deux premiers rouleaux sont pareils, le palier atteint
+     * par le gain possible (trois fois ce symbole).
+     *
+     * @param paliers   les paliers, du plus petit seuil au plus grand
+     * @param battement le son d'un battement de cœur
+     */
+    public record Tension(List<PalierTension> paliers, Son battement) {
+
+        public Tension {
+            paliers = List.copyOf(paliers);
+        }
+
+        /** Le plus haut palier qu'atteint ce gain possible (en centièmes de la mise) ; null quand il n'en atteint aucun. */
+        public PalierTension palier(int potentielCentiemes) {
+            PalierTension atteint = null;
+            for (PalierTension palier : this.paliers) {
+                if (potentielCentiemes >= palier.aPartirDeCentiemes()) {
+                    atteint = palier;
+                }
+            }
+            return atteint;
+        }
+    }
+
+    /**
+     * Un palier de tension (section tension.paliers.&lt;id&gt;).
+     *
+     * @param id                  son nom, qui nomme aussi l'animation du modèle (modeles.yml, animations-tension)
+     * @param aPartirDeCentiemes  le gain possible à partir duquel il vaut, en centièmes de la mise
+     * @param ticks               l'attente de plus avant l'arrêt du troisième rouleau
+     * @param ralentiPasTicks     le pas du troisième rouleau à son arrêt (il ralentit jusque-là)
+     * @param lueur               le contour des deux premiers symboles, en RGB ; null sans contour
+     * @param battementDebutTicks l'écart entre deux battements au début de l'attente (0 = aucun battement)
+     * @param battementFinTicks   l'écart à la fin de l'attente
+     */
+    public record PalierTension(String id, int aPartirDeCentiemes, int ticks, int ralentiPasTicks, Integer lueur,
+                                int battementDebutTicks, int battementFinTicks) {
+    }
+
     /** Les formes de feu d'artifice qu'un fichier peut écrire (FireworkEffect.Type). */
     public static final Set<String> FORMES_FEUX = Set.of("BALL", "BALL_LARGE", "STAR", "BURST", "CREEPER");
 
@@ -401,7 +442,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
                 sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete(c),
-                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c));
+                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c));
     }
 
     private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe, BigDecimal retourMinimum, BigDecimal retourMaximum) {
@@ -566,6 +607,41 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 decimal(c, f + "ecart", 0, 4));
         return new Fete(entier(c, "fete.distance", 1), paliers, decimal(c, "fete.pulsation-echelle", 1, 2), pulsationTicks,
                 bandeau, compteur, pieces, lesFeux);
+    }
+
+    private static Tension tension(ConfigurationSection c) {
+        Set<String> ids = c.get("tension.paliers") instanceof ConfigurationSection section ? section.getKeys(false) : Set.of();
+        List<PalierTension> paliers = new ArrayList<>();
+        Set<Integer> seuils = new LinkedHashSet<>();
+        for (String id : ids) {
+            String cle = "tension.paliers." + id + ".";
+            BigDecimal seuil = nombre(c, cle + "a-partir-de");
+            if (seuil.signum() <= 0 || seuil.scale() > 2 || seuil.compareTo(BigDecimal.valueOf(100_000)) > 0) {
+                throw new IllegalArgumentException(cle + "a-partir-de doit aller de plus de 0 à 100000, deux décimales au plus ("
+                        + seuil.toPlainString() + " lu)");
+            }
+            int centiemes = seuil.movePointRight(2).intValueExact();
+            if (!seuils.add(centiemes)) {
+                throw new IllegalArgumentException(cle + "a-partir-de est déjà le seuil d'un autre palier (" + seuil.toPlainString() + ")");
+            }
+            int ticks = entier(c, cle + "ticks", 0);
+            if (ticks > 200) {
+                throw new IllegalArgumentException(cle + "ticks doit aller de 0 à 200 (" + ticks + " lu)");
+            }
+            int ralenti = entier(c, cle + "ralenti-pas-ticks", 1);
+            if (ralenti > 20) {
+                throw new IllegalArgumentException(cle + "ralenti-pas-ticks doit aller de 1 à 20 (" + ralenti + " lu)");
+            }
+            String lueur = texte(c, cle + "lueur").trim();
+            int debut = entier(c, cle + "battement-debut-ticks", 0);
+            int fin = entier(c, cle + "battement-fin-ticks", 0);
+            if ((debut == 0) != (fin == 0)) {
+                throw new IllegalArgumentException(cle + "battement-debut-ticks et battement-fin-ticks valent 0 ensemble, ou aucun des deux");
+            }
+            paliers.add(new PalierTension(id, centiemes, ticks, ralenti, lueur.isEmpty() ? null : rgb(cle + "lueur", lueur), debut, fin));
+        }
+        paliers.sort(java.util.Comparator.comparingInt(PalierTension::aPartirDeCentiemes));
+        return new Tension(paliers, son(c, "tension.battement"));
     }
 
     /** Une couleur écrite #RRGGBB, rendue en RGB. */

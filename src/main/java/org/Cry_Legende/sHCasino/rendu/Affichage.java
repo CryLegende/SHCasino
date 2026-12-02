@@ -219,6 +219,11 @@ public final class Affichage implements Listener {
      * ({@link #apresChaqueArret}). Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
      */
     public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, IntConsumer apresArret) {
+        lancer(machine, profil, tirage, null, apresArret);
+    }
+
+    /** Comme {@link #lancer(Machine, ProfilSous, ResultatSous, IntConsumer)}, avec la tension de ce tirage (null : aucune). */
+    public void lancer(Machine machine, ProfilSous profil, ResultatSous tirage, Settings.PalierTension tension, IntConsumer apresArret) {
         FilPrincipal.verifier("rouleaux d'une partie");
         if (!actif() || this.arrete) {
             return;
@@ -232,8 +237,9 @@ public final class Affichage implements Listener {
             envoyerAuChunk(vue, vue.apparition);
         }
         try {
-            // la fête d'une partie d'avant lâche les symboles : ils reprennent leur taille avant de tourner
+            // la fête et la tension d'une partie d'avant lâchent les symboles : ils reprennent leur taille avant de tourner
             this.plugin.fete().arreterSymboles(machine);
+            this.plugin.fete().finirTension(machine.id(), true);
         } catch (RuntimeException e) {
             // la fête se signale elle-même ; les rouleaux tournent quand même
         }
@@ -250,7 +256,7 @@ public final class Affichage implements Listener {
                 objets.add(objet(symbole));
             }
             List<SequenceRouleaux.Image> images = SequenceRouleaux.pour(depart, tirage.rouleaux(), symboles.size(),
-                    this.plugin.settings().rouleaux());
+                    this.plugin.settings().rouleaux(), tension);
             // à chaque arrêt l'apparition se refait : qui reçoit le chunk en cours de partie voit les rouleaux déjà posés
             this.rouleaux.ajouter(new Rouleaux.Defilement(machine.id(), vue.bloc, vue.rouleaux, Arrays.copyOf(vue.ids, ROULEAUX),
                     vue.hauteurs, images, objets, apresChaqueArret(vue.montres, fin, () -> vue.apparition = apparition(vue),

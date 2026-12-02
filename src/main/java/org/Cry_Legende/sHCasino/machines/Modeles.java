@@ -64,7 +64,12 @@ public final class Modeles {
             Modele.BilleDessinee bille = jeu.equals(ROULETTE) ? bille(s, id) : null;
             Modele.PieceDessinee piece = jeu.equals(PILE_OU_FACE) ? piece(s, id, duree) : null;
             Vecteur bac = jeu.equals(MACHINE_A_SOUS) && s.isConfigurationSection("bac") ? vecteur(s, id, "bac") : null;
-            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece, bac);
+            java.util.Map<String, String> animationsFete = jeu.equals(MACHINE_A_SOUS) ? animationsParPalier(s, "animations-fete")
+                    : java.util.Map.of();
+            java.util.Map<String, String> animationsTension = jeu.equals(MACHINE_A_SOUS)
+                    ? animationsParPalier(s, "animations-tension") : java.util.Map.of();
+            Modele modele = new Modele(id, jeu, animation, duree, etiquette, rouleaux, roue, bille, piece, bac, animationsFete,
+                    animationsTension);
             if (roue != null && profilsPossibles(modele, profilsRoulette).isEmpty()) {
                 throw refus(id, "a une roue sur laquelle aucun profil de " + ChargeurRoulette.FICHIER + " ne tient");
             }
@@ -237,6 +242,21 @@ public final class Modeles {
             throw refus(id, "a une duree-animation-ticks de " + duree + ", il en faut au moins 1");
         }
         return duree;
+    }
+
+    /** Palier → nom d'animation BDC sous {@code cle} ; vide quand la section manque, une valeur vide est laissée de côté. */
+    private static java.util.Map<String, String> animationsParPalier(ConfigurationSection s, String cle) {
+        java.util.Map<String, String> animations = new java.util.LinkedHashMap<>();
+        if (s.isConfigurationSection(cle)) {
+            ConfigurationSection section = s.getConfigurationSection(cle);
+            for (String palier : section.getKeys(false)) {
+                String nom = section.getString(palier, "").trim();
+                if (!nom.isEmpty()) {
+                    animations.put(palier, nom);
+                }
+            }
+        }
+        return animations;
     }
 
     /** Un repère de trois nombres (x, y, z) sous {@code cle}. */

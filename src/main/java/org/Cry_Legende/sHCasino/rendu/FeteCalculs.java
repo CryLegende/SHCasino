@@ -145,6 +145,23 @@ final class FeteCalculs {
         return nombre <= 0 ? 0 : nombre * periode;
     }
 
+    /**
+     * Les ticks des battements de cœur d'une tension de {@code duree} ticks : le premier tout de suite, puis un écart qui
+     * passe de {@code debut} à {@code fin} (le cœur s'accélère) ; aucun quand l'écart du début est nul.
+     */
+    static List<Integer> battements(int debut, int fin, int duree) {
+        List<Integer> ticks = new ArrayList<>();
+        if (debut <= 0 || fin <= 0) {
+            return ticks;
+        }
+        for (int t = 0; t < duree; ) {
+            ticks.add(t);
+            int ecart = (int) Math.round(debut + (double) (fin - debut) * t / duree);
+            t += Math.max(1, ecart);
+        }
+        return List.copyOf(ticks);
+    }
+
     /** Les ticks de sortie des pièces : une à une, régulièrement pendant {@code etalement} ticks (toutes au tick 0 sans étalement). */
     static int sortie(int indice, int nombre, int etalement) {
         if (nombre <= 1 || etalement <= 0) {
