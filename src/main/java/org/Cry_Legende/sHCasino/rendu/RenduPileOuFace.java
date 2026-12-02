@@ -53,7 +53,9 @@ import java.util.logging.Level;
  * <p>La pièce est une tête peinte posée à plat sur le plateau à ressort, un affichage dont la transformation glisse d'une image
  * à la suivante ({@link Piece}) : le client interpole, le serveur n'envoie qu'une image tous les {@code vol.pas-ticks}. Pendant
  * qu'elle vole, ses images ne partent qu'aux joueurs proches ({@code rendu.distance}) ; sa dernière image part à tous ceux qui
- * ont le chunk. Un seul minuteur, qui n'existe que pendant qu'au moins une pièce vole.
+ * ont le chunk. Pendant qu'un duel ouvert attend un adversaire, la pièce monte et flotte en tournant lentement
+ * ({@link Piece#imageAttente}) : sa montée et son retour partent à tous ceux qui ont le chunk, ses tours aux joueurs proches ;
+ * au lancer, le vol part de là où elle flotte. Un seul minuteur, qui n'existe que pendant qu'au moins une pièce vole ou flotte.
  *
  * <p>Rien ne dit le côté tiré avant l'atterrissage : l'étiquette dit « La pièce tourne » pendant le vol. Tout se construit sur
  * le fil du serveur, qui seul lit les duels ; les écouteurs des chunks ne lisent que {@link SHCasino#pret()}, le registre, les
@@ -82,6 +84,8 @@ public final class RenduPileOuFace implements Listener {
         final TextDisplay etiquette;
         /** Le côté que montre la pièce posée : le dessus du modèle à la construction, puis le dernier tiré (mémoire). */
         Duel.Cote montre;
+        /** La pièce est en l'air au-dessus de sa pose : elle flotte en attendant un adversaire, ou le vol n'est pas fini. */
+        boolean enHauteur;
         /** Ce que dit l'étiquette ; null tant qu'il n'a jamais été lu. */
         Etiquette.EtatDuel etat;
         boolean etiquetteMontree;
@@ -123,6 +127,25 @@ public final class RenduPileOuFace implements Listener {
         }
     }
 
+    /**
+     * Une pièce qui flotte en attendant un adversaire : le côté de celui qui défie, le tick de départ du minuteur et l'image
+     * suivante due (la montée, image 0, est déjà partie).
+     */
+    private static final class Flottement {
+        final long table;
+        final VueDuel vue;
+        final Duel.Cote cote;
+        final long debut;
+        int prochaine = 1;
+
+        Flottement(long table, VueDuel vue, Duel.Cote cote, long debut) {
+            this.table = table;
+            this.vue = vue;
+            this.cote = cote;
+            this.debut = debut;
+        }
+    }
+
     private final SHCasino plugin;
     private final Spectateurs spectateurs;
     /** Null quand le serveur n'a pas les paquets attendus : rien ne se dessine. */
@@ -130,6 +153,8 @@ public final class RenduPileOuFace implements Listener {
     private final Map<Long, VueDuel> vues = new ConcurrentHashMap<>();
     /** Les pièces qui volent, par table ; fil du serveur. */
     private final Map<Long, Vol> vols = new LinkedHashMap<>();
+    /** Les pièces qui flottent en attendant un adversaire, par table ; fil du serveur. */
+    private final Map<Long, Flottement> flottements = new LinkedHashMap<>();
     /** La tête de chaque texture, construite une fois ; fil du serveur. */
     private final Map<String, ItemStack> tetes = new HashMap<>();
     private final EssaisDirection essais = new EssaisDirection();
@@ -177,7 +202,8 @@ public final class RenduPileOuFace implements Listener {
         FilPrincipal.verifier("retrait des tables de Pile ou Face dessinées à l'arrêt");
         this.arrete = true;
         this.vols.clear();
-        dormirSiRienNeVole();
+        this.flottements.clear();
+        dormirSiRienNAnime();
         if (!actif()) {
             return;
         }
@@ -203,7 +229,8 @@ public final class RenduPileOuFace implements Listener {
     public void retirer(Machine table) {
         FilPrincipal.verifier("retrait d'une table de Pile ou Face dessinée");
         this.vols.remove(table.id());
-        dormirSiRienNeVole();
+        this.flottements.remove(table.id());
+        dormirSiRienNAnime();
         this.essais.oublier(table.id());
         VueDuel vue = this.vues.remove(table.id());
         if (vue != null) {
@@ -287,12 +314,49 @@ public final class RenduPileOuFace implements Listener {
     }
 
     /**
+     * Un duel vient de s'ouvrir : la pièce monte de {@code pile-ou-face.attente.hauteur} et flotte en attendant un adversaire
+     * ({@link Piece#imageAttente}), le côté de celui qui défie vers le haut. La montée part chez tous ceux qui ont le chunk (un
+     * joueur qui arrive voit la pièce en l'air) ; ensuite chaque image tourne la pièce et ne part qu'aux joueurs proches
+     * ({@code rendu.distance}), au tick du minuteur qui l'attend. Une table encore sans vue la construit d'abord, déjà en l'air.
+     * Rien quand {@code pile-ou-face.attente.actif} est faux.
+     */
+    public void attendre(Machine table, Duel duel) {
+        FilPrincipal.verifier("pièce d'une table de Pile ou Face qui attend");
+        Settings.PieceEnAttente reglages = this.plugin.settings().pileOuFace().attente();
+        if (!actif() || this.arrete || !reglages.actif() || duel.phase() != Duel.Phase.OUVERT) {
+            return;
+        }
+        boolean construite = !this.vues.containsKey(table.id());
+        VueDuel vue = vue(table, false);
+        if (vue == null) {
+            return;
+        }
+        if (construite) {
+            // construite pendant l'attente : sa pièce y est déjà en l'air (construire), il ne reste qu'à la montrer
+            envoyerAuChunk(vue, vue.apparition);
+            return;
+        }
+        try {
+            appliquer(vue, Piece.imageAttente(vue.dessin, reglages, duel.cote(), 0));
+            vue.enHauteur = true;
+            Object donnees = this.paquets.donnees(vue.piece, vue.ids[PIECE]);
+            vue.apparition = apparition(vue);
+            envoyerAuChunk(vue, donnees);
+            flotter(new Flottement(table.id(), vue, duel.cote(), this.horloge));
+        } catch (RuntimeException e) {
+            signalerVol("pièce de la table " + table.id() + " pas montée, le duel se joue sans", e);
+        }
+    }
+
+    /**
      * The coin's frames, from the resting side to the drawn one. Calculées une fois ({@link Piece#chemin}) ; la première part
      * tout de suite si elle est due, les suivantes à chaque tick qui les attend. Une table encore sans vue la construit d'abord
      * et l'envoie à tous ceux qui ont son chunk.
      */
     public void lancer(Machine table, Duel duel, Modele modele) {
         FilPrincipal.verifier("pièce d'une table de Pile ou Face");
+        // le duel est accepté : la pièce ne flotte plus, son vol part de la hauteur où elle se trouve
+        this.flottements.remove(table.id());
         if (!actif() || this.arrete || modele == null || modele.piece() == null || duel.reglement() == null) {
             return;
         }
@@ -326,13 +390,27 @@ public final class RenduPileOuFace implements Listener {
             } catch (RuntimeException e) {
                 signalerVol("fin du vol de la table " + table.id(), e);
             }
-            dormirSiRienNeVole();
+            dormirSiRienNAnime();
         }
         tableChangee(table);
     }
 
-    /** Label back to rest. */
+    /**
+     * Label back to rest. La pièce qui flottait (duel expiré, annulé ou fermé) revient sur sa pose en un seul glissement, vers
+     * tous ceux qui ont le chunk.
+     */
     public void repos(Machine table, Duel duel) {
+        FilPrincipal.verifier("retour au repos d'une table de Pile ou Face");
+        this.flottements.remove(table.id());
+        VueDuel vue = actif() && !this.arrete ? this.vues.get(table.id()) : null;
+        if (vue != null && vue.enHauteur) {
+            try {
+                retourAuRepos(vue);
+            } catch (RuntimeException e) {
+                signalerVol("pièce de la table " + table.id() + " pas reposée", e);
+            }
+        }
+        dormirSiRienNAnime();
         tableChangee(table);
     }
 
@@ -455,6 +533,13 @@ public final class RenduPileOuFace implements Listener {
         if (vue != null) {
             this.vues.put(table.id(), vue);
             this.essais.oublier(table.id());
+            if (vue.enHauteur) {
+                // construite pendant l'attente d'un adversaire : la pièce y est en l'air, elle continue de flotter
+                Duel ouvert = duel(table);
+                if (ouvert != null && ouvert.phase() == Duel.Phase.OUVERT) {
+                    flotter(new Flottement(table.id(), vue, ouvert.cote(), this.horloge));
+                }
+            }
         }
         return vue;
     }
@@ -498,6 +583,13 @@ public final class RenduPileOuFace implements Listener {
             UUID[] uuids = {piece.getUniqueId(), etiquette.getUniqueId()};
             VueDuel vue = new VueDuel(bloc, ids, uuids, lacet, dessin, modele.etiquetteHauteur(), piece, etiquette, montre,
                     this.paquets.retrait(ids), this.paquets.retrait(ids[ETIQUETTE]));
+            Duel ouvert = duel(table);
+            Settings.PieceEnAttente flotte = settings.pileOuFace().attente();
+            if (flotte.actif() && ouvert != null && ouvert.phase() == Duel.Phase.OUVERT) {
+                // un duel attend déjà un adversaire : la pièce se montre en l'air, côté de celui qui défie vers le haut
+                appliquer(vue, Piece.imageAttente(dessin, flotte, ouvert.cote(), 0));
+                vue.enHauteur = true;
+            }
             // l'apparition porte tout : les changements suivants ne seront que ceux d'un vol
             this.paquets.changements(piece, ids[PIECE]);
             try {
@@ -579,15 +671,27 @@ public final class RenduPileOuFace implements Listener {
     private void ajouter(Vol vol) {
         this.vols.put(vol.table, vol);
         if (avancer(vol)) {
-            dormirSiRienNeVole();
+            dormirSiRienNAnime();
             return;
         }
+        demarrerMinuteur();
+    }
+
+    /** Une pièce se met à flotter : le minuteur démarre s'il dormait (son image de montée est déjà partie). */
+    private void flotter(Flottement flottement) {
+        this.flottements.put(flottement.table, flottement);
+        demarrerMinuteur();
+    }
+
+    /** Le minuteur unique, qui n'existe que pendant qu'au moins une pièce vole ou flotte. */
+    private void demarrerMinuteur() {
         if (this.minuteur == null) {
             try {
                 this.minuteur = this.plugin.getServer().getScheduler().runTaskTimer(this.plugin, this::tick, 1, 1);
             } catch (IllegalPluginAccessException arret) {
-                // le plugin s'arrête : plus rien ne vole
+                // le plugin s'arrête : plus rien ne vole ni ne flotte
                 this.vols.clear();
+                this.flottements.clear();
             }
         }
     }
@@ -599,7 +703,12 @@ public final class RenduPileOuFace implements Listener {
                 avancer(vol);
             }
         }
-        dormirSiRienNeVole();
+        for (Flottement flottement : List.copyOf(this.flottements.values())) {
+            if (this.flottements.get(flottement.table) == flottement) {
+                avancerFlottement(flottement);
+            }
+        }
+        dormirSiRienNAnime();
     }
 
     /** Montre les images dues de ce vol ; rend vrai quand il est fini (ou abandonné sur une panne, dite une fois). */
@@ -627,12 +736,11 @@ public final class RenduPileOuFace implements Listener {
         List<Player> proches = null;
         while (vol.prochaine < vol.images.size() && vol.images.get(vol.prochaine).tick() <= ecoule) {
             Piece.Image image = vol.images.get(vol.prochaine++);
-            vue.piece.setTransformation(Piece.transformation(vue.dessin, image.hauteur(), image.angle(), vue.lacet));
-            vue.piece.setInterpolationDelay(0);
-            vue.piece.setInterpolationDuration(image.interpolationTicks());
+            appliquer(vue, image);
             if (vol.prochaine == vol.images.size()) {
                 // le côté tiré reste mémorisé : la prochaine pièce part de lui, et un joueur qui arrive voit la pièce posée dessus
                 vue.montre = vol.sortie;
+                vue.enHauteur = false;
                 envoyerAuChunk(vue, this.paquets.donnees(vue.piece, vue.ids[PIECE]));
                 vue.apparition = apparition(vue);
                 return;
@@ -650,13 +758,65 @@ public final class RenduPileOuFace implements Listener {
         }
     }
 
+    /**
+     * Une image de la pièce qui flotte est due : le minuteur en retard n'en saute aucune pose, seule la plus récente se montre. Elle
+     * ne part qu'aux joueurs proches. Un rechargement qui coupe {@code pile-ou-face.attente.actif} repose la pièce.
+     */
+    private void avancerFlottement(Flottement flottement) {
+        try {
+            Settings.PieceEnAttente reglages = this.plugin.settings().pileOuFace().attente();
+            VueDuel vue = flottement.vue;
+            if (!reglages.actif()) {
+                this.flottements.remove(flottement.table, flottement);
+                retourAuRepos(vue);
+                return;
+            }
+            int pas = Math.max(1, reglages.pasTicks());
+            long ecoule = this.horloge - flottement.debut;
+            if (flottement.prochaine * (long) pas > ecoule) {
+                return;
+            }
+            int k = (int) (ecoule / pas);
+            flottement.prochaine = k + 1;
+            appliquer(vue, Piece.imageAttente(vue.dessin, reglages, flottement.cote, k));
+            Object changements = this.paquets.changements(vue.piece, vue.ids[PIECE]);
+            if (changements != null) {
+                for (Player proche : this.spectateurs.proches(vue.bloc, this.plugin.settings().distanceRendu())) {
+                    envoyer(proche, changements);
+                }
+            }
+        } catch (RuntimeException e) {
+            this.flottements.remove(flottement.table, flottement);
+            signalerVol("pièce de la table " + flottement.table + " arrêtée en route, le duel se joue sans", e);
+        }
+    }
+
+    /**
+     * La pièce qui flottait revient sur sa pose, côté {@code montre} vers le haut, en un seul glissement ({@link Piece#imageRepos}) ;
+     * il part chez tous ceux qui ont le chunk, avec l'apparition refaite : personne ne reste avec une pièce en l'air.
+     */
+    private void retourAuRepos(VueDuel vue) {
+        appliquer(vue, Piece.imageRepos(vue.dessin, this.plugin.settings().pileOuFace().attente(), vue.montre));
+        vue.enHauteur = false;
+        Object donnees = this.paquets.donnees(vue.piece, vue.ids[PIECE]);
+        vue.apparition = apparition(vue);
+        envoyerAuChunk(vue, donnees);
+    }
+
+    /** Fil du serveur : l'affichage de la pièce prend cette image ; le client glisse jusqu'à elle en {@code interpolationTicks}. */
+    private void appliquer(VueDuel vue, Piece.Image image) {
+        vue.piece.setTransformation(Piece.transformation(vue.dessin, image.hauteur(), image.angle(), vue.lacet));
+        vue.piece.setInterpolationDelay(0);
+        vue.piece.setInterpolationDuration(image.interpolationTicks());
+    }
+
     /** L'atterrissage arrive avant la dernière image (minuteur en retard) : le reste du vol part d'un coup, la pièce se pose. */
     private void finir(Vol vol) {
         montrer(vol, Long.MAX_VALUE);
     }
 
-    private void dormirSiRienNeVole() {
-        if (this.vols.isEmpty() && this.minuteur != null) {
+    private void dormirSiRienNAnime() {
+        if (this.vols.isEmpty() && this.flottements.isEmpty() && this.minuteur != null) {
             this.minuteur.cancel();
             this.minuteur = null;
         }

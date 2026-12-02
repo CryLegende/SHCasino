@@ -6,6 +6,7 @@ import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.Cry_Legende.sHCasino.Messages;
+import org.Cry_Legende.sHCasino.Settings;
 import org.Cry_Legende.sHCasino.caisse.Caisse;
 import org.Cry_Legende.sHCasino.duel.Duel;
 import org.Cry_Legende.sHCasino.jeux.roulette.ChargeurRoulette;
@@ -316,5 +317,99 @@ class EtiquetteTest {
             assertFalse(texte.contains(":"), cle + " : " + texte);
             assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle);
         }
+    }
+
+    // --- la barre qui se vide -------------------------------------------------------------------------------------------
+
+    private static final Settings.Barre BARRE = new Settings.Barre(20, "|", "&a", "&e", "&c", "&8");
+
+    private static String pleine(String couleur, int n, String vide, int m) {
+        return (n > 0 ? couleur + "&l" + "|".repeat(n) : "") + (m > 0 ? vide + "&l" + "|".repeat(m) : "");
+    }
+
+    /** Plus de la moitié du temps : verte ; plus du quart : jaune ; sinon rouge ; le reste de la barre en gris foncé. */
+    @Test void laBarreChangeDeCouleurAuxSeuils() {
+        assertEquals(pleine("&a", 20, "&8", 0), Etiquette.barre(BARRE, 20, 20));
+        assertEquals(pleine("&a", 11, "&8", 9), Etiquette.barre(BARRE, 11, 20), "juste plus de la moitié : verte");
+        assertEquals(pleine("&e", 10, "&8", 10), Etiquette.barre(BARRE, 10, 20), "la moitié pile : jaune");
+        assertEquals(pleine("&e", 6, "&8", 14), Etiquette.barre(BARRE, 6, 20), "juste plus du quart : jaune");
+        assertEquals(pleine("&c", 5, "&8", 15), Etiquette.barre(BARRE, 5, 20), "le quart pile : rouge");
+        assertEquals(pleine("&c", 1, "&8", 19), Etiquette.barre(BARRE, 1, 20));
+        assertEquals(pleine("&c", 0, "&8", 20), Etiquette.barre(BARRE, 0, 20), "plus rien : toute la barre est vide");
+    }
+
+    /** Chaque part de la barre est une couleur, le gras, puis ses caractères : toujours {@code segments} en tout. */
+    @Test void laBarreADesSegmentsEnGras() {
+        for (int total : new int[]{1, 7, 20, 60, 61}) {
+            for (int restant = 0; restant <= total; restant++) {
+                String barre = Etiquette.barre(BARRE, restant, total);
+                assertEquals(20, barre.chars().filter(c -> c == '|').count(), total + " / " + restant + " : " + barre);
+                assertTrue(barre.matches("(&[a-f0-9]&l\\|+){1,2}"), barre);
+            }
+        }
+    }
+
+    /** La part qui reste est arrondie vers le haut : une seconde qui reste garde un segment, une barre pleine n'a pas de vide. */
+    @Test void laBarreSArrondiVersLeHaut() {
+        assertEquals(pleine("&a", 20, "&8", 0), Etiquette.barre(BARRE, 59, 60), "20 × 59 ÷ 60 = 19,7 : 20 segments");
+        assertEquals(pleine("&e", 10, "&8", 10), Etiquette.barre(BARRE, 30, 60));
+        assertEquals(pleine("&c", 1, "&8", 19), Etiquette.barre(BARRE, 1, 60), "20 × 1 ÷ 60 = 0,3 : 1 segment");
+        assertEquals(pleine("&c", 4, "&8", 16), Etiquette.barre(BARRE, 12, 60), "le quart pile, 20 × 12 ÷ 60 = 4");
+        assertEquals(pleine("&a", 2, "&8", 0), Etiquette.barre(new Settings.Barre(2, "|", "&a", "&e", "&c", "&8"), 14, 20));
+    }
+
+    @Test void laBarreRamenneUnResteHorsBornesEtNeDitRienSansTemps() {
+        assertEquals(Etiquette.barre(BARRE, 20, 20), Etiquette.barre(BARRE, 35, 20), "un reste plus long que le total : barre pleine");
+        assertEquals(Etiquette.barre(BARRE, 0, 20), Etiquette.barre(BARRE, -4, 20));
+        assertEquals("", Etiquette.barre(BARRE, 5, 0), "sans temps total (au repos), pas de barre");
+        assertEquals("", Etiquette.barre(BARRE, 0, 0));
+    }
+
+    @Test void laBarreSeCompteAvecSonCaractereEtSesCouleurs() {
+        Settings.Barre autre = new Settings.Barre(4, "█", "&b", "&6&n", "&4", "&7");
+        assertEquals("&b&l███&7&l█", Etiquette.barre(autre, 8, 12));
+        assertEquals("&6&n&l██&7&l██", Etiquette.barre(autre, 6, 12));
+        assertEquals("&4&l█&7&l███", Etiquette.barre(autre, 3, 12));
+    }
+
+    /** La barre est une ligne de l'étiquette, sous le décompte, seulement pendant les mises. */
+    @Test void laBarreSeMontreSousLeDecompteDeLaRoulette(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier);
+        Etiquette.EtatTable mises = table(Tour.Phase.MISES, 14, List.of("17"), true).avecBarre(Etiquette.barre(BARRE, 14, 20));
+        List<String> lignes = lignesTable(messages, mises);
+        assertEquals(List.of("Table de roulette", "Jeton 5" + INSECABLE + "000 · rend 97,2" + INSECABLE + "%", "Mises ouvertes 14 s",
+                "|".repeat(20), "Clic droit pour miser"), lignes);
+        // vert pour les 14 segments qui restent, gris foncé pour les 6 écoulés
+        Map<Integer, Object[]> morceaux = new LinkedHashMap<>();
+        morceaux(texteTable(messages, mises), null, morceaux);
+        List<Object> barre = new ArrayList<>();
+        for (Object[] morceau : morceaux.values()) {
+            if (((String) morceau[0]).startsWith("|")) {
+                barre.add(((String) morceau[0]).length());
+                barre.add(morceau[1]);
+            }
+        }
+        assertEquals(List.of(14, NamedTextColor.GREEN, 6, NamedTextColor.DARK_GRAY), barre);
+        // hors des mises, ou sans barre, aucune ligne en plus
+        for (Tour.Phase phase : List.of(Tour.Phase.ATTENTE, Tour.Phase.TIRAGE, Tour.Phase.RESULTAT)) {
+            assertFalse(lignesTable(messages, table(phase, 0, List.of("17"), true).avecBarre("&a&l|||")).contains("|||"), phase.name());
+        }
+        assertEquals(4, lignesTable(messages, table(Tour.Phase.MISES, 14, List.of("17"), true)).size(), "sans barre : la ligne ne se montre pas");
+    }
+
+    @Test void laBarreSeMontreSousLeTempsDuDuel(@TempDir File dossier) throws Exception {
+        Messages messages = messages(dossier);
+        Etiquette.EtatDuel ouvert = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.OUVERT, 0, 0, 0, "LAPRAI", Duel.Cote.FACE,
+                500_000, 42, null, 0, null, null, 0, Etiquette.barre(BARRE, 42, 60));
+        assertEquals("Pile ou Face\nLAPRAI prend Face · mise 5\u00A0000\nClic droit pour prendre Pile · 42 s\n" + "|".repeat(20), duel(messages, ouvert));
+        Etiquette.EtatDuel sans = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.OUVERT, 0, 0, 0, "LAPRAI", Duel.Cote.FACE,
+                500_000, 42, null, 0, null, null, 0);
+        assertEquals(3, duel(messages, sans).split("\n").length, "sans barre : la ligne ne se montre pas");
+        assertEquals("", sans.barre());
+        assertFalse(ouvert.equals(sans), "la barre change : un nouveau paquet");
+        // la barre ne se montre qu'à l'attente : un autre état qui en porterait une ne la montre pas
+        Etiquette.EtatDuel vol = new Etiquette.EtatDuel(true, "Pile ou Face", Duel.Phase.LANCER, 0, 0, 0, "LAPRAI", null, 0, 0, "BOB",
+                1_000_000, null, null, 0, "&a&l|||");
+        assertFalse(duel(messages, vol).contains("|||"));
     }
 }

@@ -31,4 +31,15 @@ class RenduRouletteTest {
         Etiquette.EtatTable resultat = etat(Tour.Phase.RESULTAT, List.of("17"), false);
         assertEquals(resultat, RenduRoulette.etatMontre(resultat, tirageLu, true), "bille tombée : tout se relit");
     }
+
+    /** Le décompte en grand prend son texte rouge pour les dernières secondes seulement (0 = jamais). */
+    @Test
+    void leDecompteEnGrandChangeDeTexteAuxDernieresSecondes() {
+        assertEquals("etiquette.decompte-geant", RenduRoulette.cleDecompteGeant(20, 5));
+        assertEquals("etiquette.decompte-geant", RenduRoulette.cleDecompteGeant(6, 5));
+        assertEquals("etiquette.decompte-geant-fin", RenduRoulette.cleDecompteGeant(5, 5));
+        assertEquals("etiquette.decompte-geant-fin", RenduRoulette.cleDecompteGeant(1, 5));
+        assertEquals("etiquette.decompte-geant", RenduRoulette.cleDecompteGeant(1, 0), "0 : le texte des dernières secondes ne vient jamais");
+        assertEquals("etiquette.decompte-geant-fin", RenduRoulette.cleDecompteGeant(3, 20), "toute la manche en rouge");
+    }
 }

@@ -70,6 +70,26 @@ public final class Piece {
     }
 
     /**
+     * L'image numéro {@code k} de la pièce qui flotte en attendant un adversaire, envoyée au tick {@code k × pas-ticks} après
+     * son ouverture. L'image 0 est la montée : la pièce prend sa hauteur de flottement en montrant {@code cote} (le côté de
+     * celui qui défie) ; quand elle montrait l'autre côté, la montée la retourne d'un demi-tour. Chaque image suivante tourne de
+     * {@code 360 × pas-ticks ÷ tour-ticks} degrés de plus autour de l'axe du modèle (un tour entier tous les
+     * {@code tour-ticks}), et le client glisse de l'une à l'autre en {@code pas-ticks}.
+     */
+    public static Image imageAttente(Modele.PieceDessinee piece, Settings.PieceEnAttente attente, Duel.Cote cote, int k) {
+        int pas = Math.max(1, attente.pasTicks());
+        return new Image(k * pas, attente.hauteur(), angleRepos(piece, cote) + 360.0 * k * pas / attente.tourTicks(), pas);
+    }
+
+    /**
+     * L'image qui ramène la pièce qui flottait sur sa pose, côté {@code montre} vers le haut : un seul glissement de
+     * {@code pas-ticks}, par le plus court chemin (le client interpole de la position où elle est).
+     */
+    public static Image imageRepos(Modele.PieceDessinee piece, Settings.PieceEnAttente attente, Duel.Cote montre) {
+        return new Image(0, 0, angleRepos(piece, montre), Math.max(1, attente.pasTicks()));
+    }
+
+    /**
      * La hauteur à {@code tau} ticks du départ du vol : une montée qui ralentit, la pièce en haut pendant le suspens, une
      * chute qui accélère jusqu'à 0.
      */

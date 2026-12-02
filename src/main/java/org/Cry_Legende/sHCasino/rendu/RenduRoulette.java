@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -55,7 +56,8 @@ import java.util.logging.Level;
 /**
  * Ce que les joueurs voient d'une table de roulette en plus de son modèle BDC : la bille, l'étiquette au-dessus de la table
  * quand elle est ouverte ({@link Etiquette#texteTable}) et le numéro sorti, en grand au-dessus de la roue, de la chute de la
- * bille au retour au repos. Chaque table a sa vue : trois affichages construits mais jamais ajoutés au monde, dont les
+ * bille au retour au repos ; pendant les mises, ce même affichage montre le décompte en grand (il est libre : le numéro sorti
+ * est parti avant le premier jeton). Chaque table a sa vue : trois affichages construits mais jamais ajoutés au monde, dont les
  * numéros et les UUID restent les mêmes toute la vie de la table, envoyés par paquets à chaque joueur qui reçoit son chunk et
  * retirés quand il l'oublie, quand la table part et quand le plugin s'arrête. Une table immobile n'envoie rien.
  *
@@ -113,7 +115,11 @@ public final class RenduRoulette implements Listener {
         /** Ce que dit l'étiquette ; null tant qu'il n'a jamais été lu. */
         Etiquette.EtatTable etat;
         boolean etiquetteMontree;
+        /** Le numéro sorti est montré : un numéro, ou le décompte des mises en grand ({@link #decompteMontre}). */
         boolean numeroMontre;
+        /** L'affichage du numéro montre le décompte des mises, pas un numéro sorti ; {@link #decompteSecondes} : celui qu'il dit. */
+        boolean decompteMontre;
+        int decompteSecondes = -1;
         volatile Object apparition;
         final Object retrait;
         final Object retraitEtiquette;
@@ -169,6 +175,8 @@ public final class RenduRoulette implements Listener {
     private final Map<Long, VueTable> vues = new ConcurrentHashMap<>();
     /** Les billes qui roulent, par table ; fil du serveur. */
     private final Map<Long, Roulement> roulements = new LinkedHashMap<>();
+    /** Qui a lu une barre d'objets de la manche en cours, par table : la barre s'efface à la fin des mises ; fil du serveur. */
+    private final Map<Long, Set<UUID>> barres = new java.util.HashMap<>();
     /** L'objet montré par la bille, par objet de config.yml ; fil du serveur. */
     private final Map<String, ItemStack> objets = new java.util.HashMap<>();
     private final EssaisDirection essais = new EssaisDirection();
@@ -217,6 +225,7 @@ public final class RenduRoulette implements Listener {
         FilPrincipal.verifier("retrait des roulettes dessinées à l'arrêt");
         this.arrete = true;
         this.roulements.clear();
+        this.barres.clear();
         dormirSiRienNeRoule();
         if (!actif()) {
             return;
@@ -243,6 +252,7 @@ public final class RenduRoulette implements Listener {
     public void retirer(Machine table) {
         FilPrincipal.verifier("retrait d'une roulette dessinée");
         this.roulements.remove(table.id());
+        this.barres.remove(table.id());
         dormirSiRienNeRoule();
         this.essais.oublier(table.id());
         VueTable vue = this.vues.remove(table.id());
@@ -324,7 +334,7 @@ public final class RenduRoulette implements Listener {
     static Etiquette.EtatTable etatMontre(Etiquette.EtatTable lu, Etiquette.EtatTable avant, boolean ileAuRepos) {
         boolean couverte = ileAuRepos ? lu.couverte() : avant == null || avant.couverte();
         return couverte == lu.couverte() ? lu : new Etiquette.EtatTable(lu.ouverte(), lu.nom(), lu.jeton(), lu.retour(),
-                lu.phase(), lu.secondes(), lu.derniers(), couverte);
+                lu.phase(), lu.secondes(), lu.derniers(), couverte, lu.barre());
     }
 
     /**
@@ -355,19 +365,132 @@ public final class RenduRoulette implements Listener {
                 signalerDessin("décompte de la table " + table.id(), e);
             }
         }
+        if (vue != null) {
+            decompteGeant(vue, tour, settings);
+        }
         try {
-            Map<String, String> variables = Map.of("secondes", String.valueOf(tour.secondesRestantes()),
-                    "jeton", Prix.ecrire(tour.jeton()));
-            Messages messages = this.plugin.messages();
-            if (messages.brut("barre.mises", variables).isEmpty()) {
-                return;
-            }
-            Component barre = messages.texte("barre.mises", variables);
-            for (Player proche : this.spectateurs.proches(table.bloc(), settings.roulette().distanceBarre())) {
-                proche.sendActionBar(barre);
-            }
+            barres(table, tour, settings);
         } catch (RuntimeException e) {
             signalerDessin("barre d'objets du décompte de la table " + table.id(), e);
+        }
+    }
+
+    /**
+     * Les jetons d'un joueur viennent de changer (un jeton posé ou repris), pendant les mises. Le premier jeton ouvre la manche :
+     * le décompte en grand apparaît tout de suite au lieu d'attendre la première seconde, et le joueur lit sa barre d'objets.
+     * Celui qui n'a plus de jeton ne lit plus la sienne.
+     */
+    public void mises(Machine table, Tour tour, UUID joueur) {
+        FilPrincipal.verifier("décompte d'une roulette aux mises");
+        if (this.arrete || tour.phase() != Tour.Phase.MISES) {
+            return;
+        }
+        Settings settings = this.plugin.settings();
+        if (actif()) {
+            boolean construite = !this.vues.containsKey(table.id());
+            VueTable vue = vue(table, false);
+            if (vue != null) {
+                if (construite) {
+                    envoyerAuChunk(vue, vue.apparition);
+                }
+                decompteGeant(vue, tour, settings);
+            }
+        }
+        try {
+            Player joueurPresent = this.plugin.getServer().getPlayer(joueur);
+            if (joueurPresent == null) {
+                return;
+            }
+            if (tour.jetons(joueur) <= 0) {
+                effacerBarre(table, joueurPresent);
+            } else {
+                barreJoueur(table, tour, joueurPresent, variablesBarre(tour, settings));
+            }
+        } catch (RuntimeException e) {
+            signalerDessin("barre d'objets des mises de la table " + table.id(), e);
+        }
+    }
+
+    /**
+     * Les barres d'objets d'une seconde des mises : chaque joueur qui a au moins un jeton lit {@code barre.mises-joueur} où qu'il
+     * soit, les autres joueurs proches ({@code roulette.distance-barre}) lisent {@code barre.mises}. Un texte vide coupe sa barre
+     * (sans {@code barre.mises-joueur}, les joueurs de la manche lisent {@code barre.mises} s'ils sont proches). Les joueurs de la
+     * manche entendent aussi le tic des dernières secondes.
+     */
+    private void barres(Machine table, Tour tour, Settings settings) {
+        Messages messages = this.plugin.messages();
+        Map<String, String> base = variablesBarre(tour, settings);
+        Set<UUID> avecBarre = new java.util.HashSet<>();
+        boolean barreJoueur = !messages.brut("barre.mises-joueur", base).isEmpty();
+        int ticSecondes = settings.roulette().ticDernieresSecondes();
+        boolean sonne = ticSecondes > 0 && tour.secondesRestantes() <= ticSecondes;
+        if (barreJoueur || sonne) {
+            for (UUID id : tour.joueurs()) {
+                Player joueur = this.plugin.getServer().getPlayer(id);
+                if (joueur == null) {
+                    continue;
+                }
+                if (barreJoueur) {
+                    avecBarre.add(id);
+                    barreJoueur(table, tour, joueur, base);
+                }
+                if (sonne) {
+                    // chaque seconde du décompte en grand de ces dernières secondes se lit et s'entend
+                    this.plugin.sons().jouer(joueur, "tic");
+                }
+            }
+        }
+        if (!messages.brut("barre.mises", base).isEmpty()) {
+            Component barre = messages.texte("barre.mises", base);
+            for (Player proche : this.spectateurs.proches(table.bloc(), settings.roulette().distanceBarre())) {
+                if (!avecBarre.contains(proche.getUniqueId())) {
+                    envoyerBarre(table, proche, barre);
+                }
+            }
+        }
+    }
+
+    /** {secondes}, {jeton} et {barre} d'une seconde des mises. */
+    private Map<String, String> variablesBarre(Tour tour, Settings settings) {
+        return Map.of("secondes", String.valueOf(tour.secondesRestantes()), "jeton", Prix.ecrire(tour.jeton()),
+                "barre", Etiquette.barre(settings.attente().barre(), tour.secondesRestantes(), tour.decompteTotal()));
+    }
+
+    /** La barre d'objets d'un joueur de la manche, avec ses jetons ; rien quand {@code barre.mises-joueur} est vide. */
+    private void barreJoueur(Machine table, Tour tour, Player joueur, Map<String, String> base) {
+        Messages messages = this.plugin.messages();
+        Map<String, String> variables = new java.util.HashMap<>(base);
+        variables.put("jetons", Prix.ecrireEntier(tour.jetons(joueur.getUniqueId())));
+        if (!messages.brut("barre.mises-joueur", variables).isEmpty()) {
+            envoyerBarre(table, joueur, messages.texte("barre.mises-joueur", variables));
+        }
+    }
+
+    /** Envoie une barre d'objets et retient qui l'a lue, pour l'effacer à la fin des mises. */
+    private void envoyerBarre(Machine table, Player joueur, Component barre) {
+        joueur.sendActionBar(barre);
+        this.barres.computeIfAbsent(table.id(), t -> new java.util.HashSet<>()).add(joueur.getUniqueId());
+    }
+
+    /** La barre d'objets de ce joueur s'efface (elle resterait trois secondes sur un décompte fini). */
+    private void effacerBarre(Machine table, Player joueur) {
+        Set<UUID> lus = this.barres.get(table.id());
+        if (lus != null && lus.remove(joueur.getUniqueId())) {
+            joueur.sendActionBar(Component.empty());
+        }
+    }
+
+    /** Fin des mises (« Rien ne va plus », manche annulée) : ceux qui ont lu la barre d'objets de cette table la voient partir. */
+    private void effacerBarres(Machine table) {
+        Set<UUID> lus = this.barres.remove(table.id());
+        if (lus == null) {
+            return;
+        }
+        for (UUID id : lus) {
+            Player joueur = this.plugin.getServer().getPlayer(id);
+            if (joueur != null) {
+                joueur.sendActionBar(Component.empty());
+            }
         }
     }
 
@@ -379,6 +502,12 @@ public final class RenduRoulette implements Listener {
      */
     public void lancer(Machine table, Tour tour, Modele modele) {
         FilPrincipal.verifier("bille d'une roulette");
+        // les mises sont finies : le décompte en grand part avant « Rien ne va plus », les barres d'objets aussi
+        effacerBarres(table);
+        VueTable decompte = this.vues.get(table.id());
+        if (decompte != null) {
+            retirerDecompte(decompte);
+        }
         if (!actif() || this.arrete || modele == null) {
             return;
         }
@@ -457,6 +586,8 @@ public final class RenduRoulette implements Listener {
             paquets.addAll(apparitionNumero(vue));
             Object paquet = this.paquets.groupe(paquets);
             vue.numeroMontre = true;
+            vue.decompteMontre = false;
+            vue.decompteSecondes = -1;
             vue.apparition = apparition(vue);
             // l'apparition porte tout : les changements suivants ne seront que ceux du numéro suivant
             this.paquets.changements(vue.numero, vue.ids[NUMERO]);
@@ -467,9 +598,11 @@ public final class RenduRoulette implements Listener {
         tableChangee(table);
     }
 
-    /** The number removed. */
+    /** The number (or the countdown) removed, the item bars cleared. */
     public void attente(Machine table, Tour tour) {
         FilPrincipal.verifier("fin du numéro sorti d'une roulette");
+        // une manche annulée ne laisse pas sa barre d'objets (elle se lit sans les paquets d'affichage)
+        effacerBarres(table);
         if (!actif() || this.arrete) {
             return;
         }
@@ -477,6 +610,8 @@ public final class RenduRoulette implements Listener {
         if (vue != null && vue.numeroMontre) {
             try {
                 vue.numeroMontre = false;
+                vue.decompteMontre = false;
+                vue.decompteSecondes = -1;
                 vue.apparition = apparition(vue);
                 envoyerAuChunk(vue, vue.retraitNumero);
             } catch (RuntimeException e) {
@@ -492,6 +627,88 @@ public final class RenduRoulette implements Listener {
         VueTable vue = this.vues.get(table.id());
         World monde = vue == null ? null : this.plugin.getServer().getWorld(vue.bloc.monde());
         return monde == null ? Optional.empty() : Optional.of(new Location(monde, vue.bx, vue.by, vue.bz));
+    }
+
+    // --- le décompte des mises en grand -------------------------------------------------------------------------------------
+
+    /** La clé du texte du décompte en grand : celui des dernières {@code finSecondes} secondes, ou le normal (0 : jamais le dernier). */
+    static String cleDecompteGeant(int secondes, int finSecondes) {
+        return finSecondes > 0 && secondes <= finSecondes ? "etiquette.decompte-geant-fin" : "etiquette.decompte-geant";
+    }
+
+    /**
+     * Fil du serveur : le décompte des mises, en grand sur l'affichage du numéro sorti (libre pendant les mises : il part à la fin
+     * du résultat). La première fois il apparaît chez tous ceux qui ont le chunk ; ensuite chaque nouvelle seconde ne part qu'aux
+     * joueurs proches ({@code rendu.distance}), et l'apparition est refaite : celui qui reçoit le chunk lit le bon nombre. Rien
+     * quand le nombre n'a pas changé. Hors des mises, ou coupé ({@code roulette.decompte-geant.actif}, texte vide), il s'efface.
+     */
+    private void decompteGeant(VueTable vue, Tour tour, Settings settings) {
+        Settings.DecompteGeant reglages = settings.roulette().decompteGeant();
+        int secondes = tour.secondesRestantes();
+        String cle = cleDecompteGeant(secondes, reglages.finSecondes());
+        Map<String, String> variables = Map.of("secondes", String.valueOf(secondes));
+        Messages messages = this.plugin.messages();
+        if (!reglages.actif() || tour.phase() != Tour.Phase.MISES || secondes <= 0 || messages.brut(cle, variables).isEmpty()) {
+            retirerDecompte(vue);
+            return;
+        }
+        if (vue.decompteMontre && vue.decompteSecondes == secondes) {
+            return;
+        }
+        try {
+            vue.numero.text(messages.texte(cle, variables));
+            if (vue.decompteMontre) {
+                Object donnees = this.paquets.donnees(vue.numero, vue.ids[NUMERO]);
+                vue.decompteSecondes = secondes;
+                vue.apparition = apparition(vue);
+                for (Player proche : this.spectateurs.proches(vue.bloc, settings.distanceRendu())) {
+                    envoyer(proche, donnees);
+                }
+                return;
+            }
+            preparerDecompte(vue, reglages, settings);
+            List<Object> paquets = new ArrayList<>(3);
+            if (vue.numeroMontre) {
+                // un numéro encore montré (il ne devrait plus l'être aux mises) cède la place
+                paquets.add(vue.retraitNumero);
+            }
+            paquets.addAll(apparitionNumero(vue));
+            Object paquet = this.paquets.groupe(paquets);
+            vue.numeroMontre = true;
+            vue.decompteMontre = true;
+            vue.decompteSecondes = secondes;
+            vue.apparition = apparition(vue);
+            // l'apparition porte tout : les changements suivants ne seront que ceux de la seconde suivante
+            this.paquets.changements(vue.numero, vue.ids[NUMERO]);
+            envoyerAuChunk(vue, paquet);
+        } catch (RuntimeException e) {
+            signalerDessin("décompte en grand de la table " + vue.bloc, e);
+        }
+    }
+
+    /** Fil du serveur : l'affichage du numéro prend le fond, la taille et la hauteur du décompte en grand. */
+    private void preparerDecompte(VueTable vue, Settings.DecompteGeant reglages, Settings settings) {
+        vue.numero.setBackgroundColor(Color.fromARGB(reglages.fond()));
+        float t = (float) reglages.taille();
+        vue.numero.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(t, t, t), new Quaternionf()));
+        vue.numero.setViewRange(settings.distanceRendu() / 64f);
+        vue.ny = vue.cy + settings.roulette().numeroSorti().hauteur();
+    }
+
+    /** Fil du serveur : le décompte en grand part de chez tous ceux qui ont le chunk, s'il y était. */
+    private void retirerDecompte(VueTable vue) {
+        if (!vue.decompteMontre) {
+            return;
+        }
+        try {
+            vue.decompteMontre = false;
+            vue.numeroMontre = false;
+            vue.decompteSecondes = -1;
+            vue.apparition = apparition(vue);
+            envoyerAuChunk(vue, vue.retraitNumero);
+        } catch (RuntimeException e) {
+            signalerDessin("décompte en grand de la table " + vue.bloc + " pas retiré", e);
+        }
     }
 
     // --- chunks ---------------------------------------------------------------------------------------------------------

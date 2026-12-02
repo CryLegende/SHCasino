@@ -66,9 +66,11 @@ class SettingsTest {
         assertTrue(s.aveuglerPendantDialogues());
         assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
         assertEquals(new Settings.Roulette(8, new Settings.Bille("minecraft:snowball", 1.6, 4, 30, 20, 3, 0.8, 1),
-                new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16)), s.roulette());
+                new Settings.NumeroSorti(0.9, 2.5, 0xC8B02E26, 0xC81D1D21, 0xC85E7C16),
+                new Settings.DecompteGeant(true, 1.6, 0x80000000, 5), 5), s.roulette());
         assertEquals(new Settings.PileOuFace(List.of(100_000L, 500_000L, 2_500_000L, 12_500_000L, 50_000_000L), List.of(2, 5, 10), 5,
-                60, 3, new Settings.Vol(10, 36, 10, 4, 0.8, 5, 2)), s.pileOuFace());
+                60, 3, new Settings.Vol(10, 36, 10, 4, 0.8, 5, 2), new Settings.PieceEnAttente(true, 3, 40, 10), 5), s.pileOuFace());
+        assertEquals(new Settings.Attente(new Settings.Barre(20, "|", "&a", "&e", "&c", "&8")), s.attente());
         assertEquals(56, s.pileOuFace().vol().enLAir());
     }
 
@@ -152,7 +154,8 @@ class SettingsTest {
     void sonsLivres() throws Exception {
         var sons = Settings.lire(jar()).sons();
         assertEquals(Set.of("lancement", "arret-rouleau", "gain", "gros-gain", "perte", "refus", "jeton",
-                "rien-ne-va-plus", "piece", "validation", "clic", "navigation"), sons.keySet());
+                "rien-ne-va-plus", "tic", "piece", "validation", "clic", "navigation"), sons.keySet());
+        assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.6f, 1.6f), sons.get("tic"));
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), sons.get("gain"));
         assertEquals(new Settings.Son("ENTITY_VILLAGER_NO", 0.6f, 1.0f), sons.get("refus"));
         assertEquals(new Settings.Son("entity.experience_orb.pickup", 0.35f, 1.2f), sons.get("validation"));
@@ -305,6 +308,64 @@ class SettingsTest {
         assertEquals(new Settings.Son("ENTITY_PLAYER_LEVELUP", 0.7f, 1.2f), s.sons().get("gain"));
         assertEquals(32, s.distanceSymboles());
         assertEquals(new Settings.Rouleaux(0.02, 0.9, 2, List.of(30, 40, 50), 12, 3, 0.08), s.rouleaux());
+    }
+
+    /** Chaque réglage des attentes (barre, décompte en grand, tics, pièce qui flotte) hors de ses bornes est refusé, en nommant sa clé. */
+    @Test
+    void lesAttentesSeVerifient() throws Exception {
+        for (var valeur : List.of(new Object[]{"attente.barre.segments", 0}, new Object[]{"attente.barre.segments", 101},
+                new Object[]{"attente.barre.segments", "vingt"}, new Object[]{"attente.barre.caractere", ""},
+                new Object[]{"attente.barre.caractere", "||"}, new Object[]{"attente.barre.caractere", " "},
+                new Object[]{"attente.barre.caractere", "&"}, new Object[]{"attente.barre.caractere", "{"},
+                new Object[]{"attente.barre.couleur-haute", "vert"}, new Object[]{"attente.barre.couleur-moyenne", ""},
+                new Object[]{"attente.barre.couleur-basse", "&z"}, new Object[]{"attente.barre.couleur-vide", "&a|"},
+                new Object[]{"roulette.decompte-geant.actif", "peut-être"}, new Object[]{"roulette.decompte-geant.taille", 0},
+                new Object[]{"roulette.decompte-geant.taille", 11}, new Object[]{"roulette.decompte-geant.fond", "#80000"},
+                new Object[]{"roulette.decompte-geant.fond", "noir"}, new Object[]{"roulette.decompte-geant.fin-secondes", -1},
+                new Object[]{"roulette.tic-dernieres-secondes", -1}, new Object[]{"pile-ou-face.tic-dernieres-secondes", -1},
+                new Object[]{"pile-ou-face.attente.actif", "non"}, new Object[]{"pile-ou-face.attente.hauteur", -1},
+                new Object[]{"pile-ou-face.attente.hauteur", 17}, new Object[]{"pile-ou-face.attente.tour-ticks", 0},
+                new Object[]{"pile-ou-face.attente.pas-ticks", 0})) {
+            YamlConfiguration c = jar();
+            c.set((String) valeur[0], valeur[1]);
+            assertTrue(refus(c).contains((String) valeur[0]), valeur[0] + " = " + valeur[1]);
+        }
+        // un pas qui fait tourner la pièce de 150 degrés ou plus est refusé, en nommant les deux clés
+        YamlConfiguration trop = jar();
+        trop.set("pile-ou-face.attente.pas-ticks", 17);
+        String refus = refus(trop);
+        assertTrue(refus.contains("pile-ou-face.attente.tour-ticks") && refus.contains("pile-ou-face.attente.pas-ticks"), refus);
+        assertFalse(refus.contains(" : "), refus);
+        trop.set("pile-ou-face.attente.pas-ticks", 16);
+        assertEquals(16, Settings.lire(trop).pileOuFace().attente().pasTicks());
+        // les bornes permises
+        YamlConfiguration bornes = jar();
+        bornes.set("attente.barre.segments", 1);
+        bornes.set("attente.barre.caractere", "█");
+        bornes.set("attente.barre.couleur-haute", "&a&l");
+        bornes.set("roulette.decompte-geant.fin-secondes", 0);
+        bornes.set("roulette.tic-dernieres-secondes", 0);
+        bornes.set("pile-ou-face.tic-dernieres-secondes", 0);
+        bornes.set("pile-ou-face.attente.hauteur", 16);
+        Settings s = Settings.lire(bornes);
+        assertEquals(new Settings.Barre(1, "█", "&a&l", "&e", "&c", "&8"), s.attente().barre());
+        assertEquals(0, s.roulette().decompteGeant().finSecondes());
+        assertEquals(0, s.roulette().ticDernieresSecondes());
+        assertEquals(0, s.pileOuFace().ticDernieresSecondes());
+        assertEquals(16, s.pileOuFace().attente().hauteur());
+        // le décompte en grand et la pièce qui flotte se coupent
+        YamlConfiguration coupes = jar();
+        coupes.set("roulette.decompte-geant.actif", false);
+        coupes.set("pile-ou-face.attente.actif", false);
+        assertFalse(Settings.lire(coupes).roulette().decompteGeant().actif());
+        assertFalse(Settings.lire(coupes).pileOuFace().attente().actif());
+        // un fichier de serveur qui ne les écrit pas reprend ceux du jar
+        YamlConfiguration ancien = new YamlConfiguration();
+        ancien.set("serveur", "autre");
+        ancien.setDefaults(jar());
+        assertEquals(new Settings.Attente(new Settings.Barre(20, "|", "&a", "&e", "&c", "&8")), Settings.lire(ancien).attente());
+        assertEquals(new Settings.PieceEnAttente(true, 3, 40, 10), Settings.lire(ancien).pileOuFace().attente());
+        assertEquals(new Settings.Son("BLOCK_NOTE_BLOCK_HAT", 0.6f, 1.6f), Settings.lire(ancien).sons().get("tic"));
     }
 
     @Test

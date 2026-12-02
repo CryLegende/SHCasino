@@ -188,6 +188,7 @@ class DuelsTest {
         Duel duel = d.duel(table);
         assertEquals(Duel.Phase.OUVERT, duel.phase());
         assertEquals(60, duel.secondesRestantes());
+        assertEquals(60, duel.attenteTotale(), "l'attente entière que la barre vide");
         assertEquals(List.of(20), horloge.delais);
         assertEquals(1, lots.size());
         assertEquals(1, lots.get(0).size());

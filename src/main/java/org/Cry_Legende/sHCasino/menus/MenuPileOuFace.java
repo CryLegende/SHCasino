@@ -12,6 +12,7 @@ import org.Cry_Legende.sHCasino.machines.Modele;
 import org.Cry_Legende.sHCasino.parties.JeuPileOuFace;
 import org.Cry_Legende.sHCasino.parties.Refus;
 import org.Cry_Legende.sHCasino.prix.Prix;
+import org.Cry_Legende.sHCasino.rendu.Etiquette;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.ItemStack;
@@ -160,6 +161,8 @@ public final class MenuPileOuFace extends Menu {
         v.put("nom", MenuProprietaire.nom(this.plugin, this.table));
         v.put("commission", Duels.pourcent(JeuPileOuFace.commission(this.table, reglages)));
         v.put("attente", String.valueOf(reglages.attenteSecondes()));
+        // la barre qui se vide n'existe que pendant l'attente d'un duel ouvert : ailleurs sa ligne ne se montre pas
+        v.put("barre", "");
         String nom;
         String description;
         switch (this.mode) {
@@ -178,7 +181,7 @@ public final class MenuPileOuFace extends Menu {
                 description = "menus.pile-ou-face.entete.description-choix";
             }
         }
-        poser(c.caseDe(ENTETE), objetSimple(c.objet(ENTETE, "objet"), t.texte(nom, v), avecRaison(ENTETE, t.lignes(description, v))), null);
+        poser(c.caseDe(ENTETE), objetSimple(c.objet(ENTETE, "objet"), t.texte(nom, v), avecRaison(ENTETE, t.lignesSansVides(description, v))), null);
     }
 
     /** Ce que dit un duel ouvert : qui l'a ouvert, son côté et le côté libre, la mise, le gain, le temps qui reste. */
@@ -193,6 +196,7 @@ public final class MenuPileOuFace extends Menu {
         v.put("cote", JeuPileOuFace.cote(t, duel.cote()));
         v.put("autre", JeuPileOuFace.cote(t, duel.cote().autre()));
         v.put("secondes", String.valueOf(duel.secondesRestantes()));
+        v.put("barre", Etiquette.barre(this.plugin.settings().attente().barre(), duel.secondesRestantes(), duel.attenteTotale()));
     }
 
     private void dessinerChoix(ConfigPileOuFace config, ConfigMenu c, Messages t, Settings s) {

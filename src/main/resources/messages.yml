@@ -204,6 +204,12 @@ etiquette:
   jeton: "&7Jeton &e{jeton} &8· &7rend &a{retour}"
   # {secondes} = ce qui reste avant « Rien ne va plus »
   decompte: "&eMises ouvertes &6{secondes} s"
+  # Sous le décompte, la barre qui se vide : {barre} (réglée par attente.barre de config.yml). Vide, la ligne ne se montre pas.
+  decompte-barre: "{barre}"
+  # Le décompte en grand au-dessus de la roue pendant les mises, {secondes} ; decompte-geant-fin le remplace pour les dernières
+  # secondes (roulette.decompte-geant de config.yml)
+  decompte-geant: "&e&l{secondes}"
+  decompte-geant-fin: "&c&l{secondes}"
   rien-ne-va-plus: "&c&lRien ne va plus"
   # {numeros} = les derniers numéros sortis, le plus récent d'abord, chacun écrit par numero-rouge, numero-noir ou numero-vert
   derniers: "&7Derniers {numeros}"
@@ -221,15 +227,24 @@ etiquette:
   duel-ouvert: "&f{joueur} &7prend &f{cote} &8· &7mise &e{mise}"
   # {autre} = le côté libre, {secondes} = le temps qui reste
   duel-prendre: "&aClic droit pour prendre {autre} &8· &e{secondes} s"
+  # Sous le temps qui reste, la barre qui se vide : {barre} (réglée par attente.barre de config.yml). Vide, la ligne ne se montre pas.
+  duel-barre: "{barre}"
   # Pièce en l'air puis résultat. {joueur}, {adversaire}, {pot} = les deux mises
   duel-lance: "&f{joueur} &7contre &f{adversaire} &8· &7pot &e{pot}"
   piece-en-l-air: "&e&lLa pièce tourne"
   # {cote} = le côté sorti, {gagnant}, {gain} = ce qu'il reçoit
   duel-resultat: "&f&l{cote} &8· &f{gagnant} &7gagne &a{gain}"
 
-# Au-dessus de la barre d'objets des joueurs près d'une roulette dont les mises sont ouvertes. {secondes}, {jeton}
+# Au-dessus de la barre d'objets, chaque seconde d'une attente. {barre} = la barre qui se vide (attente.barre de config.yml).
+# Un texte vide coupe la barre concernée.
 barre:
-  mises: "&eMises ouvertes &6{secondes} s &8· &7jeton &e{jeton}"
+  # Aux joueurs près d'une roulette dont les mises sont ouvertes (roulette.distance-barre), sauf ceux qui ont posé un jeton.
+  # {secondes}, {jeton}, {barre}
+  mises: "&eMises ouvertes &6{secondes} s &8· &7jeton &e{jeton} &8· {barre}"
+  # Aux joueurs qui ont posé au moins un jeton, où qu'ils soient. {secondes}, {jeton}, {jetons} = leurs jetons, {barre}
+  mises-joueur: "&eLancer dans &6{secondes} s &8· &7tes jetons &e{jetons} &8· {barre}"
+  # À celui qui a ouvert un duel de Pile ou Face, où qu'il soit. {secondes}, {barre}
+  duel-attente: "&eTon duel attend un adversaire &6{secondes} s &8· {barre}"
 
 # Résultat d'une partie, sous le viseur de celui qui joue, en un titre et une ligne dessous. {symboles} = les trois
 # symboles, {multiplicateur} = le multiple de la mise, {gain} = ce qu'il gagne. Un titre vide ne montre que la ligne.
@@ -427,7 +442,8 @@ menus:
       nom: "&cFermer la fiche"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = tes jetons,
   # {max} = le plus de jetons permis, {jetons-table} = jetons de tous les joueurs, {type} = type de mise,
-  # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent tes jetons si un numéro du type sort
+  # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent tes jetons si un numéro du type sort,
+  # {barre} = la barre qui se vide pendant les mises (vide au repos : sa ligne ne se montre alors pas)
   tapis:
     titre: "&8{nom}"
     entete:
@@ -437,6 +453,7 @@ menus:
         - "&7Jeton &e{jeton}"
         - "&7Tes jetons &e{jetons}&7/&e{max}"
         - "&7Sur la table &e{jetons-table} &7jetons"
+        - "{barre}"
         - "&8À 0, rien ne va plus et la bille part"
     mise:
       nom: "&f{type} &8· &a×{multiplicateur}"
@@ -455,7 +472,8 @@ menus:
     fermer:
       nom: "&cFermer le menu"
   # Menu d'un visiteur. {nom} = nom de la table, {commission}, {attente} = secondes d'attente d'un adversaire, {joueur} = qui a
-  # ouvert le duel, {cote} = son côté, {autre} = le côté libre, {mise}, {gain} = ce que reçoit le gagnant, {secondes} = le temps qui reste
+  # ouvert le duel, {cote} = son côté, {autre} = le côté libre, {mise}, {gain} = ce que reçoit le gagnant, {secondes} = le temps qui reste,
+  # {barre} = la barre qui se vide (vide hors d'un duel ouvert : sa ligne ne se montre alors pas)
   pile-ou-face:
     titre: "&8{nom}"
     # Écrit sur le côté cliqué quand les réglages de la table ont changé depuis que le joueur les a lus (rien n'est pris)
@@ -472,10 +490,12 @@ menus:
         - "&7Il a pris &f{cote} &7pour &e{mise}&7."
         - "&7Mise la même somme sur &f{autre}&7, la pièce décide."
         - "&7Le gagnant reçoit &a{gain}&7."
+        - "{barre}"
         - "&8Encore {secondes} s pour relever le défi"
       nom-mien: "&6Ton duel attend un adversaire"
       description-mien:
         - "&7Tu as pris &f{cote} &7pour &e{mise}&7."
+        - "{barre}"
         - "&8Encore {secondes} s, sinon ta mise te revient"
     mise:
       nom: "&e{mise}"
