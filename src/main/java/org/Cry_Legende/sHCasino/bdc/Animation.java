@@ -64,19 +64,33 @@ public final class Animation {
     public static boolean partie(CleBloc bloc, Modele modele, Consumer<String> avertir, Consumer<RuntimeException> panne) {
         DisplayRenderer rendu = rendu();
         Block b = bloc(bloc);
-        return jouer(rendu == null || b == null ? null : () -> rendu.play(b, modele.animation(), null), modele.id(), avertir, panne);
+        return jouer(rendu == null || b == null ? null : () -> seule(rendu, b, modele.animation()), modele.id(), avertir, panne);
     }
 
     /**
-     * Une autre animation nommée du modèle (une animation de fête), comme {@link #partie} : depuis son début, pour tous ceux
-     * qui voient la machine ; mêmes avertissements, une fois par modèle et par raison.
+     * Une autre animation nommée du modèle (une animation de tension ou de fête), comme {@link #partie} : depuis son début,
+     * pour tous ceux qui voient la machine ; mêmes avertissements, une fois par modèle et par raison.
      */
     public static boolean nommee(CleBloc bloc, String modele, String animation, Consumer<String> avertir,
                                  Consumer<RuntimeException> panne) {
         DisplayRenderer rendu = rendu();
         Block b = bloc(bloc);
-        return jouer(rendu == null || b == null ? null : () -> rendu.play(b, animation, null), modele + "/" + animation, avertir,
+        return jouer(rendu == null || b == null ? null : () -> seule(rendu, b, animation), modele + "/" + animation, avertir,
                 panne);
+    }
+
+    /**
+     * Joue cette animation seule : celle qui jouait encore (le levier, une tension, une fête) remet d'abord ses pièces au
+     * repos d'un coup. BDC ne coupe pas une animation qui joue quand une autre part : les deux se disputeraient les mêmes
+     * pièces et le modèle tremblerait entre leurs deux poses.
+     */
+    private static DisplayRenderer.PlayResult seule(DisplayRenderer rendu, Block b, String animation) {
+        try {
+            rendu.stop(b, null);
+        } catch (RuntimeException | LinkageError ancienBdc) {
+            // un BDC sans arrêt : l'animation part quand même
+        }
+        return rendu.play(b, animation, null);
     }
 
     /**
