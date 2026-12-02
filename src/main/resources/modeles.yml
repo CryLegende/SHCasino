@@ -222,7 +222,8 @@ casino_cascade_a:
   # Cascade Néon : trémie à gorge fermée, la bille attend avant d'être lâchée
   jeu: cascade
   animation: clic
-  # Durée de l'animation de clic du fichier BDC (1 s), rejouée à chaque bille lâchée
+  # Durée de l'animation de clic du fichier BDC (1 s), rejouée à chaque bille lâchée seule ; en rafale, seulement quand le
+  # modèle ne joue plus d'animation (clic, fête ou tension)
   duree-animation-ticks: 20
   # Hauteur de l'étiquette (bas du texte) au-dessus du sol de la machine, en blocs
   etiquette-hauteur: 3.225
@@ -273,7 +274,8 @@ casino_cascade_b:
   # Cascade Foraine : un bol et un goulot, la bille y est cachée avant d'être lâchée
   jeu: cascade
   animation: clic
-  # Durée de l'animation de clic du fichier BDC (1,1 s), rejouée à chaque bille lâchée
+  # Durée de l'animation de clic du fichier BDC (1,1 s), rejouée à chaque bille lâchée seule ; en rafale, seulement quand le
+  # modèle ne joue plus d'animation (clic, fête ou tension)
   duree-animation-ticks: 22
   # Hauteur de l'étiquette (bas du texte) au-dessus du sol de la machine, en blocs
   etiquette-hauteur: 3.203

@@ -56,17 +56,47 @@ public final class ServiceParties {
      *
      * @param maintienMs deux clics à moins de ce temps viennent d'un clic maintenu ({@link Confirmations#compte})
      * @param relacheMs  temps sans clic après un clic maintenu avant qu'un clic compte de nouveau
+     * @param rafale     null : une partie à la fois par machine, un clic maintenu ne joue jamais (machine à sous) ; sinon les
+     *                   règles de la rafale de la Cascade
      */
-    public record Regles(BigDecimal taxePourcent, boolean confirmation, int confirmationSecondes, int maintienMs,
-                         int relacheMs) {
+    public record Regles(BigDecimal taxePourcent, boolean confirmation, int confirmationSecondes, int maintienMs, int relacheMs,
+                         Rafale rafale) {
 
         public Regles {
             Objects.requireNonNull(taxePourcent, "taxePourcent");
         }
 
+        /** Des règles sans rafale. */
+        public Regles(BigDecimal taxePourcent, boolean confirmation, int confirmationSecondes, int maintienMs, int relacheMs) {
+            this(taxePourcent, confirmation, confirmationSecondes, maintienMs, relacheMs, null);
+        }
+
         public static Regles de(Settings s) {
             return new Regles(s.taxePourcent(), s.confirmationPremierClic(), s.confirmationSecondes(), s.clicMaintenuMs(),
                     s.relacheMs());
+        }
+
+        /** Les règles d'une partie de Cascade : celles de {@link #de}, et la rafale quand {@code cascade.rafale.actif} le veut. */
+        public static Regles deCascade(Settings s) {
+            Settings.Cascade.Rafale r = s.cascade().rafale();
+            return new Regles(s.taxePourcent(), s.confirmationPremierClic(), s.confirmationSecondes(), s.clicMaintenuMs(),
+                    s.relacheMs(), r.actif() ? new Rafale(r.intervalleTicks(), r.billesMax()) : null);
+        }
+    }
+
+    /**
+     * La rafale d'une Cascade : une fois la mise confirmée, chaque clic lâche une bille, même quand d'autres roulent encore,
+     * et un clic maintenu en lâche une tous les {@code intervalleTicks} ticks.
+     *
+     * @param billesMax les billes qui roulent en même temps sur une machine, au plus
+     */
+    public record Rafale(int intervalleTicks, int billesMax) {
+
+        public Rafale {
+            if (intervalleTicks < 1 || billesMax < 1) {
+                throw new IllegalArgumentException("une rafale veut un intervalle et un nombre de billes d'au moins 1 ("
+                        + intervalleTicks + ", " + billesMax + ")");
+            }
         }
     }
 
@@ -172,7 +202,11 @@ public final class ServiceParties {
         FilPrincipal.verifier("partie de machine à sous");
         Objects.requireNonNull(dureeTicks, "dureeTicks");
         Objects.requireNonNull(suites, "suites");
-        if (!this.confirmations.compte(joueur, machine.id(), regles.maintienMs(), regles.relacheMs())) {
+        Rafale rafale = regles.rafale();
+        boolean frais = this.confirmations.compte(joueur, machine.id(), regles.maintienMs(), regles.relacheMs());
+        if (!frais && (rafale == null || !joueur.equals(this.verrous.tenuePar(machine)))) {
+            // un clic maintenu ne joue jamais, sauf à la Cascade pour le joueur dont la rafale tient déjà la machine : il ne
+            // démarre jamais une partie de lui-même, ne confirme jamais une mise et ne fait jamais dire « machine occupée »
             return Resultat.refuse(Refus.MAINTENU);
         }
         if (this.pause.getAsBoolean()) {
@@ -181,9 +215,17 @@ public final class ServiceParties {
         if (!this.ecritureSaine.getAsBoolean()) {
             return Resultat.refuse(Refus.BASE);
         }
-        Refus verrou = this.verrous.libre(joueur, machine);
+        Refus verrou = rafale == null ? this.verrous.libre(joueur, machine) : this.verrous.libreEnRafale(joueur, machine);
         if (verrou != null) {
             return Resultat.refuse(verrou);
+        }
+        if (rafale != null) {
+            if (this.verrous.enCours(machine) >= rafale.billesMax()) {
+                return Resultat.refuse(Refus.BILLES_MAX);
+            }
+            if (!frais && !this.confirmations.cadence(joueur, machine.id(), rafale.intervalleTicks())) {
+                return Resultat.refuse(Refus.CADENCE);
+            }
         }
         // tout ce qui peut lever sur des valeurs incohérentes le fait ici, avant que l'argent bouge
         long mise = machine.mise();
@@ -196,12 +238,21 @@ public final class ServiceParties {
         if (!assez(joueur, mise, machine)) {
             return Resultat.refuse(Refus.SOLDE);
         }
-        if (regles.confirmation()
-                && !this.confirmations.confirmer(joueur, machine.id(), mise, regles.confirmationSecondes() * 1000L)) {
-            return Resultat.refuse(Refus.A_CONFIRMER);
+        if (regles.confirmation()) {
+            // un clic maintenu ne confirme jamais : il joue seulement une mise que son joueur a déjà confirmée
+            boolean confirmee = frais
+                    ? this.confirmations.confirmer(joueur, machine.id(), mise, regles.confirmationSecondes() * 1000L)
+                    : this.confirmations.confirmee(joueur, machine.id(), mise);
+            if (!confirmee) {
+                return Resultat.refuse(frais ? Refus.A_CONFIRMER : Refus.MAINTENU);
+            }
         }
         // l'argent va bouger : la machine et le joueur sont pris d'abord, et rendus sur tout chemin qui s'arrête en route
-        this.verrous.prendre(joueur, machine);
+        if (rafale == null) {
+            this.verrous.prendre(joueur, machine);
+        } else {
+            this.verrous.prendreEnRafale(joueur, machine);
+        }
         Avancement avancement = new Avancement();
         try {
             if (!caisse.reserver(gainMax)) {
@@ -249,6 +300,9 @@ public final class ServiceParties {
                 this.verrous.rendre(joueur, machine);
                 dire("fin de la partie " + partie.id() + " impossible à planifier (" + e + "), verrous rendus"
                         + (gainDu == null ? "" : ", gain dû " + gainDu + " gardé pour la prochaine connexion"));
+            }
+            if (rafale != null) {
+                this.confirmations.lancer(joueur, machine.id());
             }
             return new Resultat(null, tire, mise, gain, partie.id());
         } catch (Throwable interruption) {

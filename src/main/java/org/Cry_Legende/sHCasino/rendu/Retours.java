@@ -31,6 +31,8 @@ public final class Retours {
     private static final Title.Times RAPIDE = Title.Times.times(Duration.ZERO, Duration.ofMillis(1200), Duration.ofMillis(300));
     /** Le résultat d'une partie reste plus longtemps qu'un refus : le joueur lit ses symboles et son gain. */
     private static final Title.Times RESULTAT = Title.Times.times(Duration.ZERO, Duration.ofMillis(2500), Duration.ofMillis(500));
+    /** Combien de ticks un résultat reste à l'écran, de son apparition à sa disparition (le temps de le lire). */
+    public static final int DUREE_RESULTAT_TICKS = (int) ((2500 + 500) / 50);
 
     /** Le dernier texte montré à un joueur (sa clé de messages.yml et ses valeurs) et quand, en millisecondes. */
     private record Montre(String texte, long quand) {
@@ -101,6 +103,15 @@ public final class Retours {
         FilPrincipal.verifier("résultat montré à un joueur");
         joueur.showTitle(Title.title(titre, sousTitre, RESULTAT));
         this.montres.remove(joueur.getUniqueId());
+    }
+
+    /**
+     * Une ligne dans la barre d'action du joueur (au-dessus de sa barre d'objets) : le compte d'une rafale de billes, qu'un
+     * résultat sous le viseur ne couvre pas. Ne joue aucun son et ne change pas ce que le joueur a lu sous le viseur.
+     */
+    public void barre(Player joueur, Component texte) {
+        FilPrincipal.verifier("barre d'action montrée à un joueur");
+        joueur.sendActionBar(texte);
     }
 
     /** Le joueur s'en va : on oublie ce qu'on lui a montré. */

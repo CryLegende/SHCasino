@@ -35,10 +35,12 @@ import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -53,6 +55,11 @@ import java.util.logging.Level;
  * arrête la fête de ses symboles ({@link #arreterSymboles}) ; une nouvelle fête sur la machine remplace l'ancienne (son
  * bandeau part), ses pièces finissent leur vol. Fil du serveur. Une panne ne remonte jamais jusqu'au jeu : la partie est
  * déjà payée, la fête s'arrête et la console le dit une fois.
+ *
+ * <p>Pendant la rafale d'une Cascade, plusieurs billes se posent à quelques ticks d'écart sur la même machine ({@link Rafale}) :
+ * une fête plus petite ne coupe pas une plus grande ; une tension se partage entre les billes qui la vivent (la plus haute la
+ * tient, les autres la rejoignent sans la relancer, elle finit avec la dernière) ; les pièces qui volent à la fois sur une
+ * machine sont comptées.
  */
 public final class Fete {
 
@@ -88,6 +95,16 @@ public final class Fete {
         }
     }
 
+    /**
+     * Une fête de la rafale d'une Cascade : d'autres billes se posent à côté.
+     *
+     * @param proprietaireTension la bille de cette fête : seule sa tension s'arrête avec elle, celle d'une autre bille encore en
+     *                            route continue
+     * @param piecesMax           les pièces que la machine peut avoir en vol, toutes fêtes confondues
+     */
+    public record Rafale(Object proprietaireTension, int piecesMax) {
+    }
+
     /** Une fête en route sur une machine. */
     private static final class EnCours {
         final long machine;
@@ -111,6 +128,8 @@ public final class Fete {
         final double[] bac;
         final double[] avant;
         final double sol;
+        /** Les pièces que la machine peut avoir en vol, toutes fêtes confondues ; {@link Integer#MAX_VALUE} sans limite. */
+        int piecesMax = Integer.MAX_VALUE;
         int piecesSorties;
         /** Le tick où cette fête n'a plus rien à faire (ses pièces volent à part). */
         int fin;
@@ -183,8 +202,10 @@ public final class Fete {
         final List<Player> spectateurs;
         final Settings.PalierTension palier;
         final long debut;
-        final int duree;
+        int duree;
         final List<Integer> battements;
+        /** Les billes qui vivent cette tension (rafale de la Cascade) ; elle finit avec la dernière. Vide pour une machine à sous. */
+        final Set<Object> proprietaires = new HashSet<>();
         int prochainBattement;
         /** Les deux premiers symboles ; null quand la machine n'est pas dessinée ou qu'ils ont repris leur repos. */
         Symboles symboles;
@@ -204,6 +225,8 @@ public final class Fete {
     }
 
     private final Map<Long, Tension> tensions = new LinkedHashMap<>();
+    /** Jusqu'à quand (millisecondes) l'animation que la fête ou la tension a lancée sur le modèle de chaque machine joue encore. */
+    private final Map<Long, Long> animations = new HashMap<>();
     /** Les deux premiers rouleaux, ceux qui brillent pendant une tension. */
     private static final int[] DEUX_PREMIERS = {0, 1};
     private final List<PieceVolante> pieces = new ArrayList<>();
@@ -252,6 +275,17 @@ public final class Fete {
      */
     public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison,
                        Runnable titre, Lieu lieu) {
+        lancer(machine, modele, gagnant, palier, gain, combinaison, titre, lieu, null);
+    }
+
+    /**
+     * Comme {@link #lancer(Machine, Modele, UUID, Settings.Palier, long, String, Runnable, Lieu)}, pour une bille d'une rafale
+     * ({@code rafale} non nulle) : seule la tension de cette bille s'arrête, une fête plus grande encore en route n'est pas coupée
+     * (la nouvelle n'a alors ni bandeau, ni pièces, ni titre), et le titre d'une fête que la suivante remplace ne se montre pas :
+     * celui de la suivante le remplace.
+     */
+    public void lancer(Machine machine, Modele modele, UUID gagnant, Settings.Palier palier, long gain, String combinaison,
+                       Runnable titre, Lieu lieu, Rafale rafale) {
         FilPrincipal.verifier("fête d'une partie gagnée");
         if (this.arrete || machine.retiree()) {
             montrer(titre);
@@ -259,10 +293,25 @@ public final class Fete {
         }
         EnCours fete = null;
         try {
-            // la tension qui a précédé ce gain s'arrête : la fête reprend les symboles à sa façon
-            finirTension(machine.id(), true);
-            EnCours ancienne = this.fetes.remove(machine.id());
+            // la tension qui a précédé ce gain s'arrête : la fête reprend les symboles à sa façon (en rafale, celle d'une autre
+            // bille encore en route continue)
+            if (rafale == null) {
+                finirTension(machine.id(), true);
+            } else {
+                finirTension(machine.id(), true, rafale.proprietaireTension());
+            }
+            EnCours ancienne = this.fetes.get(machine.id());
+            if (ancienne != null && rafale != null
+                    && !FeteCalculs.feteRemplace(ancienne.palier.aPartirDeCentiemes(), palier.aPartirDeCentiemes())) {
+                // une fête plus grande tient la scène : elle finit ce qu'elle a commencé
+                return;
+            }
+            this.fetes.remove(machine.id());
             if (ancienne != null) {
+                if (rafale != null) {
+                    // la nouvelle fête a son titre : celui de l'ancienne ne vient pas le recouvrir
+                    ancienne.titre = null;
+                }
                 finir(ancienne, true);
             }
             World monde = this.plugin.getServer().getWorld(machine.bloc().monde());
@@ -302,8 +351,11 @@ public final class Fete {
             fete = new EnCours(machine.id(), bloc, monde, point, spectateurs, gagnant, palier, gain, this.horloge, symboles,
                     FeteCalculs.rouleauxGagnants(combinaison), feux, bac, new double[]{avant.x(), 0, avant.z()}, bloc.y() + 0.05);
             fete.titre = titre;
+            if (rafale != null) {
+                fete.piecesMax = rafale.piecesMax();
+            }
             fete.fin = fin(fete, reglages);
-            animerLeModele(machine, modele, palier);
+            animerLeModele(machine, modele, palier, fete.fin);
             particules(fete);
             if (this.paquets != null && palier.bandeau() > 0) {
                 construireBandeau(fete, reglages, hauteurEtiquette);
@@ -368,11 +420,35 @@ public final class Fete {
      * du monde (la bille d'une Cascade) ; null : depuis les rouleaux de la machine à sous.
      */
     public void tension(Machine machine, Modele modele, Settings.PalierTension palier, int duree, Location lieu) {
+        tension(machine, modele, palier, duree, lieu, null);
+    }
+
+    /**
+     * Comme {@link #tension(Machine, Modele, Settings.PalierTension, int, Location)}, pour une bille d'une rafale
+     * ({@code proprietaire} : la bille). Une seule tension à la fois sur la machine : une bille dont le palier est plus haut que
+     * celui de la tension en cours la remplace (le cœur et l'animation du modèle repartent), une autre la rejoint sans la relancer,
+     * et la tension finit quand toutes ses billes ont fini la leur ({@link #finirTension(long, boolean, Object)}).
+     */
+    public void tension(Machine machine, Modele modele, Settings.PalierTension palier, int duree, Location lieu, Object proprietaire) {
         FilPrincipal.verifier("tension d'une machine");
         if (this.arrete || machine.retiree() || palier == null) {
             return;
         }
         try {
+            Tension enCours = this.tensions.get(machine.id());
+            Set<Object> billes = new HashSet<>();
+            if (proprietaire != null && enCours != null) {
+                if (!FeteCalculs.tensionRemplace(enCours.palier.aPartirDeCentiemes(), palier.aPartirDeCentiemes())) {
+                    enCours.proprietaires.add(proprietaire);
+                    // elle ne s'éteint pas avant la fin de l'attente de cette bille non plus
+                    enCours.duree = Math.max(enCours.duree, (int) (this.horloge - enCours.debut) + Math.max(1, duree));
+                    return;
+                }
+                billes.addAll(enCours.proprietaires);
+            }
+            if (proprietaire != null) {
+                billes.add(proprietaire);
+            }
             finirTension(machine.id(), true);
             World monde = this.plugin.getServer().getWorld(machine.bloc().monde());
             if (monde == null) {
@@ -385,6 +461,7 @@ public final class Fete {
             Symboles symboles = palier.lueur() != null ? this.affichage.symboles(machine).orElse(null) : null;
             Tension tension = new Tension(machine.id(), bloc, point, spectateurs, palier, this.horloge, Math.max(1, duree),
                     FeteCalculs.battements(palier.battementDebutTicks(), palier.battementFinTicks(), Math.max(1, duree)), symboles);
+            tension.proprietaires.addAll(billes);
             this.tensions.put(machine.id(), tension);
             if (symboles != null && this.paquets != null) {
                 List<Object> paquetsLueur = new ArrayList<>(2);
@@ -403,6 +480,7 @@ public final class Fete {
             }
             String animation = modele == null ? null : modele.animationsTension().get(palier.id());
             if (animation != null) {
+                noterAnimation(machine.id(), Math.max(1, duree));
                 org.Cry_Legende.sHCasino.bdc.Animation.nommee(machine.bloc(), modele.id(), animation,
                         cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle, Map.of("modele", modele.id(),
                                 "animation", animation))),
@@ -414,6 +492,22 @@ public final class Fete {
         } catch (RuntimeException e) {
             signaler("tension de la machine " + machine.id(), e);
         }
+    }
+
+    /**
+     * Une bille de la rafale a fini sa tension (elle est posée) : la tension de la machine s'arrête seulement quand plus aucune
+     * bille ne la vit. {@code proprietaire} null : elle s'arrête tout de suite, comme {@link #finirTension(long, boolean)}.
+     */
+    public void finirTension(long machine, boolean reposer, Object proprietaire) {
+        FilPrincipal.verifier("fin de la tension d'une machine");
+        Tension tension = this.tensions.get(machine);
+        if (tension != null && proprietaire != null) {
+            tension.proprietaires.remove(proprietaire);
+            if (!tension.proprietaires.isEmpty()) {
+                return;
+            }
+        }
+        finirTension(machine, reposer);
     }
 
     /**
@@ -457,9 +551,30 @@ public final class Fete {
         }
     }
 
+    /**
+     * Vrai quand l'animation d'une fête ou d'une tension joue encore sur le modèle de cette machine : une animation de clic qui
+     * partirait alors la couperait (BDC ne joue qu'une animation à la fois sur un modèle).
+     */
+    public boolean animationEnCours(long machine) {
+        FilPrincipal.verifier("animation d'une fête");
+        Long fin = this.animations.get(machine);
+        return fin != null && System.currentTimeMillis() < fin;
+    }
+
+    /** Une autre animation (celle du clic) a pris la place de celle de la fête ou de la tension sur ce modèle. */
+    public void animationRemplacee(long machine) {
+        FilPrincipal.verifier("animation d'une fête");
+        this.animations.remove(machine);
+    }
+
+    private void noterAnimation(long machine, int ticks) {
+        this.animations.put(machine, System.currentTimeMillis() + ticks * 50L);
+    }
+
     /** La machine s'en va : sa fête et ses pièces partent tout de suite de chez ceux qui les voyaient. */
     public void retirer(Machine machine) {
         FilPrincipal.verifier("retrait de la fête d'une machine");
+        this.animations.remove(machine.id());
         this.tensions.remove(machine.id());
         EnCours fete = this.fetes.remove(machine.id());
         if (fete != null) {
@@ -481,6 +596,7 @@ public final class Fete {
     public void arreter() {
         FilPrincipal.verifier("arrêt des fêtes");
         this.arrete = true;
+        this.animations.clear();
         this.tensions.clear();
         for (EnCours fete : List.copyOf(this.fetes.values())) {
             finir(fete, true);
@@ -494,11 +610,12 @@ public final class Fete {
     }
 
     /** L'animation BDC du palier sur le modèle (modeles.yml, animations-fete) ; rien quand le modèle n'en a pas pour ce palier. */
-    private void animerLeModele(Machine machine, Modele modele, Settings.Palier palier) {
+    private void animerLeModele(Machine machine, Modele modele, Settings.Palier palier, int ticks) {
         String animation = modele == null ? null : modele.animationsFete().get(palier.id());
         if (animation == null) {
             return;
         }
+        noterAnimation(machine.id(), ticks);
         org.Cry_Legende.sHCasino.bdc.Animation.nommee(machine.bloc(), modele.id(), animation,
                 cle -> this.plugin.getLogger().warning(this.plugin.messages().brut(cle, Map.of("modele", modele.id(), "animation", animation))),
                 e -> this.plugin.getLogger().log(Level.WARNING, "animation de fête « " + animation + " » de " + modele.id()
@@ -861,6 +978,10 @@ public final class Fete {
         if (this.paquets == null || !this.paquets.deplacements()) {
             return;
         }
+        if (fete.piecesMax != Integer.MAX_VALUE && FeteCalculs.piecesAutorisees(1, piecesEnVol(fete.machine), fete.piecesMax) == 0) {
+            // la machine a déjà toutes les pièces permises en vol (rafale) : celle-ci ne sort pas
+            return;
+        }
         List<FeteCalculs.Place> places = FeteCalculs.saut(fete.bac, fete.avant, fete.sol, reglages, FeteCalculs.Tirage.de(this.hasard));
         FeteCalculs.Place depart = places.getFirst();
         ItemDisplay entite = fete.monde.createEntity(new Location(fete.monde, depart.x(), depart.y(), depart.z(), depart.yaw(),
@@ -881,6 +1002,17 @@ public final class Fete {
         envoyer(piece.spectateurs, this.paquets.groupe(apparition));
         piece.prochaine = 1;
         this.pieces.add(piece);
+    }
+
+    /** Les pièces de fête que cette machine a en vol (toutes ses fêtes). */
+    private int piecesEnVol(long machine) {
+        int n = 0;
+        for (PieceVolante piece : this.pieces) {
+            if (piece.machine == machine) {
+                n++;
+            }
+        }
+        return n;
     }
 
     /** Chaque pièce montre ses places dues ; celles arrivées au gagnant partent (avec un son par tick au plus). */

@@ -42,8 +42,9 @@ public final class TrajetCascade {
      * @param bac        le tick où la bille arrive dans son bac
      * @param fin        le tick où tout est fini : la bille arrivée, l'étiquette de son bac a fini de pulser
      * @param tension    la tension de ce trajet ; null quand la bille ne peut jamais gagner assez gros pour en avoir
+     * @param pas        l'écart en ticks entre deux places de la bille : le temps que le client met à glisser de l'une à l'autre
      */
-    public record Trajet(List<Place> places, int[] rebonds, int bac, int fin, Tension tension) {
+    public record Trajet(List<Place> places, int[] rebonds, int bac, int fin, Tension tension, int pas) {
 
         public Trajet {
             places = List.copyOf(places);
@@ -63,9 +64,18 @@ public final class TrajetCascade {
      */
     public static Trajet calculer(Modele.CascadeDessinee geo, ResultatCascade resultat, ProfilCascade profil,
                                   Settings.Cascade reglages, Settings.Tension tension) {
+        return calculer(geo, resultat, profil, reglages, tension, reglages.chute().pasTicks());
+    }
+
+    /**
+     * Comme {@link #calculer(Modele.CascadeDessinee, ResultatCascade, ProfilCascade, Settings.Cascade, Settings.Tension)}, la
+     * bille changeant de place tous les {@code pas} ticks : une bille lâchée pendant qu'une autre roule en prend plus
+     * ({@code cascade.rafale.pas-ticks}) pour envoyer moins de paquets. Les rebonds, l'arrivée et la tension ne changent pas.
+     */
+    public static Trajet calculer(Modele.CascadeDessinee geo, ResultatCascade resultat, ProfilCascade profil,
+                                  Settings.Cascade reglages, Settings.Tension tension, int pas) {
         Settings.Cascade.Chute chute = reglages.chute();
         boolean[] droites = resultat.droites();
-        int pas = chute.pasTicks();
         List<Place> places = new ArrayList<>();
 
         // la trémie : la bille apparaît à l'entrée, descend à la gorge, attend que la trémie s'ouvre
@@ -119,7 +129,7 @@ public final class TrajetCascade {
         int bac = t;
         Settings.Cascade.Bacs bacs = reglages.bacs();
         int fin = bac + bacs.pulsations() * bacs.pulsationTicks();
-        return new Trajet(places, rebonds, bac, fin, plan);
+        return new Trajet(places, rebonds, bac, fin, plan, pas);
     }
 
     /**

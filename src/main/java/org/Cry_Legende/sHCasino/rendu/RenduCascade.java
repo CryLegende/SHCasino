@@ -43,14 +43,16 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.function.IntConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.logging.Level;
 
 /**
@@ -66,6 +68,12 @@ import java.util.logging.Level;
  * déplacements ne partent qu'aux joueurs proches ({@code rendu.distance}) ; son arrivée dans le bac part à tous ceux qui ont le
  * chunk, et elle y reste jusqu'à la partie suivante. Le bac où elle est tombée s'allume et pulse. Un seul minuteur, qui n'existe
  * que pendant qu'au moins une bille roule.
+ *
+ * <p>En rafale ({@code cascade.rafale}) plusieurs billes roulent à la fois sur la même machine : chacune a son affichage, pris dans
+ * une réserve qui grandit avec le besoin (jamais plus que le nombre de billes en route) et dont les numéros restent ceux de la
+ * machine ; les déplacements de toutes les billes d'une machine partent en un seul paquet groupé par tick ; une bille posée pendant
+ * la rafale allume son bac, qui s'éteint seul avec elle quelques ticks après sa dernière pulsation (une bille seule reste dans son
+ * bac jusqu'à la partie suivante, comme avant) ; les sons de rebond d'une machine sont espacés.
  *
  * <p>Rien ne dit le bac avant l'arrivée de la bille : pendant la partie, l'étiquette garde la couverture d'avant (comme celle des
  * autres jeux, {@link Affichage#resultatCache}). Les multiplicateurs se relisent quand le propriétaire change le profil. Tout se
@@ -95,65 +103,133 @@ public final class RenduCascade implements Listener {
         final Modele.CascadeDessinee geo;
         /** La hauteur de l'étiquette au-dessus du sol de la machine, en blocs (modeles.yml). */
         final double hauteurEtiquette;
-        final ItemDisplay bille;
+        /** Les billes de la machine (la première est celle de {@code ids[BILLE]}), une de plus chaque fois qu'il en faut ; fil du serveur. */
+        final List<Bille> billes = new ArrayList<>(2);
         final TextDisplay etiquette;
         final TextDisplay[] bacs = new TextDisplay[Chemin.BACS];
-        /** Où se tient la bille dans le monde. */
-        double bx;
-        double by;
-        double bz;
-        /** La bille est montrée (machine ouverte, partie lancée au moins une fois depuis qu'elle l'est). */
-        boolean billeMontree;
         /** Ce que dit l'étiquette ; null tant qu'il n'a jamais été lu. */
         Etiquette.Etat etat;
         /** L'étiquette et les multiplicateurs sont montrés (machine ouverte) : ils sont alors dans l'apparition. */
         boolean ouverte;
         /** Les multiplicateurs écrits sous les bacs, en centièmes ; null tant qu'ils n'ont pas été écrits. */
         int[] bacsMontres;
-        /** Le bac où la dernière bille est tombée, allumé ; -1 quand aucun. */
-        int bacGagnant = -1;
+        /** Les bacs allumés par une bille tombée. */
+        final boolean[] bacAllume = new boolean[Chemin.BACS];
+        /**
+         * Le tick (de {@link #horloge}) où un bac allumé s'éteint tout seul ; {@link #JUSQU_A_LA_SUIVANTE} quand il reste allumé
+         * jusqu'à la bille suivante (une bille seule) ; -1 quand il n'est pas allumé.
+         */
+        final long[] bacExtinction = new long[Chemin.BACS];
+        /** Change à chaque bille qui tombe dans le bac : les pulsations d'une bille plus ancienne ne le touchent plus. */
+        final int[] bacVersion = new int[Chemin.BACS];
+        /** Le tick du dernier son de rebond de la machine ; -1 avant le premier. */
+        long dernierSonRebond = -1;
         volatile Object apparition;
-        Object retrait;
+        volatile Object retrait;
         Object retraitEtiquettes;
-        Object retraitBille;
+        /** Le retrait de toutes les billes ; refait quand la réserve grandit. */
+        volatile Object retraitBilles;
 
-        Vue(CleBloc bloc, double lacet, Modele.CascadeDessinee geo, double hauteurEtiquette, ItemDisplay bille,
-            TextDisplay etiquette) {
+        Vue(CleBloc bloc, double lacet, Modele.CascadeDessinee geo, double hauteurEtiquette, TextDisplay etiquette) {
             this.bloc = bloc;
             this.lacet = lacet;
             this.geo = geo;
             this.hauteurEtiquette = hauteurEtiquette;
-            this.bille = bille;
             this.etiquette = etiquette;
+            java.util.Arrays.fill(this.bacExtinction, -1);
         }
+
+        boolean billeMontree() {
+            for (Bille bille : this.billes) {
+                if (bille.montree) {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    /** Un affichage de bille d'une machine : il roule, ou repose dans son bac, ou n'est pas montré (libre). */
+    private static final class Bille {
+        final ItemDisplay entite;
+        final int id;
+        final UUID uuid;
+        /** Elle est montrée : dans l'apparition, chez ceux qui ont le chunk. */
+        boolean montree;
+        /** Où elle se tient dans le monde. */
+        double x;
+        double y;
+        double z;
+        /** La chute qui la fait rouler ; null quand elle repose ou est libre. */
+        Chute chute;
+        /**
+         * Le tick (de {@link #horloge}) où elle part de son bac ; {@link #JUSQU_A_LA_SUIVANTE} quand elle y reste jusqu'à la bille
+         * suivante.
+         */
+        long partA = JUSQU_A_LA_SUIVANTE;
+
+        Bille(ItemDisplay entite) {
+            this.entite = entite;
+            this.id = entite.getEntityId();
+            this.uuid = entite.getUniqueId();
+        }
+    }
+
+    /** Ce qui ne s'éteint pas tout seul : reste jusqu'à la bille suivante, comme celle d'une partie ordinaire. */
+    private static final long JUSQU_A_LA_SUIVANTE = Long.MAX_VALUE;
+
+    /**
+     * Ce que la machine apprend au rebond d'une bille : sa rangée (de 0 à 7) et où la bille se trouve à cet instant.
+     */
+    @FunctionalInterface
+    public interface Rappel {
+        void rebond(int rang, Location lieuDeLaBille);
+    }
+
+    /**
+     * Ce que le jeu dit d'une bille pour son arrivée : si elle tombe pendant une rafale (décidé à son arrivée, quand on sait si
+     * d'autres billes ont été lâchées pendant sa chute) et la hauteur du son de son bac quand c'est le cas.
+     */
+    public record Lacher(BooleanSupplier enRafale, float hauteurBac) {
+
+        /** Une bille seule : son arrivée est celle d'une partie ordinaire. */
+        public static final Lacher SEUL = new Lacher(() -> false, 1f);
     }
 
     /** Une bille en route : ses places du monde, le tick de chacune, ses rebonds, son arrivée, la suite à donner. */
     private static final class Chute {
         final long machine;
         final Vue vue;
+        final Bille bille;
         final List<double[]> places;
         final int[] ticks;
         final TrajetCascade.Trajet trajet;
         final int bac;
-        final IntConsumer apresRebond;
+        final Rappel apresRebond;
+        final Lacher lacher;
         final long debut;
         /** La prochaine place à envoyer (la première est l'apparition). */
         int prochaine = 1;
         int prochainRebond;
         boolean arrivee;
         int pulsation;
+        /** Vrai quand son arrivée s'est faite pendant une rafale. */
+        boolean enRafale;
+        /** Le numéro du bac à son arrivée : si un autre y tombe ensuite, ses pulsations s'arrêtent. */
+        int versionBac;
         final List<int[]> pulsations;
 
-        Chute(long machine, Vue vue, List<double[]> places, int[] ticks, TrajetCascade.Trajet trajet, int bac,
-              IntConsumer apresRebond, long debut, List<int[]> pulsations) {
+        Chute(long machine, Vue vue, Bille bille, List<double[]> places, int[] ticks, TrajetCascade.Trajet trajet, int bac,
+              Rappel apresRebond, Lacher lacher, long debut, List<int[]> pulsations) {
             this.machine = machine;
             this.vue = vue;
+            this.bille = bille;
             this.places = places;
             this.ticks = ticks;
             this.trajet = trajet;
             this.bac = bac;
             this.apresRebond = apresRebond;
+            this.lacher = lacher;
             this.debut = debut;
             this.pulsations = pulsations;
         }
@@ -166,7 +242,9 @@ public final class RenduCascade implements Listener {
     private final Paquets paquets;
     private final Map<Long, Vue> vues = new ConcurrentHashMap<>();
     /** Les billes qui roulent, par machine ; fil du serveur. */
-    private final Map<Long, Chute> chutes = new LinkedHashMap<>();
+    private final Map<Long, List<Chute>> chutes = new LinkedHashMap<>();
+    /** Les machines dont un bac allumé ou une bille posée doit encore s'éteindre tout seul ; fil du serveur. */
+    private final Set<Vue> aEteindre = new LinkedHashSet<>();
     /** L'objet montré par la bille, par objet de config.yml ; fil du serveur. */
     private final Map<String, ItemStack> objets = new java.util.HashMap<>();
     private final EssaisDirection essais = new EssaisDirection();
@@ -215,6 +293,7 @@ public final class RenduCascade implements Listener {
         FilPrincipal.verifier("retrait des Cascades dessinées à l'arrêt");
         this.arrete = true;
         this.chutes.clear();
+        this.aEteindre.clear();
         dormirSiRienNeRoule();
         if (!actif()) {
             return;
@@ -241,12 +320,13 @@ public final class RenduCascade implements Listener {
     public void retirer(Machine machine) {
         FilPrincipal.verifier("retrait d'une Cascade dessinée");
         this.chutes.remove(machine.id());
-        dormirSiRienNeRoule();
-        this.essais.oublier(machine.id());
         Vue vue = this.vues.remove(machine.id());
         if (vue != null) {
+            this.aEteindre.remove(vue);
             envoyerAuChunk(vue, vue.retrait);
         }
+        dormirSiRienNeRoule();
+        this.essais.oublier(machine.id());
     }
 
     // --- l'étiquette et les multiplicateurs --------------------------------------------------------------------------
@@ -304,7 +384,7 @@ public final class RenduCascade implements Listener {
                 }
                 if (bacs != null && (!memesBacs || !vue.ouverte)) {
                     // un nouveau profil éteint le bac de la partie d'avant : ses multiplicateurs ne sont plus ceux de cette bille
-                    vue.bacGagnant = -1;
+                    eteindreTout(vue);
                     for (int bac = 0; bac < Chemin.BACS; bac++) {
                         ecrireBac(vue, bac, bacs[bac], false, settings);
                         changes.add(vue.ouverte ? this.paquets.donnees(vue.bacs[bac], vue.ids[BAC + bac]) : null);
@@ -328,10 +408,12 @@ public final class RenduCascade implements Listener {
             } else if (vue.ouverte) {
                 paquet = vue.retraitEtiquettes;
                 vue.ouverte = false;
-                vue.billeMontree = false;
-                vue.bacGagnant = -1;
+                eteindreTout(vue);
+                for (Bille bille : vue.billes) {
+                    bille.montree = false;
+                }
                 vue.apparition = apparition(vue);
-                envoyerAuChunk(vue, vue.retraitBille);
+                envoyerAuChunk(vue, vue.retraitBilles);
             }
             // gardé seulement une fois les paquets faits : une panne en route se réessaie au changement suivant
             vue.etat = etat;
@@ -375,15 +457,22 @@ public final class RenduCascade implements Listener {
     // --- la bille qui tombe -----------------------------------------------------------------------------------------------
 
     /**
-     * Une bille est lâchée : elle apparaît dans la trémie (celle de la partie d'avant disparaît, son bac s'éteint), puis suit son
-     * trajet. Le premier point part tout de suite, les suivants à chaque pas du minuteur. Une machine encore sans vue la construit
-     * d'abord et l'envoie à tous ceux qui ont son chunk. Sans paquets de déplacement, la bille ne tombe pas : elle saute dans son
-     * bac au bout du même temps. Une panne ne remonte jamais jusqu'au jeu : la partie est déjà réglée.
+     * Une bille est lâchée : elle apparaît dans la trémie (les billes posées d'une partie d'avant disparaissent, leur bac
+     * s'éteint), puis suit son trajet. Le premier point part tout de suite, les suivants à chaque pas du minuteur. Une machine
+     * encore sans vue la construit d'abord et l'envoie à tous ceux qui ont son chunk. Sans paquets de déplacement, la bille ne
+     * tombe pas : elle saute dans son bac au bout du même temps. Une panne ne remonte jamais jusqu'au jeu : la partie est déjà
+     * réglée. D'autres billes de la même machine peuvent rouler en même temps : chacune garde son affichage et son trajet.
      *
-     * @param apresRebond reçoit la rangée (de 0 à 7) de chaque rebond, à son tick
+     * @param apresRebond reçoit la rangée (de 0 à 7) de chaque rebond, à son tick, et où est la bille
      */
     public void lancer(Machine machine, Modele modele, ProfilCascade profil, ResultatCascade resultat, TrajetCascade.Trajet trajet,
-                       IntConsumer apresRebond) {
+                       Rappel apresRebond) {
+        lancer(machine, modele, profil, resultat, trajet, apresRebond, Lacher.SEUL);
+    }
+
+    /** Comme {@link #lancer(Machine, Modele, ProfilCascade, ResultatCascade, TrajetCascade.Trajet, Rappel)}, avec ce que le jeu dit de son arrivée. */
+    public void lancer(Machine machine, Modele modele, ProfilCascade profil, ResultatCascade resultat, TrajetCascade.Trajet trajet,
+                       Rappel apresRebond, Lacher lacher) {
         FilPrincipal.verifier("bille d'une Cascade");
         if (!actif() || this.arrete || modele == null || modele.cascade() == null) {
             return;
@@ -396,22 +485,22 @@ public final class RenduCascade implements Listener {
         if (construite) {
             envoyerAuChunk(vue, vue.apparition);
         }
-        try {
-            // la tension d'une partie d'avant s'éteint : la bille repart de la trémie
-            this.plugin.fete().finirTension(machine.id(), true);
-        } catch (RuntimeException e) {
-            // la fête se signale elle-même
-        }
+        Bille bille = null;
         try {
             Settings settings = this.plugin.settings();
-            regler(vue, settings);
-            List<Object> paquetsDepart = new ArrayList<>(4);
-            if (vue.bacGagnant >= 0 && vue.ouverte && vue.bacsMontres != null) {
-                int ancien = vue.bacGagnant;
-                vue.bacGagnant = -1;
-                ecrireBac(vue, ancien, vue.bacsMontres[ancien], false, settings);
-                paquetsDepart.add(this.paquets.donnees(vue.bacs[ancien], vue.ids[BAC + ancien]));
+            List<Object> paquetsDepart = new ArrayList<>(6);
+            // les billes d'une partie d'avant qui reposent encore dans leur bac partent, et leur bac s'éteint
+            int[] parties = billesQuiPartent(vue, JUSQU_A_LA_SUIVANTE);
+            if (parties.length > 0) {
+                paquetsDepart.add(this.paquets.retrait(parties));
             }
+            paquetsDepart.addAll(bacsAEteindre(vue, settings, JUSQU_A_LA_SUIVANTE));
+            bille = billeLibre(vue, settings);
+            if (bille.montree) {
+                // la plus ancienne bille posée cède sa place : elle part avant que la nouvelle apparaisse sous le même numéro
+                paquetsDepart.add(this.paquets.retrait(bille.id));
+            }
+            regler(vue, bille, trajet, settings);
             List<double[]> places = new ArrayList<>(trajet.places().size());
             int[] ticks = new int[trajet.places().size()];
             for (int i = 0; i < ticks.length; i++) {
@@ -424,47 +513,61 @@ public final class RenduCascade implements Listener {
                 ticks = new int[]{0, trajet.bac()};
             }
             double[] depart = places.getFirst();
-            vue.bx = depart[0];
-            vue.by = depart[1];
-            vue.bz = depart[2];
-            vue.billeMontree = true;
+            bille.x = depart[0];
+            bille.y = depart[1];
+            bille.z = depart[2];
+            bille.montree = true;
+            bille.partA = JUSQU_A_LA_SUIVANTE;
             vue.apparition = apparition(vue);
-            // la bille d'avant part et la nouvelle apparaît dans la trémie, d'un seul paquet pour tous ceux qui ont le chunk
-            paquetsDepart.add(this.paquets.retrait(vue.ids[BILLE]));
-            paquetsDepart.addAll(this.paquets.apparition(vue.bille, vue.ids[BILLE], vue.uuids[BILLE], vue.bx, vue.by, vue.bz, 0f, 0f));
-            this.paquets.changements(vue.bille, vue.ids[BILLE]);
+            // les billes posées d'avant partent et la nouvelle apparaît dans la trémie, d'un seul paquet pour tous ceux qui ont le chunk
+            paquetsDepart.addAll(this.paquets.apparition(bille.entite, bille.id, bille.uuid, bille.x, bille.y, bille.z, 0f, 0f));
+            this.paquets.changements(bille.entite, bille.id);
             envoyerAuChunk(vue, this.paquets.groupe(paquetsDepart));
             Settings.Cascade.Bacs bacs = settings.cascade().bacs();
             List<int[]> pulsations = new ArrayList<>();
             for (int[] moment : FeteCalculs.pulsations(bacs.pulsations(), bacs.pulsationTicks())) {
                 pulsations.add(new int[]{trajet.bac() + moment[0], moment[1]});
             }
-            Chute chute = new Chute(machine.id(), vue, places, ticks, trajet, resultat.bac(), apresRebond, this.horloge, pulsations);
-            this.chutes.put(machine.id(), chute);
+            Chute chute = new Chute(machine.id(), vue, bille, places, ticks, trajet, resultat.bac(), apresRebond, lacher, this.horloge,
+                    pulsations);
+            bille.chute = chute;
+            List<Chute> enRoute = this.chutes.computeIfAbsent(machine.id(), id -> new ArrayList<>(2));
+            enRoute.add(chute);
             // la première place part tout de suite, les suivantes à chaque tick du minuteur
-            if (avancer(chute, 0)) {
-                this.chutes.remove(machine.id(), chute);
+            List<Object> lot = new ArrayList<>(1);
+            if (avancer(chute, 0, lot)) {
+                retirerChute(chute);
             }
+            envoyerDeplacements(vue, lot);
             reveiller();
         } catch (RuntimeException e) {
+            if (bille != null && bille.chute != null) {
+                retirerChute(bille.chute);
+            }
             signalerBille("bille de la Cascade " + machine.id() + " pas lâchée, la partie se joue sans", e);
         }
     }
 
     /**
-     * Fil du serveur, au lâcher : la bille reprend la taille, l'objet et le glissement de la configuration en place (un
-     * rechargement les a pu changer) ; ce qui change part à ceux qui ont le chunk avec l'apparition qui suit.
+     * Fil du serveur, au lâcher : cette bille reprend la taille, l'objet et le glissement de la configuration en place (un
+     * rechargement les a pu changer) ; ce qui change part à ceux qui ont le chunk avec l'apparition qui suit. Le glissement est
+     * celui du pas de son trajet : une bille lâchée pendant qu'une autre roule change de place moins souvent.
      */
-    private void regler(Vue vue, Settings settings) {
+    private void regler(Vue vue, Bille bille, TrajetCascade.Trajet trajet, Settings settings) {
         Settings.Cascade reglages = settings.cascade();
-        vue.bille.setTeleportDuration(glissement(settings));
-        vue.bille.setItemStack(objetBille(reglages.bille().objet()));
+        bille.entite.setTeleportDuration(glissement(trajet));
+        bille.entite.setItemStack(objetBille(reglages.bille().objet()));
         float e = tailleBille(vue.geo, settings);
-        vue.bille.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(e, e, e), new Quaternionf()));
+        bille.entite.setTransformation(new Transformation(new Vector3f(), new Quaternionf(), new Vector3f(e, e, e), new Quaternionf()));
     }
 
-    /** Le temps de glissement d'une place à la suivante : pas-ticks (0 sans paquets de déplacement : la bille saute). */
-    private int glissement(Settings settings) {
+    /** Le temps de glissement d'une place à la suivante : le pas du trajet (0 sans paquets de déplacement : la bille saute). */
+    private int glissement(TrajetCascade.Trajet trajet) {
+        return this.paquets != null && this.paquets.deplacements() ? Math.min(GLISSEMENT_MAX, Math.max(0, trajet.pas())) : 0;
+    }
+
+    /** Le temps de glissement de la bille d'une partie ordinaire, celui de {@code cascade.chute.pas-ticks} (sa construction). */
+    private int glissementOrdinaire(Settings settings) {
         return this.paquets != null && this.paquets.deplacements()
                 ? Math.min(GLISSEMENT_MAX, Math.max(0, settings.cascade().chute().pasTicks())) : 0;
     }
@@ -478,6 +581,104 @@ public final class RenduCascade implements Listener {
     private static double[] monde(Vue vue, Vecteur pixels) {
         Vecteur ecart = Reperes.versMonde(pixels, vue.lacet);
         return new double[]{vue.bloc.x() + 0.5 + ecart.x(), vue.bloc.y() + ecart.y(), vue.bloc.z() + 0.5 + ecart.z()};
+    }
+
+    /**
+     * Fil du serveur : un affichage de bille pour la prochaine bille de cette machine. Un affichage qui n'est pas montré ; sinon
+     * la bille posée qui part la première ; sinon (toutes roulent) un nouvel affichage, la réserve grandit d'un.
+     */
+    private Bille billeLibre(Vue vue, Settings settings) {
+        for (Bille bille : vue.billes) {
+            if (!bille.montree) {
+                return bille;
+            }
+        }
+        Bille repos = null;
+        for (Bille bille : vue.billes) {
+            if (bille.chute == null && (repos == null || bille.partA < repos.partA)) {
+                repos = bille;
+            }
+        }
+        return repos != null ? repos : ajouterBille(vue, settings);
+    }
+
+    /** Fil du serveur : un affichage de bille de plus pour cette machine, son retrait et celui de ses billes refaits. */
+    private Bille ajouterBille(Vue vue, Settings settings) {
+        World monde = this.plugin.getServer().getWorld(vue.bloc.monde());
+        if (monde == null) {
+            throw new IllegalStateException("le monde " + vue.bloc.monde() + " n'est plus là");
+        }
+        Bille bille = new Bille(nouvelleBille(monde, new Location(monde, vue.bloc.x() + 0.5, vue.bloc.y(), vue.bloc.z() + 0.5), vue.geo,
+                settings, glissementOrdinaire(settings)));
+        vue.billes.add(bille);
+        refaireRetraits(vue);
+        return bille;
+    }
+
+    /** Fil du serveur : les retraits de la machine et de ses billes, pour tous les affichages de la réserve. */
+    private void refaireRetraits(Vue vue) {
+        int[] billes = new int[vue.billes.size()];
+        for (int i = 0; i < billes.length; i++) {
+            billes[i] = vue.billes.get(i).id;
+        }
+        int[] tout = new int[billes.length + ENTITES - 1];
+        System.arraycopy(billes, 0, tout, 0, billes.length);
+        System.arraycopy(vue.ids, ETIQUETTE, tout, billes.length, ENTITES - 1);
+        vue.retrait = this.paquets.retrait(tout);
+        vue.retraitBilles = this.paquets.retrait(billes);
+    }
+
+    /**
+     * Fil du serveur : les billes posées dont l'heure de départ est venue ({@code avant} : {@link #JUSQU_A_LA_SUIVANTE} pour
+     * celles qui restent jusqu'à la bille suivante) cessent d'être montrées ; rend leurs numéros, à retirer chez ceux qui ont le
+     * chunk.
+     */
+    private int[] billesQuiPartent(Vue vue, long quand) {
+        List<Integer> ids = new ArrayList<>(2);
+        for (Bille bille : vue.billes) {
+            if (bille.montree && bille.chute == null && (quand == JUSQU_A_LA_SUIVANTE ? bille.partA == JUSQU_A_LA_SUIVANTE
+                    : bille.partA != JUSQU_A_LA_SUIVANTE && bille.partA <= quand)) {
+                bille.montree = false;
+                ids.add(bille.id);
+            }
+        }
+        return ids.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    /**
+     * Fil du serveur : les bacs allumés dont l'heure est venue s'éteignent (même sélection que {@link #billesQuiPartent}) ; rend
+     * les paquets de leurs données, à envoyer à tous ceux qui ont le chunk.
+     */
+    private List<Object> bacsAEteindre(Vue vue, Settings settings, long quand) {
+        List<Object> paquets = new ArrayList<>(2);
+        if (vue.bacsMontres == null) {
+            return paquets;
+        }
+        for (int bac = 0; bac < Chemin.BACS; bac++) {
+            long extinction = vue.bacExtinction[bac];
+            boolean du = vue.bacAllume[bac] && (quand == JUSQU_A_LA_SUIVANTE ? extinction == JUSQU_A_LA_SUIVANTE
+                    : extinction != JUSQU_A_LA_SUIVANTE && extinction <= quand);
+            if (!du) {
+                continue;
+            }
+            vue.bacAllume[bac] = false;
+            vue.bacExtinction[bac] = -1;
+            vue.bacVersion[bac]++;
+            ecrireBac(vue, bac, vue.bacsMontres[bac], false, settings);
+            if (vue.ouverte) {
+                paquets.add(this.paquets.donnees(vue.bacs[bac], vue.ids[BAC + bac]));
+            }
+        }
+        return paquets;
+    }
+
+    /** Fil du serveur : plus aucun bac n'est allumé (sans paquet : la machine redessine ses bacs ou les retire). */
+    private static void eteindreTout(Vue vue) {
+        java.util.Arrays.fill(vue.bacAllume, false);
+        java.util.Arrays.fill(vue.bacExtinction, -1);
+        for (int bac = 0; bac < Chemin.BACS; bac++) {
+            vue.bacVersion[bac]++;
+        }
     }
 
     /**
@@ -496,18 +697,10 @@ public final class RenduCascade implements Listener {
                 monde(vue, vue.geo.bacs().get(bac).etiquette()), vue.lacet));
     }
 
-    /** Le point du monde où se tient la bille ; vide quand la machine n'a pas de vue. */
-    public Optional<Location> pointDeLaBille(Machine machine) {
-        FilPrincipal.verifier("point de la bille d'une Cascade");
-        Vue vue = this.vues.get(machine.id());
-        World monde = vue == null ? null : this.plugin.getServer().getWorld(vue.bloc.monde());
-        return monde == null ? Optional.empty() : Optional.of(new Location(monde, vue.bx, vue.by, vue.bz));
-    }
-
     // --- le minuteur -----------------------------------------------------------------------------------------------------
 
     private void reveiller() {
-        if (this.minuteur != null || this.chutes.isEmpty()) {
+        if (this.minuteur != null || rienNeBouge()) {
             return;
         }
         try {
@@ -515,64 +708,148 @@ public final class RenduCascade implements Listener {
         } catch (IllegalPluginAccessException arret) {
             // le plugin s'arrête : plus rien ne tombe
             this.chutes.clear();
+            this.aEteindre.clear();
         }
     }
 
+    private boolean rienNeBouge() {
+        return this.chutes.isEmpty() && this.aEteindre.isEmpty();
+    }
+
     private void dormirSiRienNeRoule() {
-        if (this.chutes.isEmpty() && this.minuteur != null) {
+        if (rienNeBouge() && this.minuteur != null) {
             this.minuteur.cancel();
             this.minuteur = null;
         }
     }
 
-    private void tick() {
-        this.horloge++;
-        for (Chute chute : List.copyOf(this.chutes.values())) {
-            if (this.chutes.get(chute.machine) != chute) {
-                continue;
-            }
-            try {
-                if (avancer(chute, (int) (this.horloge - chute.debut))) {
-                    this.chutes.remove(chute.machine, chute);
-                }
-            } catch (RuntimeException e) {
-                this.chutes.remove(chute.machine, chute);
-                signalerBille("bille de la Cascade " + chute.machine + " arrêtée en route, la partie se joue sans", e);
-                try {
-                    atterrir(chute);
-                } catch (RuntimeException suite) {
-                    signalerBille("bille de la Cascade " + chute.machine + " pas posée dans son bac", suite);
-                }
+    /** Fil du serveur : la bille ne roule plus ; sa machine n'a plus de chute quand c'était la dernière. */
+    private void retirerChute(Chute chute) {
+        chute.bille.chute = null;
+        List<Chute> enRoute = this.chutes.get(chute.machine);
+        if (enRoute != null) {
+            enRoute.remove(chute);
+            if (enRoute.isEmpty()) {
+                this.chutes.remove(chute.machine);
             }
         }
-        dormirSiRienNeRoule();
     }
 
     /**
-     * Ce que la bille fait à son tick {@code t} : ses places dues partent (chacune {@code pas-ticks} avant son tick, le temps
-     * que le client glisse jusqu'à elle), ses rebonds sonnent, elle tombe dans son bac, le bac pulse. Rend vrai quand tout est fini.
+     * Un tick : chaque bille avance, les déplacements de toutes celles d'une machine partent en un seul paquet groupé aux joueurs
+     * proches, puis ce qui doit s'éteindre s'éteint.
      */
-    private boolean avancer(Chute chute, int t) {
+    private void tick() {
+        this.horloge++;
+        for (List<Chute> enRoute : List.copyOf(this.chutes.values())) {
+            if (enRoute.isEmpty()) {
+                continue;
+            }
+            Vue vue = enRoute.getFirst().vue;
+            List<Object> lot = new ArrayList<>(enRoute.size());
+            for (Chute chute : List.copyOf(enRoute)) {
+                if (chute.bille.chute != chute) {
+                    continue;
+                }
+                try {
+                    if (avancer(chute, (int) (this.horloge - chute.debut), lot)) {
+                        retirerChute(chute);
+                    }
+                } catch (RuntimeException e) {
+                    retirerChute(chute);
+                    signalerBille("bille de la Cascade " + chute.machine + " arrêtée en route, la partie se joue sans", e);
+                    try {
+                        atterrir(chute);
+                    } catch (RuntimeException suite) {
+                        signalerBille("bille de la Cascade " + chute.machine + " pas posée dans son bac", suite);
+                    }
+                }
+            }
+            try {
+                envoyerDeplacements(vue, lot);
+            } catch (RuntimeException e) {
+                signalerBille("déplacements des billes de la Cascade " + vue.bloc, e);
+            }
+        }
+        eteindre();
+        dormirSiRienNeRoule();
+    }
+
+    /** Les déplacements d'un tick, d'un seul paquet aux joueurs proches de la machine ; rien quand il n'y en a pas. */
+    private void envoyerDeplacements(Vue vue, List<Object> lot) {
+        if (lot.isEmpty()) {
+            return;
+        }
+        Object paquet = lot.size() == 1 ? lot.getFirst() : this.paquets.groupe(lot);
+        for (Player joueur : this.spectateurs.proches(vue.bloc, this.plugin.settings().distanceRendu())) {
+            envoyer(joueur, paquet);
+        }
+    }
+
+    /**
+     * Fil du serveur : les bacs allumés par une bille de la rafale dont l'heure est venue s'éteignent, et leur bille part avec eux
+     * (un seul paquet par machine, chez tous ceux qui ont le chunk).
+     */
+    private void eteindre() {
+        if (this.aEteindre.isEmpty()) {
+            return;
+        }
+        Settings settings = this.plugin.settings();
+        for (Vue vue : List.copyOf(this.aEteindre)) {
+            try {
+                List<Object> paquets = new ArrayList<>(bacsAEteindre(vue, settings, this.horloge));
+                int[] parties = billesQuiPartent(vue, this.horloge);
+                if (parties.length > 0) {
+                    paquets.add(this.paquets.retrait(parties));
+                }
+                if (!paquets.isEmpty()) {
+                    vue.apparition = apparition(vue);
+                    envoyerAuChunk(vue, paquets.size() == 1 ? paquets.getFirst() : this.paquets.groupe(paquets));
+                }
+                if (!resteAEteindre(vue)) {
+                    this.aEteindre.remove(vue);
+                }
+            } catch (RuntimeException e) {
+                this.aEteindre.remove(vue);
+                signalerBille("extinction des bacs de la Cascade " + vue.bloc, e);
+            }
+        }
+    }
+
+    private static boolean resteAEteindre(Vue vue) {
+        for (int bac = 0; bac < Chemin.BACS; bac++) {
+            if (vue.bacAllume[bac] && vue.bacExtinction[bac] != JUSQU_A_LA_SUIVANTE) {
+                return true;
+            }
+        }
+        for (Bille bille : vue.billes) {
+            if (bille.montree && bille.chute == null && bille.partA != JUSQU_A_LA_SUIVANTE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Ce que la bille fait à son tick {@code t} : ses places dues rejoignent {@code lot} (chacune {@code pas-ticks} avant son tick,
+     * le temps que le client glisse jusqu'à elle), ses rebonds sonnent, elle tombe dans son bac, le bac pulse. Rend vrai quand tout
+     * est fini.
+     */
+    private boolean avancer(Chute chute, int t, List<Object> lot) {
         Settings.Cascade reglages = this.plugin.settings().cascade();
-        int avance = glissement(this.plugin.settings());
-        Collection<Player> proches = null;
+        int avance = glissement(chute.trajet);
+        Bille bille = chute.bille;
         while (chute.prochaine < chute.ticks.length && chute.ticks[chute.prochaine] - avance <= t) {
             int i = chute.prochaine++;
             double[] place = chute.places.get(i);
-            chute.vue.bx = place[0];
-            chute.vue.by = place[1];
-            chute.vue.bz = place[2];
+            bille.x = place[0];
+            bille.y = place[1];
+            bille.z = place[2];
             if (i == chute.ticks.length - 1) {
                 // l'arrivée dans le bac se montre plus bas, à tous ceux qui ont le chunk
                 break;
             }
-            if (proches == null) {
-                proches = this.spectateurs.proches(chute.vue.bloc, this.plugin.settings().distanceRendu());
-            }
-            Object deplacement = this.paquets.deplacement(chute.vue.ids[BILLE], place[0], place[1], place[2]);
-            for (Player joueur : proches) {
-                envoyer(joueur, deplacement);
-            }
+            lot.add(this.paquets.deplacement(bille.id, place[0], place[1], place[2]));
         }
         int[] rebonds = chute.trajet.rebonds();
         while (chute.prochainRebond < rebonds.length && rebonds[chute.prochainRebond] <= t) {
@@ -584,20 +861,26 @@ public final class RenduCascade implements Listener {
             atterrir(chute);
         }
         while (chute.arrivee && chute.pulsation < chute.pulsations.size() && chute.pulsations.get(chute.pulsation)[0] <= t) {
-            pulser(chute, chute.pulsations.get(chute.pulsation++)[1] == 1);
+            int[] moment = chute.pulsations.get(chute.pulsation++);
+            pulser(chute, moment[1] == 1, chute.pulsation >= chute.pulsations.size());
         }
         return chute.arrivee && chute.pulsation >= chute.pulsations.size() && t >= chute.trajet.fin();
     }
 
-    /** Un rebond : son son, de plus en plus aigu, aux joueurs proches, puis la suite du jeu (la tension). */
+    /**
+     * Un rebond : son son, de plus en plus aigu, aux joueurs proches (pas plus souvent que
+     * {@code cascade.rafale.rebond-son-intervalle-ticks} sur une même machine), puis la suite du jeu (la tension).
+     */
     private void rebondir(Chute chute, int rang, Settings.Cascade reglages) {
+        Location lieu = lieuDeLaBille(chute);
         try {
-            Settings.Son son = reglages.chute().rebondSon();
-            float debut = son.hauteur();
-            float fin = reglages.chute().rebondHauteurFin();
-            float hauteur = debut + (fin - debut) * rang / (Chemin.RANGEES - 1);
-            Location lieu = lieuDeLaBille(chute.vue);
-            if (lieu != null) {
+            int intervalle = reglages.rafale().actif() ? reglages.rafale().rebondSonIntervalleTicks() : 0;
+            if (lieu != null && FeteCalculs.rebondAudible(chute.vue.dernierSonRebond, this.horloge, intervalle)) {
+                chute.vue.dernierSonRebond = this.horloge;
+                Settings.Son son = reglages.chute().rebondSon();
+                float debut = son.hauteur();
+                float fin = reglages.chute().rebondHauteurFin();
+                float hauteur = debut + (fin - debut) * rang / (Chemin.RANGEES - 1);
                 for (Player joueur : this.spectateurs.proches(chute.vue.bloc, this.plugin.settings().distanceRendu())) {
                     this.plugin.sons().jouer(joueur, lieu, son, hauteur, "cascade.sons.rebond");
                 }
@@ -606,48 +889,66 @@ public final class RenduCascade implements Listener {
             signalerBille("son du rebond de la Cascade " + chute.machine, e);
         }
         try {
-            chute.apresRebond.accept(rang);
+            chute.apresRebond.rebond(rang, lieu);
         } catch (RuntimeException e) {
             signalerBille("suite du rebond de la Cascade " + chute.machine, e);
         }
     }
 
-    private Location lieuDeLaBille(Vue vue) {
-        World monde = this.plugin.getServer().getWorld(vue.bloc.monde());
-        return monde == null ? null : new Location(monde, vue.bx, vue.by, vue.bz);
+    private Location lieuDeLaBille(Chute chute) {
+        World monde = this.plugin.getServer().getWorld(chute.vue.bloc.monde());
+        return monde == null ? null : new Location(monde, chute.bille.x, chute.bille.y, chute.bille.z);
     }
 
     /**
      * La bille est dans son bac : elle y repose désormais, l'apparition est refaite, puis elle y va chez tous ceux qui ont le chunk
-     * (ceux qui sont loin n'ont reçu aucune place en route) ; le bac s'allume, le son de l'arrivée sonne près de la machine.
+     * (ceux qui sont loin n'ont reçu aucune place en route) ; le bac s'allume, le son de l'arrivée sonne près de la machine. Posée
+     * pendant une rafale, elle et son bac s'éteignent seuls {@code bac-allume-ticks} après la dernière pulsation, et le son de son
+     * bac monte avec son multiplicateur ; seule, elle reste dans son bac jusqu'à la bille suivante.
      */
     private void atterrir(Chute chute) {
         Vue vue = chute.vue;
+        Bille bille = chute.bille;
         Settings settings = this.plugin.settings();
+        Settings.Cascade.Rafale rafale = settings.cascade().rafale();
+        chute.enRafale = rafale.actif() && chute.lacher.enRafale().getAsBoolean();
         double[] fin = chute.places.getLast();
-        vue.bx = fin[0];
-        vue.by = fin[1];
-        vue.bz = fin[2];
-        vue.billeMontree = true;
+        bille.x = fin[0];
+        bille.y = fin[1];
+        bille.z = fin[2];
+        bille.montree = true;
+        bille.chute = null;
         List<Object> paquetsArrivee = new ArrayList<>(3);
         if (this.paquets.deplacements()) {
-            paquetsArrivee.add(this.paquets.deplacement(vue.ids[BILLE], vue.bx, vue.by, vue.bz));
+            paquetsArrivee.add(this.paquets.deplacement(bille.id, bille.x, bille.y, bille.z));
         } else {
-            paquetsArrivee.add(this.paquets.retrait(vue.ids[BILLE]));
-            paquetsArrivee.addAll(this.paquets.apparition(vue.bille, vue.ids[BILLE], vue.uuids[BILLE], vue.bx, vue.by, vue.bz, 0f, 0f));
+            paquetsArrivee.add(this.paquets.retrait(bille.id));
+            paquetsArrivee.addAll(this.paquets.apparition(bille.entite, bille.id, bille.uuid, bille.x, bille.y, bille.z, 0f, 0f));
         }
+        long extinction = chute.enRafale ? this.horloge + Math.max(0, chute.trajet.fin() - chute.trajet.bac()) + rafale.bacAllumeTicks()
+                : JUSQU_A_LA_SUIVANTE;
+        bille.partA = extinction;
         if (vue.ouverte && vue.bacsMontres != null && chute.bac >= 0 && chute.bac < Chemin.BACS) {
-            vue.bacGagnant = chute.bac;
+            vue.bacAllume[chute.bac] = true;
+            vue.bacExtinction[chute.bac] = extinction;
+            chute.versionBac = ++vue.bacVersion[chute.bac];
             ecrireBac(vue, chute.bac, vue.bacsMontres[chute.bac], true, settings);
             paquetsArrivee.add(this.paquets.donnees(vue.bacs[chute.bac], vue.ids[BAC + chute.bac]));
+        }
+        if (chute.enRafale) {
+            this.aEteindre.add(vue);
         }
         vue.apparition = apparition(vue);
         envoyerAuChunk(vue, this.paquets.groupe(paquetsArrivee));
         try {
-            Location lieu = lieuDeLaBille(vue);
+            Location lieu = lieuDeLaBille(chute);
             if (lieu != null) {
                 for (Player joueur : this.spectateurs.proches(vue.bloc, settings.distanceRendu())) {
-                    this.plugin.sons().jouer(joueur, lieu, settings.cascade().chute().bacSon(), null, "cascade.sons.bac");
+                    if (chute.enRafale) {
+                        this.plugin.sons().jouer(joueur, lieu, rafale.bacSon(), chute.lacher.hauteurBac(), "cascade.rafale.son-bac");
+                    } else {
+                        this.plugin.sons().jouer(joueur, lieu, settings.cascade().chute().bacSon(), null, "cascade.sons.bac");
+                    }
                 }
             }
         } catch (RuntimeException e) {
@@ -655,10 +956,13 @@ public final class RenduCascade implements Listener {
         }
     }
 
-    /** Le multiplicateur du bac gagnant grossit ({@code grossir}) puis revient, pour tous ceux qui ont le chunk. */
-    private void pulser(Chute chute, boolean grossir) {
+    /**
+     * Le multiplicateur du bac gagnant grossit ({@code grossir}) puis revient, pour tous ceux qui ont le chunk. Une bille tombée
+     * ensuite dans le même bac reprend ses pulsations : celles-ci s'arrêtent. L'apparition n'est refaite qu'à la dernière.
+     */
+    private void pulser(Chute chute, boolean grossir, boolean derniere) {
         Vue vue = chute.vue;
-        if (vue.bacGagnant != chute.bac || !vue.ouverte) {
+        if (!vue.bacAllume[chute.bac] || vue.bacVersion[chute.bac] != chute.versionBac || !vue.ouverte) {
             return;
         }
         Settings.Cascade.Bacs reglages = this.plugin.settings().cascade().bacs();
@@ -671,7 +975,9 @@ public final class RenduCascade implements Listener {
         if (changements != null) {
             envoyerAuChunk(vue, changements);
         }
-        vue.apparition = apparition(vue);
+        if (derniere) {
+            vue.apparition = apparition(vue);
+        }
     }
 
     // --- chunks ------------------------------------------------------------------------------------------------------------
@@ -832,12 +1138,14 @@ public final class RenduCascade implements Listener {
             Settings settings = this.plugin.settings();
             Modele.CascadeDessinee geo = modele.cascade();
             double[] entree = {bloc.x() + 0.5, bloc.y(), bloc.z() + 0.5};
-            ItemDisplay bille = nouvelleBille(monde, new Location(monde, entree[0], entree[1], entree[2]), geo, settings);
+            Bille bille = new Bille(nouvelleBille(monde, new Location(monde, entree[0], entree[1], entree[2]), geo, settings,
+                    glissementOrdinaire(settings)));
             TextDisplay etiquette = Affichage.nouvelleEtiquette(monde, new Location(monde, bloc.x() + 0.5,
                     bloc.y() + modele.etiquetteHauteur(), bloc.z() + 0.5), settings);
-            Vue vue = new Vue(bloc, lacet, geo, modele.etiquetteHauteur(), bille, etiquette);
-            vue.ids[BILLE] = bille.getEntityId();
-            vue.uuids[BILLE] = bille.getUniqueId();
+            Vue vue = new Vue(bloc, lacet, geo, modele.etiquetteHauteur(), etiquette);
+            vue.billes.add(bille);
+            vue.ids[BILLE] = bille.id;
+            vue.uuids[BILLE] = bille.uuid;
             vue.ids[ETIQUETTE] = etiquette.getEntityId();
             vue.uuids[ETIQUETTE] = etiquette.getUniqueId();
             for (int bac = 0; bac < Chemin.BACS; bac++) {
@@ -847,16 +1155,15 @@ public final class RenduCascade implements Listener {
                 vue.ids[BAC + bac] = texte.getEntityId();
                 vue.uuids[BAC + bac] = texte.getUniqueId();
             }
-            vue.retrait = this.paquets.retrait(vue.ids);
+            refaireRetraits(vue);
             int[] etiquettes = new int[ENTITES - 1];
             System.arraycopy(vue.ids, ETIQUETTE, etiquettes, 0, etiquettes.length);
             vue.retraitEtiquettes = this.paquets.retrait(etiquettes);
-            vue.retraitBille = this.paquets.retrait(vue.ids[BILLE]);
             double[] repos = monde(vue, geo.entree());
-            vue.bx = repos[0];
-            vue.by = repos[1];
-            vue.bz = repos[2];
-            this.paquets.changements(bille, vue.ids[BILLE]);
+            bille.x = repos[0];
+            bille.y = repos[1];
+            bille.z = repos[2];
+            this.paquets.changements(bille.entite, bille.id);
             if (!machine.occupee()) {
                 try {
                     Etiquette.Etat etat = Affichage.etatMontre(Etiquette.etatCascade(this.plugin, machine), null,
@@ -896,7 +1203,7 @@ public final class RenduCascade implements Listener {
      * transformation n'a jamais de translation (elle tournerait avec le regard) : elle se déplace par sa position, et le client
      * glisse d'une place à la suivante en {@code pas-ticks}.
      */
-    private ItemDisplay nouvelleBille(World monde, Location lieu, Modele.CascadeDessinee geo, Settings settings) {
+    private ItemDisplay nouvelleBille(World monde, Location lieu, Modele.CascadeDessinee geo, Settings settings, int glissement) {
         ItemDisplay bille = monde.createEntity(lieu, ItemDisplay.class);
         bille.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
         bille.setItemStack(objetBille(settings.cascade().bille().objet()));
@@ -907,7 +1214,7 @@ public final class RenduCascade implements Listener {
         bille.setViewRange(settings.distanceSymboles() / 64f);
         bille.setInterpolationDuration(0);
         bille.setInterpolationDelay(0);
-        bille.setTeleportDuration(glissement(settings));
+        bille.setTeleportDuration(glissement);
         return bille;
     }
 
@@ -928,13 +1235,15 @@ public final class RenduCascade implements Listener {
     }
 
     /**
-     * Fil du serveur : un seul paquet groupé qui montre la bille quand elle l'est, l'étiquette et les multiplicateurs quand ils le
-     * sont ; null quand la machine est fermée et au repos : il n'y a rien à montrer.
+     * Fil du serveur : un seul paquet groupé qui montre les billes qui le sont (en route ou posées), l'étiquette et les
+     * multiplicateurs quand ils le sont ; null quand la machine est fermée et au repos : il n'y a rien à montrer.
      */
     private Object apparition(Vue vue) {
-        List<Object> paquets = new ArrayList<>(2 * ENTITES);
-        if (vue.billeMontree) {
-            paquets.addAll(this.paquets.apparition(vue.bille, vue.ids[BILLE], vue.uuids[BILLE], vue.bx, vue.by, vue.bz, 0f, 0f));
+        List<Object> paquets = new ArrayList<>(2 * (ENTITES + vue.billes.size()));
+        for (Bille bille : vue.billes) {
+            if (bille.montree) {
+                paquets.addAll(this.paquets.apparition(bille.entite, bille.id, bille.uuid, bille.x, bille.y, bille.z, 0f, 0f));
+            }
         }
         if (vue.ouverte) {
             paquets.addAll(apparitionEtiquettes(vue));

@@ -403,8 +403,34 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
      * @param bacs    les multiplicateurs écrits sous les bacs
      * @param tensionRangee la rangée de picots (0 en haut, 7 en bas) à partir de laquelle la tension se joue quand la bille peut
      *                encore atteindre un bac qui paie un palier de tension.paliers
+     * @param rafale  de quoi lâcher beaucoup de billes d'affilée
      */
-    public record Cascade(Bille bille, Chute chute, Bacs bacs, int tensionRangee) {
+    public record Cascade(Bille bille, Chute chute, Bacs bacs, int tensionRangee, Rafale rafale) {
+
+        /**
+         * La rafale (section cascade.rafale) : une fois la mise confirmée, chaque clic lâche une bille tout de suite, même quand
+         * d'autres roulent encore, et un clic droit maintenu en lâche une tous les {@code intervalleTicks}. Chaque bille est une
+         * partie à part (sa mise, sa ligne, son gain dû, son versement) ; pendant la rafale le joueur lit une barre d'action,
+         * puis un seul résultat.
+         *
+         * @param actif          faux : une seule bille à la fois par machine, un clic droit maintenu ne joue pas
+         * @param intervalleTicks un clic droit maintenu lâche une bille tous les ce nombre de ticks
+         * @param billesMax      billes en route en même temps sur une machine ; au-delà, un clic est ignoré sans rien dire
+         * @param finSerieTicks  temps sans nouvelle bille, la dernière posée, avant que la série dise son résultat
+         * @param pasTicks       une bille lâchée alors qu'une autre roule change de place tous les ce nombre de ticks
+         * @param feteAPartirDe  le palier de {@code fete.paliers} à partir duquel une bille de la rafale fait sa fête entière
+         * @param bacSon         le son d'une bille qui tombe dans son bac pendant une rafale ; sa hauteur est celle du bac qui
+         *                       paie le moins
+         * @param bacHauteurFin  la hauteur de ce son pour le bac qui paie le plus (elle monte avec le multiplicateur)
+         * @param rebondSonIntervalleTicks deux sons de rebond sur une même machine sont séparés de ce nombre de ticks au moins
+         *                       (0 : chaque rebond sonne)
+         * @param bacAllumeTicks un bac allumé par une bille de la rafale s'éteint ce nombre de ticks après sa dernière
+         *                       pulsation, et la bille avec lui
+         * @param piecesMax      pièces de fête en vol en même temps sur une machine
+         */
+        public record Rafale(boolean actif, int intervalleTicks, int billesMax, int finSerieTicks, int pasTicks, String feteAPartirDe,
+                             Son bacSon, float bacHauteurFin, int rebondSonIntervalleTicks, int bacAllumeTicks, int piecesMax) {
+        }
 
         /**
          * @param objet         l'objet de Minecraft que montre la bille, toujours tourné vers celui qui la regarde
@@ -483,6 +509,7 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
             throw new IllegalArgumentException("jouer.relache-ms (" + relache + ") ne peut pas être plus petit que "
                     + "jouer.clic-maintenu-ms (" + clicMaintenu + ")");
         }
+        Fete fete = fete(c);
         int reessai = entier(c, "base.reessai-secondes", 1);
         int reessaiPlafond = entier(c, "base.reessai-plafond-secondes", 1);
         if (reessaiPlafond < reessai) {
@@ -511,12 +538,13 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 entier(c, "base.verification-verrou-secondes", 1),
                 reessai, reessaiPlafond,
                 booleen(c, "aveugler-pendant-dialogues"),
-                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete(c),
-                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c), cascade(c));
+                sons(c), rouleaux(c), roulette(c), pileOuFace(c, taxe, retourMinimum, retourMaximum), fete,
+                booleen(c, "suivi.reconciliation"), entier(c, "suivi.reconciliation-delai-ticks", 0), attente(c), tension(c),
+                cascade(c, fete));
     }
 
     /** La section cascade : rythme, sons et textes sous les bacs ; chaque nombre a ses bornes, la clé fautive est nommée. */
-    private static Cascade cascade(ConfigurationSection c) {
+    private static Cascade cascade(ConfigurationSection c, Fete fete) {
         String bille = "cascade.bille.";
         String chute = "cascade.chute.";
         int rebond = entier(c, chute + "rebond-ticks", 1, 40);
@@ -536,7 +564,27 @@ public record Settings(String serveur, BaseConfig base, String permissionJouer, 
                 couleur(c, bacs + "fond-gagnant"), entier(c, bacs + "pulsations", 0, 10),
                 decimal(c, bacs + "pulsation-echelle", 1, 3), pulsationTicks);
         return new Cascade(new Cascade.Bille(nonVide(c, bille + "objet"), plusQueZero(c, bille + "grossissement", 10)), rythme, textes,
-                entier(c, "cascade.tension.rangee", 0, Chemin.RANGEES - 1));
+                entier(c, "cascade.tension.rangee", 0, Chemin.RANGEES - 1), rafale(c, fete));
+    }
+
+    /** La section cascade.rafale : chaque nombre a ses bornes, le palier de fête doit exister, le son monte avec le multiplicateur. */
+    private static Cascade.Rafale rafale(ConfigurationSection c, Fete fete) {
+        String r = "cascade.rafale.";
+        String palier = nonVide(c, r + "fete-a-partir-de");
+        if (fete.paliers().stream().noneMatch(p -> p.id().equals(palier))) {
+            throw new IllegalArgumentException(r + "fete-a-partir-de écrit « " + palier + " », qui n'est pas un palier de fete.paliers ("
+                    + String.join(", ", fete.paliers().stream().map(Palier::id).toList()) + ")");
+        }
+        Son bac = son(c, r + "son-bac");
+        float fin = (float) decimal(c, r + "son-bac-hauteur-fin", 0.5, 2);
+        if (fin < bac.hauteur()) {
+            throw new IllegalArgumentException(r + "son-bac-hauteur-fin (" + ecrit(fin) + ") ne peut pas être plus petite que la hauteur de "
+                    + r + "son-bac (" + ecrit(bac.hauteur()) + ") : le son monte avec le multiplicateur");
+        }
+        return new Cascade.Rafale(booleen(c, r + "actif"), entier(c, r + "intervalle-ticks", 1, 20), entier(c, r + "billes-max", 1, 20),
+                entier(c, r + "fin-serie-ticks", 0, 200), entier(c, r + "pas-ticks", 1, 10), palier, bac, fin,
+                entier(c, r + "rebond-son-intervalle-ticks", 0, 20), entier(c, r + "bac-allume-ticks", 0, 200),
+                entier(c, r + "pieces-max", 0, 200));
     }
 
     private static PileOuFace pileOuFace(ConfigurationSection c, BigDecimal taxe, BigDecimal retourMinimum, BigDecimal retourMaximum) {

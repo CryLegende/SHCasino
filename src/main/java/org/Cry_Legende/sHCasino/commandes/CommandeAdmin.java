@@ -251,11 +251,10 @@ public final class CommandeAdmin implements CommandExecutor, TabCompleter {
         TrajetCascade.Trajet trajet = JeuCascade.trajet(modele, profil, tirage.get(), settings);
         machine.occupee(true);
         org.Cry_Legende.sHCasino.bdc.Animation.partie(machine.bloc(), modele, cle2 -> { }, e -> { });
-        this.plugin.renduCascade().lancer(machine, modele, profil, tirage.get(), trajet, rang -> {
+        this.plugin.renduCascade().lancer(machine, modele, profil, tirage.get(), trajet, (rang, lieu) -> {
             TrajetCascade.Tension tension = trajet.tension();
             if (tension != null && rang == tension.rangee()) {
-                this.plugin.fete().tension(machine, modele, tension.palier(), Math.max(1, tension.fin() - tension.debut()),
-                        this.plugin.renduCascade().pointDeLaBille(machine).orElse(null));
+                this.plugin.fete().tension(machine, modele, tension.palier(), Math.max(1, tension.fin() - tension.debut()), lieu);
             }
         });
         try {

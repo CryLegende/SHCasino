@@ -10,6 +10,7 @@ import org.Cry_Legende.sHCasino.machines.CleBloc;
 import org.Cry_Legende.sHCasino.machines.Machine;
 import org.Cry_Legende.sHCasino.menus.MenuProprietaire;
 import org.Cry_Legende.sHCasino.parties.JeuMachineASous;
+import org.Cry_Legende.sHCasino.parties.Rafales;
 import org.Cry_Legende.sHCasino.parties.ServiceParties;
 import org.Cry_Legende.sHCasino.prix.Prix;
 import org.bukkit.Location;
@@ -175,6 +176,15 @@ public final class Effets {
      */
     public void resultat(ServiceParties.Fin fin, long recordAvant, String prefixe, Map<String, String> variables,
                          Supplier<Fete.Lieu> lieu) {
+        resultat(fin, recordAvant, prefixe, variables, lieu, null);
+    }
+
+    /**
+     * Comme {@link #resultat(ServiceParties.Fin, long, String, Map, Supplier)}, pour une bille d'une rafale ({@code rafale} non
+     * nulle) : seule la tension de cette bille s'arrête, et sa fête ne coupe pas une plus grande qui tient la machine.
+     */
+    public void resultat(ServiceParties.Fin fin, long recordAvant, String prefixe, Map<String, String> variables,
+                         Supplier<Fete.Lieu> lieu, Fete.Rafale rafale) {
         FilPrincipal.verifier("résultat d'une partie");
         Machine machine = fin.machine();
         int centiemes = fin.tirage().multiplicateurCentiemes();
@@ -224,12 +234,12 @@ public final class Effets {
         }
         if (!gagne || palier == null || machine.retiree()) {
             // aucune fête ne reprend les symboles : la tension, s'il y en avait une, s'éteint ici
-            this.plugin.fete().finirTension(machine.id(), true);
+            finirTension(machine, rafale);
             return;
         }
         try {
             this.plugin.fete().lancer(machine, this.plugin.modeles().get(machine.modele()), fin.joueur(), palier, fin.gain(),
-                    fin.tirage().combinaison(), titreAttendu, lieu == null ? null : lieu.get());
+                    fin.tirage().combinaison(), titreAttendu, lieu == null ? null : lieu.get(), rafale);
         } catch (RuntimeException e) {
             signaler("fête de la partie " + fin.partieId(), e);
         }
@@ -239,6 +249,95 @@ public final class Effets {
             } catch (RuntimeException e) {
                 signaler("gain de la partie " + fin.partieId() + " annoncé sur l'île", e);
             }
+        }
+    }
+
+    private void finirTension(Machine machine, Fete.Rafale rafale) {
+        if (rafale == null) {
+            this.plugin.fete().finirTension(machine.id(), true);
+        } else {
+            this.plugin.fete().finirTension(machine.id(), true, rafale.proprietaireTension());
+        }
+    }
+
+    /**
+     * Le palier de fête d'un gain de cette bille d'une rafale ; null quand elle ne gagne pas (un bac sous la mise n'est pas un gain).
+     */
+    public static Settings.Palier palierDeLaBille(Settings.Fete fete, long gain, long mise, int centiemes) {
+        return gagne(gain, mise) ? fete.palier(centiemes) : null;
+    }
+
+    /**
+     * Vrai quand la bille d'une rafale fait sa fête entière : elle gagne et son palier est au moins {@code plancher}
+     * ({@code cascade.rafale.fete-a-partir-de}). Dessous, elle n'a que son bac allumé et son son.
+     */
+    public static boolean feteEntiere(Settings.Palier palier, Settings.Palier plancher) {
+        return palier != null && plancher != null && palier.aPartirDeCentiemes() >= plancher.aPartirDeCentiemes();
+    }
+
+    /**
+     * La fin d'une bille d'une rafale. Une bille qui gagne au moins {@code plancher} fait sa fête entière, avec son titre
+     * ({@link #resultat(ServiceParties.Fin, long, String, Map, Supplier, Fete.Rafale)}) ; toute autre n'ajoute rien à son bac
+     * allumé et à son son (ni titre, ni ligne, ni son de résultat) : sa tension, s'il y en avait une, s'éteint. Son gain est
+     * compté dans le total de la série, qu'{@link #bilanRafale} dit à la fin.
+     *
+     * @return vrai quand la fête entière est lancée
+     */
+    public boolean billeDeRafale(ServiceParties.Fin fin, long recordAvant, String prefixe, Map<String, String> variables,
+                                 Supplier<Fete.Lieu> lieu, Fete.Rafale rafale, Settings.Palier plancher) {
+        FilPrincipal.verifier("bille d'une rafale");
+        Settings.Palier palier;
+        try {
+            palier = palierDeLaBille(this.plugin.settings().fete(), fin.gain(), fin.mise(), fin.tirage().multiplicateurCentiemes());
+        } catch (RuntimeException e) {
+            signaler("résultat de la bille " + fin.partieId(), e);
+            return false;
+        }
+        if (!feteEntiere(palier, plancher)) {
+            try {
+                finirTension(fin.machine(), rafale);
+            } catch (RuntimeException e) {
+                signaler("tension de la bille " + fin.partieId(), e);
+            }
+            return false;
+        }
+        resultat(fin, recordAvant, prefixe, variables, lieu, rafale);
+        return true;
+    }
+
+    /**
+     * Le résultat d'une rafale, dit UNE fois : une ligne sous le viseur (sans titre) avec son total, la barre d'action qui le
+     * comptait vidée, le son de son issue (perte, part rendue, gain) et une ligne dans le chat avec le gain et « (/money) » comme les
+     * autres lignes de gain ; un gain que l'économie n'a pas versé tout de suite le dit. Rien quand le joueur est parti. Une rafale
+     * perdue ne dit rien dans le chat (le résultat se lit sous le viseur), comme une bille perdue seule.
+     */
+    public void bilanRafale(Rafales.Bilan bilan) {
+        FilPrincipal.verifier("résultat d'une rafale");
+        Player joueur = this.plugin.getServer().getPlayer(bilan.joueur());
+        if (joueur == null) {
+            return;
+        }
+        try {
+            Messages messages = this.plugin.messages();
+            Rafales.Issue issue = bilan.issue();
+            Map<String, String> variables = Map.of("billes", String.valueOf(bilan.billes()), "mise", Prix.ecrire(bilan.mise()),
+                    "gain", Prix.ecrire(bilan.gagne()), "gardes", Prix.ecrire(bilan.gardes()));
+            String cle = "resultat-rafale." + issue.cle();
+            this.plugin.retours().barre(joueur, net.kyori.adventure.text.Component.empty());
+            this.plugin.retours().resultat(joueur, messages.texte(cle + ".titre", variables), messages.texte(cle + ".sous-titre", variables));
+            this.plugin.sons().jouer(joueur, switch (issue) {
+                case PERDU -> "perte";
+                case RENDU -> "rendu";
+                case GAGNE -> "gain";
+            });
+            String chat = bilan.gardes() > 0 ? "alerte.cascade-rafale-garde" : switch (issue) {
+                case PERDU -> "info.cascade-rafale-perdue";
+                case RENDU -> "succes.cascade-rafale-rendue";
+                case GAGNE -> "succes.cascade-rafale-gagnee";
+            };
+            messages.envoyer(joueur, chat, variables);
+        } catch (RuntimeException e) {
+            signaler("résultat de la rafale de " + bilan.joueur() + " sur la machine " + bilan.machine(), e);
         }
     }
 

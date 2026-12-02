@@ -70,6 +70,11 @@ succes:
   # qu'une part
   cascade-gagnee: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
   cascade-rendue: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus sur {mise} (/money)"
+  # Fin d'une rafale de billes (cascade.rafale), une seule ligne pour toutes les billes. {billes} = leur nombre, {mise} = ce
+  # qu'elles ont coûté en tout, {gain} = ce qu'elles rendent en tout. cascade-rafale-gagnee quand le total atteint la mise
+  # misée, cascade-rafale-rendue quand il n'en rend qu'une part
+  cascade-rafale-gagnee: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} Monnaie &7(/money)"
+  cascade-rafale-rendue: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} Monnaie &7rendus (/money)"
 
 info:
   # À la connexion du chef d'une île (ou d'un membre qui gère le casino) quand des parties s'y sont jouées pendant son absence.
@@ -98,6 +103,8 @@ info:
   manche-perdue: ""
   # Fin d'une Cascade qui ne rend rien (un bac à ×0), même principe. {bac}, {multiplicateur}, {mise}
   cascade-perdue: ""
+  # Fin d'une rafale de billes qui ne rend rien, même principe. {billes}, {mise}
+  cascade-rafale-perdue: ""
   # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
   jetons-rendus: "&7Manche annulée, tes jetons te sont rendus &8• &a+{montant} Monnaie &7(/money)"
   # Pile ou Face. Duel ouvert : {cote} = ton côté, {mise}, {secondes} = le temps laissé à un adversaire
@@ -132,6 +139,9 @@ alerte:
   duel-mise-gardee: "&e{montant} Monnaie &7de ta mise gardés pour toi, versés à ta prochaine connexion."
   # Cascade : gain ou part de la mise pas versé tout de suite. {bac}, {multiplicateur}, {gain}
   cascade-gain-garde: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e{gain} Monnaie &7gardés pour toi, versés à ta prochaine connexion."
+  # Fin d'une rafale de billes dont une part du gain n'a pas pu être versée tout de suite. {billes}, {mise}, {gain} = le total,
+  # {gardes} = la part gardée
+  cascade-rafale-garde: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e{gain} Monnaie &7dont &e{gardes} &7gardés pour toi, versés à ta prochaine connexion."
 
 erreur:
   # {min} et {max} = longueurs permises d'un nom de machine
@@ -358,6 +368,25 @@ resultat-cascade:
   jackpot:
     titre: "&e&lJACKPOT"
     sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+
+# La barre d'action pendant une rafale de billes (cascade.rafale), mise à jour à chaque bille lâchée et à chaque bille posée.
+# {billes} = les billes lâchées, {mise} = ce qu'elles ont coûté, {gain} = ce que rendent celles qui sont déjà tombées (jamais
+# celles qui roulent encore)
+rafale:
+  barre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &7gagné &a{gain}"
+
+# Fin d'une rafale de billes sous le viseur de celui qui a joué, dite une seule fois : une ligne, sans titre. {billes}, {mise},
+# {gain} = ce que rendent toutes les billes. perdu quand rien ne revient, rendu quand il revient moins que la mise, gagne sinon
+resultat-rafale:
+  perdu:
+    titre: ""
+    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &7perdu"
+  rendu:
+    titre: ""
+    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} Monnaie &7rendus"
+  gagne:
+    titre: ""
+    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} Monnaie &7(/money)"
 
 # Fin d'une manche de roulette sous le viseur de chaque joueur qui a misé. {numero} = le numéro sorti et sa couleur,
 # {gain} = ce qu'il gagne, jetons compris. Un titre vide ne montre que la ligne.

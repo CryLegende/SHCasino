@@ -415,11 +415,11 @@ class MessagesTest {
         assertTrue(m.brut("console.bille-inconnue", v).contains("minecraft:boule"));
     }
 
-    /** Le refus d'un clic maintenu ne se montre pas : il n'a pas de texte, il est ignoré. */
+    /** Le refus d'un clic maintenu, d'une bille trop tôt ou d'une machine pleine ne se montre pas : sans texte, ignoré. */
     @Test
-    void seulLeClicMaintenuEstMuet() {
+    void seulsLesClicsIgnoresSontMuets() {
         for (Refus r : Refus.values()) {
-            assertEquals(r == Refus.MAINTENU, r.muet(), r.name());
+            assertEquals(r == Refus.MAINTENU || r == Refus.CADENCE || r == Refus.BILLES_MAX, r.muet(), r.name());
         }
         assertEquals("refus.tour-en-cours", Refus.TOUR_EN_COURS.cle());
         assertEquals("refus.a-confirmer", Refus.A_CONFIRMER.cle());

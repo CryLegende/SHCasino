@@ -183,4 +183,33 @@ final class FeteCalculs {
         }
         return new int[0];
     }
+
+    // --- plusieurs billes sur la même machine (la rafale de la Cascade) ---------------------------------------------------
+
+    /**
+     * Une bille annonce une tension alors qu'une autre tient déjà celle de la machine : elle la remplace seulement quand son
+     * palier est plus haut ({@code aPartirDeCentiemes} plus grand) ; un palier pareil ou plus bas rejoint la tension en cours
+     * sans la relancer (ni son cœur, ni l'animation du modèle).
+     */
+    static boolean tensionRemplace(int enCoursCentiemes, int nouvelleCentiemes) {
+        return nouvelleCentiemes > enCoursCentiemes;
+    }
+
+    /**
+     * Une bille gagne alors qu'une fête tient déjà la machine : la nouvelle la remplace quand son palier est aussi grand ou plus
+     * grand ; une fête plus petite ne coupe pas une plus grande (son bac a quand même pulsé et sonné).
+     */
+    static boolean feteRemplace(int enCoursCentiemes, int nouvelleCentiemes) {
+        return nouvelleCentiemes >= enCoursCentiemes;
+    }
+
+    /** Les pièces qu'une fête peut encore sortir : ce qu'elle veut, sans que la machine en ait plus de {@code max} en vol. */
+    static int piecesAutorisees(int voulues, int enVol, int max) {
+        return Math.max(0, Math.min(voulues, max - enVol));
+    }
+
+    /** Un son de rebond sonne quand le précédent de la machine date d'au moins {@code intervalle} ticks (ou qu'il n'y en a pas). */
+    static boolean rebondAudible(long dernier, long maintenant, int intervalle) {
+        return dernier < 0 || maintenant - dernier >= intervalle;
+    }
 }

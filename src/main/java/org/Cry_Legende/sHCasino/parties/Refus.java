@@ -4,7 +4,8 @@ import java.util.Locale;
 
 /**
  * Pourquoi un clic sur une machine ne lance pas de partie. Chaque raison a son texte dans messages.yml (section
- * {@code refus}), montré sous le viseur ; seul {@link #MAINTENU} ne montre rien (voir {@link #muet()}).
+ * {@code refus}), montré sous le viseur ; {@link #MAINTENU}, {@link #CADENCE} et {@link #BILLES_MAX} ne montrent rien
+ * (voir {@link #muet()}).
  */
 public enum Refus {
     /** L'écriture en base ne suit pas : casino pas prêt, écriture en échec ou en retard, verrou des tables perdu. */
@@ -43,7 +44,14 @@ public enum Refus {
      * Le clic vient d'un clic droit maintenu (le jeu répète le clic tout seul tant que le bouton est enfoncé) : il ne
      * compte pas, et rien n'est montré, ni texte ni son.
      */
-    MAINTENU;
+    MAINTENU,
+    /**
+     * Cascade : un clic maintenu qui vient moins de {@code cascade.rafale.intervalle-ticks} après la dernière bille lâchée. Rien
+     * n'est montré : la bille suivante part au prochain clic que le jeu répète.
+     */
+    CADENCE,
+    /** Cascade : {@code cascade.rafale.billes-max} billes roulent déjà sur la machine. Rien n'est montré, le clic est ignoré. */
+    BILLES_MAX;
 
     /** Clé de messages.yml du texte montré sous le viseur. */
     public String cle() {
@@ -52,6 +60,6 @@ public enum Refus {
 
     /** Vrai quand le refus ne se montre pas du tout au joueur (ni texte, ni son) : le clic est simplement ignoré. */
     public boolean muet() {
-        return this == MAINTENU;
+        return this == MAINTENU || this == CADENCE || this == BILLES_MAX;
     }
 }
