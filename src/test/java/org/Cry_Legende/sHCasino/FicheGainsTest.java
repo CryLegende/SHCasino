@@ -107,7 +107,7 @@ class FicheGainsTest {
         }
     }
 
-    @Test void lesTextesDeLaFicheSontLivresEtTutoient() {
+    @Test void lesTextesDeLaFicheSontLivres() {
         for (String cle : List.of("menus.gains.titre", "menus.gains.entete.nom", "menus.gains.dernieres.nom", "menus.gains.precedent.nom",
                 "menus.gains.suivant.nom", "menus.gains.fermer.nom", "menus.gains.liaison-symboles")) {
             assertFalse(contenu.messages().brut(cle, Map.of("nom", "X", "page", "1", "pages", "2")).isEmpty(), cle);

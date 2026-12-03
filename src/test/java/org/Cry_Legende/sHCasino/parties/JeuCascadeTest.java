@@ -138,7 +138,7 @@ class JeuCascadeTest {
         assertTrue(plat(m.texte("resultat-rafale.perdu.sous-titre", v)).contains("perdu"));
         assertTrue(plat(m.chat("succes.cascade-rafale-gagnee", v)).contains("+31 200 Monnaie (/money)"), "comme les autres lignes de gain");
         assertTrue(plat(m.chat("succes.cascade-rafale-rendue", v)).contains("+31 200 Monnaie rendus (/money)"));
-        assertTrue(plat(m.chat("alerte.cascade-rafale-garde", v)).contains("dont 5 000 gardés pour toi"));
+        assertTrue(plat(m.chat("alerte.cascade-rafale-garde", v)).contains("dont 5 000 gardés pour vous"));
         assertEquals("", plat(m.chat("info.cascade-rafale-perdue", v)), "livrée muette : la perte se lit sous le viseur");
     }
 

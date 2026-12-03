@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -285,7 +286,7 @@ class MessagesTest {
         assertTrue(messages.brut(Refus.SOLDE.cle(), Map.of("mise", "5 000")).contains("5 000"));
     }
 
-    /** Les trois refus du Pile ou Face sont livrés, sans « label : texte », en tutoyant. */
+    /** Les trois refus du Pile ou Face sont livrés, sans « label : texte ». */
     @Test
     void lesRefusDuPileOuFaceSontLivres(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
@@ -296,11 +297,10 @@ class MessagesTest {
             String texte = messages.brut(r.cle(), Map.of());
             assertFalse(texte.isEmpty(), r.cle());
             assertFalse(texte.contains(":"), r.cle() + " : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), r.cle() + " : " + texte);
         }
     }
 
-    /** Les deux refus de la roulette sont livrés, sans « label : texte », en tutoyant. */
+    /** Les deux refus de la roulette sont livrés, sans « label : texte ». */
     @Test
     void lesRefusDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
@@ -310,7 +310,6 @@ class MessagesTest {
             String texte = messages.brut(r.cle(), Map.of());
             assertFalse(texte.isEmpty(), r.cle());
             assertFalse(texte.contains(":"), r.cle() + " : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), r.cle() + " : " + texte);
             assertFalse(r.muet(), r.cle());
         }
     }
@@ -358,7 +357,6 @@ class MessagesTest {
         assertTrue(textes.size() > 10, textes.toString());
         for (String texte : textes) {
             assertFalse(texte.contains(":"), "pas de « : » dans le tapis : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), texte);
         }
     }
 
@@ -366,7 +364,7 @@ class MessagesTest {
      * Ce que montre une table de roulette : son étiquette (jeton, décompte, « Rien ne va plus », derniers numéros, numéro
      * sorti), la barre d'objets pendant les mises, le résultat sous le viseur et la ligne de console de la bille. Tout est
      * livré, sauf le titre d'une manche perdue (seule la ligne se montre) ; chaque gain finit au format du serveur ; aucun
-     * « label : texte », personne n'est vouvoyé.
+     * « label : texte ».
      */
     @Test
     void lesTextesDuRenduDeLaRouletteSontLivres(@TempDir File dossier) throws Exception {
@@ -388,7 +386,6 @@ class MessagesTest {
             String texte = m.brut(cle, v);
             assertEquals(cle.equals("resultat-roulette.perdu.titre"), texte.isEmpty(), cle + " : " + texte);
             assertFalse(texte.contains("{"), cle + " : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + texte);
             if (!cle.startsWith("console.")) {
                 assertFalse(texte.contains(":"), "pas de « label : texte » dans " + cle + " : " + texte);
             }
@@ -516,41 +513,75 @@ class MessagesTest {
         }
     }
 
+    /** Les codes couleur (&7) et les {variables} ne sont pas du texte lu : on les retire avant de chercher un « tu ». */
+    private static final Pattern CODES_ET_VARIABLES = Pattern.compile("&[0-9a-fk-orA-FK-OR]|\\{[^}]*\\}");
+
+    /** « tu », « ton », « ta », « tes », « toi », « te », « t' » et les « -toi », « -te » collés à un verbe (« approche-toi »). */
+    private static final Pattern PRONOMS_TU = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_'’-])(?:tu|ton|ta|tes|toi|te)(?![\\p{L}\\p{N}_'’-])"
+                    + "|(?<![\\p{L}])t['’]\\p{L}"
+                    + "|\\p{L}-(?:toi|tu|te)(?![\\p{L}])", Pattern.CASE_INSENSITIVE);
+
+    /** Les impératifs au tutoiement, en début de phrase ou après une virgule (« Clique encore », « …, ferme-en une d'abord »). */
+    private static final Pattern IMPERATIFS_TU = Pattern.compile(
+            "(?:^|[,;.!?•·]\\s+)(?:clique|choisis|attends|réessaie|vise|approche|rouvre|regarde|indique|libère|prends"
+                    + "|ouvre|vérifie|dépose|retire|essaie|patiente|pose|ferme|garde|reprends|lis|mise la)(?![\\p{L}\\p{N}_])",
+            Pattern.CASE_INSENSITIVE);
+
     /**
-     * Les textes de la boutique du casino et de l'explication d'un nouveau propriétaire sont écrits au vouvoiement, comme les autres
-     * menus du serveur (demande de Cry) ; tout le reste du casino tutoie.
+     * Le joueur est vouvoyé partout, sans exception : aucun texte du casino (messages.yml, clé par clé, listes comprises, puis les
+     * autres fichiers livrés) n'emploie « tu », « ton », « ta », « tes », « toi », « te », « t' » ni un impératif au tutoiement
+     * (« Clique », « Choisis », « Attends », « Réessaie »…).
      */
-    static boolean enVous(String cle) {
-        return cle.startsWith("erreur.boutique-") || cle.startsWith("menus.boutique.") || cle.startsWith("dialogue.boutique.")
-                || cle.startsWith("dialogue.accueil.") || cle.startsWith("info.accueil-") || cle.equals("succes.boutique-achat")
-                || cle.startsWith("menus.proprietaire.aide.") || cle.startsWith("menus.proprietaire.boutique.")
-                || cle.equals("menus.proprietaire.etape-suivante") || cle.equals("menus.proprietaire.infos.proprietaire-ne-joue-pas")
-                || cle.startsWith("menus.gains.boutique.");
+    @Test
+    void personneNEstTutoye() throws Exception {
+        int lus = 0;
+        List<String> fautes = new java.util.ArrayList<>();
+        for (String fichier : List.of("/messages.yml", "/config.yml", "/modeles.yml", "/jeux/cascade.yml", "/jeux/machine-a-sous.yml",
+                "/jeux/roulette.yml", "/menus/boutique.yml", "/menus/gains.yml", "/menus/pile-ou-face.yml", "/menus/proprietaire.yml",
+                "/menus/tapis.yml")) {
+            try (InputStream flux = MessagesTest.class.getResourceAsStream(fichier)) {
+                assertTrue(flux != null, fichier + " livré");
+                YamlConfiguration livre = new YamlConfiguration();
+                livre.loadFromString(new String(flux.readAllBytes(), StandardCharsets.UTF_8));
+                for (String cle : livre.getKeys(true)) {
+                    Object valeur = livre.get(cle);
+                    List<String> textes = new java.util.ArrayList<>();
+                    if (valeur instanceof String texte) {
+                        textes.add(texte);
+                    } else if (valeur instanceof List<?> lignes) {
+                        lignes.forEach(ligne -> textes.add(String.valueOf(ligne)));
+                    }
+                    for (String texte : textes) {
+                        lus++;
+                        String lu = CODES_ET_VARIABLES.matcher(texte).replaceAll("");
+                        if (PRONOMS_TU.matcher(lu).find() || IMPERATIFS_TU.matcher(lu).find()) {
+                            fautes.add(fichier + " " + cle + " : " + texte);
+                        }
+                    }
+                }
+            }
+        }
+        assertTrue(lus > 500, "les textes du casino se lisent : " + lus);
+        assertEquals(List.of(), fautes, "des textes tutoient encore le joueur");
     }
 
-    /** Le joueur est tutoyé partout, sauf dans la boutique et l'explication du casino (voir {@link #enVous}). */
+    /** Le vouvoiement se lit vraiment dans des textes qu'on tutoyait avant : refus, erreurs, menus, fenêtre de la caisse. */
     @Test
-    void personneNEstVouvoye() throws Exception {
-        YamlConfiguration livre = new YamlConfiguration();
-        livre.loadFromString(new String(MessagesTest.class.getResourceAsStream("/messages.yml").readAllBytes(), StandardCharsets.UTF_8));
-        List<String> textes = new java.util.ArrayList<>();
-        for (String cle : livre.getKeys(true)) {
-            if (enVous(cle) || enVous(cle + ".")) {
-                continue;
-            }
-            Object valeur = livre.get(cle);
-            if (valeur instanceof String texte) {
-                textes.add(texte);
-            } else if (valeur instanceof List<?> lignes) {
-                lignes.forEach(ligne -> textes.add(String.valueOf(ligne)));
-            }
-        }
-        assertTrue(textes.size() > 300, "les textes du casino se lisent : " + textes.size());
-        for (String texte : textes) {
-            for (String vous : List.of("Indiquez", "Cliquez", "Attendez", "Réessayez", " vous ", " votre ", " vos ")) {
-                assertFalse(texte.contains(vous), vous + " dans " + texte);
-            }
-        }
+    void lesTextesDuCasinoVouvoient(@TempDir File dossier) throws Exception {
+        Messages m = depuis(dossier, "{}\n");
+        assertTrue(m.brut(Refus.A_CONFIRMER.cle(), Map.of("mise", "5 000")).contains("Cliquez encore pour miser"));
+        assertTrue(m.brut("refus.solde", Map.of()).startsWith("&7Il vous faut"));
+        assertTrue(m.brut("refus.jetons-max", Map.of()).contains("Vous avez déjà posé tous vos jetons"));
+        assertTrue(m.brut("erreur.commande-permission", Map.of()).startsWith("&7Vous n'avez pas"));
+        assertTrue(m.brut("erreur.commande-aucune-machine", Map.of()).contains("approchez-vous et regardez-la"));
+        assertTrue(m.brut("succes.duel-gagne", Map.of()).contains("vous gagnez contre"));
+        assertTrue(m.brut("info.resume-connexion", Map.of()).contains("Pendant votre absence"));
+        assertTrue(m.brut("alerte.retrait-garde", Map.of()).contains("gardé pour vous, versé à votre prochaine connexion"));
+        assertTrue(m.brut("sous-titres.pas-au-sol", Map.of()).contains("Posez-la au sol"));
+        assertTrue(m.liste("menus.pile-ou-face.entete.description-choix").get(0).contains("Choisissez votre mise, puis votre côté"));
+        assertTrue(m.liste("menus.tapis.mise.description-jetons").get(1).contains("Vos jetons"));
+        assertTrue(m.liste("dialogue.caisse.titre").get(1).contains("toutes vos machines"));
     }
 
     /** Un texte tapé par le joueur, repris dans la raison d'un refus, se montre tel quel : ses codes & ne colorent rien. */
@@ -565,7 +596,7 @@ class MessagesTest {
                 "le texte tapé n'est pas brouillé");
     }
 
-    /** Les textes du Pile ou Face : livrés, sans « label : texte », en tutoyant, les gains finissant par la ligne de la monnaie. */
+    /** Les textes du Pile ou Face : livrés, sans « label : texte », les gains finissant par la ligne de la monnaie. */
     @Test
     void lesTextesDuPileOuFaceSontLivres(@TempDir File dossier) throws Exception {
         Messages messages = depuis(dossier, "{}\n");
@@ -586,7 +617,6 @@ class MessagesTest {
             String texte = messages.brut(cle, Map.of());
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains(":"), cle + " : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + texte);
         }
         for (String cle : List.of("menus.proprietaire.mise.description-pile-ou-face", "menus.pile-ou-face.entete.description-choix",
                 "menus.pile-ou-face.entete.description-accepter", "menus.pile-ou-face.entete.description-mien",
@@ -599,7 +629,6 @@ class MessagesTest {
             assertFalse(lignes.isEmpty(), cle);
             for (String ligne : lignes) {
                 assertFalse(ligne.contains(":"), cle + " : " + ligne);
-                assertFalse(ligne.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle + " : " + ligne);
             }
         }
         // vides à dessein : rien dans le chat du perdant, pas de titre au perdant

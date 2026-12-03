@@ -315,7 +315,6 @@ class EtiquetteTest {
             String texte = messages.brut(cle, Map.of());
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains(":"), cle + " : " + texte);
-            assertFalse(texte.toLowerCase(java.util.Locale.ROOT).contains("vous"), cle);
         }
     }
 

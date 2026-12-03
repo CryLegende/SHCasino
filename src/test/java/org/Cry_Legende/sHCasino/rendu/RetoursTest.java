@@ -50,14 +50,14 @@ class RetoursTest {
         assertEquals(1, f.joueur().titres.size());
         Title titre = f.joueur().titres.get(0);
         assertEquals("", PlainTextComponentSerializer.plainText().serialize(titre.title()));
-        assertEquals("Clique encore pour miser 5 000", texte(titre));
+        assertEquals("Cliquez encore pour miser 5 000", texte(titre));
         assertTrue(f.joueur().sons.isEmpty());
     }
 
     @Test void unRefusMontreSaRaisonEtJoueLeSonRefus(@TempDir File dossier) throws Exception {
         Fixture f = fixture(dossier);
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "5 000"));
-        assertEquals("Il te faut 5 000 Monnaie pour jouer", texte(f.joueur().titres.get(0)));
+        assertEquals("Il vous faut 5 000 Monnaie pour jouer", texte(f.joueur().titres.get(0)));
         assertEquals(List.of("ENTITY_VILLAGER_NO"), f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
 
@@ -135,7 +135,7 @@ class RetoursTest {
     }
 
     /**
-     * Un refus, puis un avertissement du pont (« Attends la fin de la partie »), puis le même refus dans l'intervalle : le
+     * Un refus, puis un avertissement du pont (« Attendez la fin de la partie »), puis le même refus dans l'intervalle : le
      * deuxième refus se montre, car l'écran dit autre chose depuis. Le pont montre ses textes par {@code avertir}, qui note
      * ce que le joueur lit, comme les refus.
      */
@@ -147,7 +147,7 @@ class RetoursTest {
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.CAISSE, Map.of());
         assertEquals(3, f.joueur().titres.size());
-        assertEquals("Attends la fin de la partie", texte(f.joueur().titres.get(1)));
+        assertEquals("Attendez la fin de la partie", texte(f.joueur().titres.get(1)));
         assertEquals("Caisse vide, la machine ne peut plus payer", texte(f.joueur().titres.get(2)));
     }
 
@@ -161,7 +161,7 @@ class RetoursTest {
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
         assertEquals(2, f.joueur().titres.size());
-        assertEquals("Il te faut 25 000 Monnaie pour jouer", texte(f.joueur().titres.get(1)));
+        assertEquals("Il vous faut 25 000 Monnaie pour jouer", texte(f.joueur().titres.get(1)));
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
         assertEquals(2, f.joueur().titres.size(), "le même texte, encore à l'écran, ne se remontre pas");
@@ -179,7 +179,7 @@ class RetoursTest {
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.A_CONFIRMER, Map.of("mise", "25 000"));  // machine C
         assertEquals(3, f.joueur().titres.size());
-        assertEquals("Clique encore pour miser 25 000", texte(f.joueur().titres.get(2)));
+        assertEquals("Cliquez encore pour miser 25 000", texte(f.joueur().titres.get(2)));
         assertEquals(List.of("ui.button.click", "ui.button.click", "ui.button.click"),
                 f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
