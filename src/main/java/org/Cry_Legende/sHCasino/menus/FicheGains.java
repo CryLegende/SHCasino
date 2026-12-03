@@ -131,7 +131,7 @@ public final class FicheGains {
         if (gains.isEmpty()) {
             return m.lignes("menus.gains.dernieres.aucun", Map.of());
         }
-        List<Component> lignes = new ArrayList<>();
+        List<Component> lignes = new ArrayList<>(m.lignes("menus.gains.dernieres.description", Map.of()));
         for (Gagnants.Gain gain : gains) {
             lignes.add(m.texte("menus.gains.dernieres.ligne", Map.of("joueur", gain.joueur(), "gain", Prix.ecrire(gain.gain()),
                     "depuis", ilYA(m, maintenant - gain.date()))));

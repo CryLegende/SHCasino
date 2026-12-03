@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ToursRouletteTest {
 
     static final UUID ILE = new UUID(1, 1), A = new UUID(2, 1), B = new UUID(2, 2), C = new UUID(2, 3), CHEF = new UUID(3, 1);
-    /** La valeur d'un jeton : 5 000 Monnaie. */
+    /** La valeur d'un jeton : 5 000 SHCoins. */
     static final long J = 500_000;
     static final ToursRoulette.Regles REGLES = new ToursRoulette.Regles(new BigDecimal("2"), 20, 10, 3);
     static final ProfilRoulette EUROPEENNE = europeenne();

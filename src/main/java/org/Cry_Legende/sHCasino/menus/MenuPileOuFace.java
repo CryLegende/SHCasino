@@ -63,7 +63,7 @@ public final class MenuPileOuFace extends Menu {
     private long numeroVu;
     /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au clic suivant ; null sinon. */
     private String boutonRefuse;
-    private Component raison;
+    private List<Component> raison;
     /** Nombre de fois que le menu a été dessiné en entier : dit si un clic l'a déjà redessiné. */
     private int dessins;
     /** Au repos : vrai quand le joueur a choisi de jouer contre la caisse plutôt qu'en duel. */
@@ -137,18 +137,13 @@ public final class MenuPileOuFace extends Menu {
         Settings s = this.plugin.settings();
         Duel duel = duel();
         vider();
-        ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c);
         poserEntete(duel);
         switch (this.mode) {
             case CHOIX -> dessinerChoix(config, c, t, s);
             case ACCEPTER -> dessinerAccepter(c, t, s, duel);
             case MIEN -> dessinerMien(c, t, s, duel);
         }
-        poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.pile-ou-face.fermer.nom", Map.of()),
-                List.of()), e -> e.getWhoClicked().closeInventory());
         if (gere()) {
             poser(c.caseDe("gerer"), objetSimple(c.objet("gerer", "objet"), t.texte("menus.pile-ou-face.gerer.nom", Map.of()),
                     t.lignes("menus.pile-ou-face.gerer.description", Map.of())), e -> gerer((Player) e.getWhoClicked()));
@@ -351,7 +346,7 @@ public final class MenuPileOuFace extends Menu {
             return lignes;
         }
         List<Component> toutes = new ArrayList<>(lignes.size() + 1);
-        toutes.add(this.raison);
+        toutes.addAll(this.raison);
         toutes.addAll(lignes);
         return toutes;
     }
@@ -499,7 +494,7 @@ public final class MenuPileOuFace extends Menu {
         }
         this.lu = ReglagesLus.PileOuFace.maintenant(this.choisie, permises, commission);
         this.boutonRefuse = bouton;
-        this.raison = this.plugin.messages().texte("menus.pile-ou-face.refus-reglages", Map.of());
+        this.raison = this.plugin.messages().texteCoupe("menus.pile-ou-face.refus-reglages", Map.of(), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(cliqueur, "refus");
     }
@@ -559,7 +554,7 @@ public final class MenuPileOuFace extends Menu {
         }
         // un duel qui n'est plus libre change le menu entier : sa raison se lit sur l'en-tête, pas sur un bouton qui a changé
         this.boutonRefuse = refus == Refus.DUEL_PRIS ? ENTETE : bouton;
-        this.raison = this.plugin.messages().texte(refus.cle(), Map.of("mise", Prix.ecrire(mise)));
+        this.raison = this.plugin.messages().texteCoupe(refus.cle(), Map.of("mise", Prix.ecrire(mise)), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(cliqueur, "refus");
     }

@@ -54,7 +54,7 @@ public final class MenuTapis extends Menu {
     private ReglagesLus.Tapis lu;
     /** Le type de mise dont le dernier jeton a été refusé, et la raison qu'il montre jusqu'au clic suivant ; null sinon. */
     private String typeRefuse;
-    private Component raison;
+    private List<Component> raison;
     /** Nombre de fois que le tapis a été dessiné en entier : dit si un clic l'a déjà redessiné. */
     private int dessins;
 
@@ -95,10 +95,7 @@ public final class MenuTapis extends Menu {
             this.profil = maintenant.profil();
         }
         vider();
-        ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c);
         poserEntete(tour);
         long jeton = jeton(tour);
         List<String> types = new ArrayList<>(this.profil.types().size());
@@ -113,7 +110,7 @@ public final class MenuTapis extends Menu {
             List<Component> lignes = t.lignes(jetons == 0 ? "menus.tapis.mise.description" : "menus.tapis.mise.description-jetons", v);
             if (this.raison != null && type.id().equals(this.typeRefuse)) {
                 List<Component> avecRaison = new ArrayList<>(lignes.size() + 1);
-                avecRaison.add(this.raison);
+                avecRaison.addAll(this.raison);
                 avecRaison.addAll(lignes);
                 lignes = avecRaison;
             }
@@ -127,8 +124,6 @@ public final class MenuTapis extends Menu {
             String id = type.id();
             poser(caseMenu, objet, e -> miser((Player) e.getWhoClicked(), id, e.isRightClick()));
         }
-        poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.tapis.fermer.nom", Map.of()), List.of()),
-                e -> e.getWhoClicked().closeInventory());
     }
 
     /** L'en-tête seul : une seconde du décompte, ou un jeton d'un autre joueur. */
@@ -270,7 +265,7 @@ public final class MenuTapis extends Menu {
         }
         String cle = refus == Refus.CAISSE ? "menus.tapis.refus-caisse" : refus.cle();
         this.typeRefuse = typeId;
-        this.raison = this.plugin.messages().texte(cle, Map.of("mise", Prix.ecrire(jeton(tour()))));
+        this.raison = this.plugin.messages().texteCoupe(cle, Map.of("mise", Prix.ecrire(jeton(tour()))), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(cliqueur, "refus");
     }
@@ -284,7 +279,7 @@ public final class MenuTapis extends Menu {
         this.modele = maintenant.modele();
         this.profil = maintenant.profil();
         this.typeRefuse = typeId;
-        this.raison = this.plugin.messages().texte("menus.tapis.refus-reglages", Map.of());
+        this.raison = this.plugin.messages().texteCoupe("menus.tapis.refus-reglages", Map.of(), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(cliqueur, "refus");
     }

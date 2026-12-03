@@ -1,52 +1,52 @@
 # ======================================================================== #
 # Menu d'une machine pour qui la gère : le chef de l'île et les membres qui ont le droit d'île « Gérer le casino »
 # (clic droit sur la machine). Les textes sont dans messages.yml (menus.proprietaire). Cases de 0 (en haut à gauche)
-# à 26 (en bas à droite). Un interrupteur prend la couleur de son état : objet-active quand l'option marche,
-# objet-eteint sinon. Le bouton de la prochaine étape (la caisse tant qu'elle ne couvre pas la machine, puis l'ouverture) brille.
+# à lignes * 9 - 1 (en bas à droite). La vitre du fond fait le tour du menu, celle d'accent se pose sur cases-accents
+# (des numéros et des plages : « 3, 5, 10-11 »), les autres cases restent vides. Un interrupteur prend la couleur de son
+# état : objet-active quand l'option marche, objet-eteint sinon. Le bouton de la prochaine étape (la caisse tant qu'elle
+# ne couvre pas la machine, puis l'ouverture) brille.
 # ======================================================================== #
 
-lignes: 3
+lignes: 5
 fond: BLACK_STAINED_GLASS_PANE
+accent: GRAY_STAINED_GLASS_PANE
+cases-accents: "3, 5, 10, 11, 15, 16, 18, 26, 28, 34, 39, 41"
 
 boutons:
   # Fiche de la machine avec son nom, son jeu, sa mise et la caisse de l'île
   infos:
     case: 4
     objet: GOLD_INGOT
-  # Ouverte aux visiteurs ou fermée (fermée, c'est une simple décoration)
-  ouverture:
-    case: 11
-    objet-active: LIME_DYE
-    objet-eteint: RED_DYE
+  # Les quatre étapes pour mettre le casino en route, dans la fenêtre d'explication
+  aide:
+    case: 13
+    objet: KNOWLEDGE_BOOK
+  # Caisse de l'île, pour déposer ou retirer des SHCoins
+  caisse:
+    case: 20
+    objet: CHEST
   # Mise d'une partie, parmi machines.mises de config.yml
   mise:
-    case: 13
+    case: 22
     objet: GOLD_NUGGET
-  # Caisse de l'île, pour déposer ou retirer de la Monnaie
-  caisse:
-    case: 15
-    objet: CHEST
-  # Profil de jeu de la machine : un clic passe au suivant (machines à sous et roulettes ; rien pour le Pile ou Face)
+  # Ouverte aux visiteurs ou fermée (fermée, c'est une simple décoration)
+  ouverture:
+    case: 24
+    objet-active: LIME_DYE
+    objet-eteint: RED_DYE
+  # Parties de la machine sur 7 jours et depuis sa pose
+  stats:
+    case: 29
+    objet: BOOK
+  # Profil de jeu de la machine : un clic passe au suivant (machines à sous, Cascades et roulettes ; rien pour le Pile ou Face)
   profil:
-    case: 20
+    case: 31
     objet: COMPARATOR
   # Nom donné à la machine, montré sur son étiquette et dans ce menu
   nom:
-    case: 22
+    case: 33
     objet: NAME_TAG
-  # Parties de la machine sur 7 jours et depuis sa pose
-  stats:
-    case: 24
-    objet: BOOK
-  # Les quatre étapes pour mettre le casino en route, dans la fenêtre d'explication
-  aide:
-    case: 3
-    objet: KNOWLEDGE_BOOK
   # La boutique du casino : des décorations pour l'île
   boutique:
-    case: 5
+    case: 40
     objet: EMERALD
-  # Fermer le menu
-  fermer:
-    case: 26
-    objet: BARRIER

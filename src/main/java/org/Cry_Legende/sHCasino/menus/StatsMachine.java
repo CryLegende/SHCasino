@@ -42,10 +42,11 @@ public final class StatsMachine {
      * @param nom le nom d'un joueur (son identifiant à défaut)
      */
     public static List<Component> lignes(Messages messages, Bilan bilan, Function<UUID, String> nom) {
-        List<Component> lignes = new ArrayList<>();
+        List<Component> lignes = new ArrayList<>(messages.lignes("menus.proprietaire.stats.description", Map.of()));
         periode(lignes, messages, "menus.proprietaire.stats.entete-semaine", bilan.semaine(), nom);
+        lignes.add(Component.empty());
         periode(lignes, messages, "menus.proprietaire.stats.entete-pose", bilan.depuisLaPose(), nom);
-        lignes.add(messages.texte("menus.proprietaire.stats.pied", Map.of()));
+        lignes.addAll(messages.lignes("menus.proprietaire.stats.pied", Map.of()));
         return lignes;
     }
 

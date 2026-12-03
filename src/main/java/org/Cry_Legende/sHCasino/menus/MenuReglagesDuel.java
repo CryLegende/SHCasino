@@ -33,7 +33,7 @@ public final class MenuReglagesDuel extends Menu {
     private final Machine table;
     /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au clic suivant ; null sinon. */
     private String boutonRefuse;
-    private Component raison;
+    private List<Component> raison;
     /** Nombre de fois que le menu a été dessiné : dit si un clic l'a déjà redessiné. */
     private int dessins;
 
@@ -67,10 +67,7 @@ public final class MenuReglagesDuel extends Menu {
         Messages t = this.plugin.messages();
         Settings.PileOuFace duel = this.plugin.settings().pileOuFace();
         vider();
-        ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c);
         Map<String, String> nom = Map.of("nom", MenuProprietaire.nom(this.plugin, this.table));
         poser(c.caseDe("entete"), objetSimple(c.objet("entete", "objet"), t.texte("menus.reglages-pile-ou-face.entete.nom", nom),
                 t.lignes("menus.reglages-pile-ou-face.entete.description", nom)), null);
@@ -100,8 +97,6 @@ public final class MenuReglagesDuel extends Menu {
                 e -> basculerCaisse((Player) e.getWhoClicked(), caisse));
         poser(c.caseDe("retour"), objetSimple(c.objet("retour", "objet"), t.texte("menus.reglages-pile-ou-face.retour.nom", Map.of()),
                 List.of()), e -> retourAuMenu((Player) e.getWhoClicked()));
-        poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.reglages-pile-ou-face.fermer.nom", Map.of()),
-                List.of()), e -> e.getWhoClicked().closeInventory());
     }
 
     private List<Component> avecRaison(String bouton, List<Component> lignes) {
@@ -109,7 +104,7 @@ public final class MenuReglagesDuel extends Menu {
             return lignes;
         }
         List<Component> toutes = new ArrayList<>(lignes.size() + 1);
-        toutes.add(this.raison);
+        toutes.addAll(this.raison);
         toutes.addAll(lignes);
         return toutes;
     }
@@ -196,7 +191,7 @@ public final class MenuReglagesDuel extends Menu {
             return;
         }
         this.boutonRefuse = bouton;
-        this.raison = this.plugin.messages().texte(cle, Map.of());
+        this.raison = this.plugin.messages().texteCoupe(cle, Map.of(), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(joueur, "refus");
     }

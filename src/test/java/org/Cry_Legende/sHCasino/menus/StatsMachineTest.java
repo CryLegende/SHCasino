@@ -42,7 +42,7 @@ class StatsMachineTest {
         Lectures.Statistiques pose = new Lectures.Statistiques(40, 4_000_000, 80_000, 4_500_000, 6, null);
         String texte = plat(StatsMachine.lignes(messages, new StatsMachine.Bilan(semaine, pose), id -> "Nina"));
         for (String attendu : List.of("7 derniers jours", "Depuis la pose", "12 parties", "10 000", "4 000", "+5 800", "2 500",
-                "Nina", "40 parties", "-5 800", "Aucun gain", "Clic pour relire")) {
+                "Nina", "40 parties", "-5 800", "Aucun gain", "Cliquez pour les relire")) {
             assertTrue(texte.contains(attendu), attendu + " dans\n" + texte);
         }
         assertFalse(texte.contains("{") || texte.contains(" : "), texte);
@@ -53,7 +53,7 @@ class StatsMachineTest {
         Lectures.Statistiques une = new Lectures.Statistiques(1, 100_000, 2_000, 0, 1, null);
         String texte = plat(StatsMachine.lignes(messages, new StatsMachine.Bilan(rien, une), id -> null));
         assertTrue(texte.contains("Aucune partie"), texte);
-        assertTrue(texte.contains("1 partie ") && !texte.contains("1 parties"), texte);
+        assertTrue(texte.contains("1 partie,") && !texte.contains("1 parties"), texte);
         assertEquals(1, texte.split("Aucune partie", -1).length - 1);
     }
 
@@ -69,7 +69,7 @@ class StatsMachineTest {
             assertFalse(texte.contains("{") || texte.contains(" : "), cle + " : " + texte);
         }
         assertEquals(3, messages.liste("dialogue.nom.titre").size());
-        assertEquals("&7Prudente &8• &7rend &a95,2 % &8• &7gagne 1 partie sur &e4", messages.brut(
+        assertEquals("&8• &7Prudente, rend &a95,2 %&7, gagne 1 partie sur &e4", messages.brut(
                 "menus.proprietaire.profil.ligne", java.util.Map.of("profil", "Prudente", "retour", "95,2 %", "sur", "4")));
     }
 }

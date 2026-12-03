@@ -133,11 +133,11 @@ class JeuCascadeTest {
             assertTrue(ligne.contains("7 billes") && ligne.contains("misé 35 000"), ligne);
             assertFalse(ligne.contains("{") || ligne.contains("}"), ligne);
         }
-        assertTrue(plat(m.texte("resultat-rafale.gagne.sous-titre", v)).contains("+31 200 Monnaie (/money)"));
-        assertTrue(plat(m.texte("resultat-rafale.rendu.sous-titre", v)).contains("+31 200 Monnaie rendus"));
+        assertTrue(plat(m.texte("resultat-rafale.gagne.sous-titre", v)).contains("+31 200 SHCoins (/money)"));
+        assertTrue(plat(m.texte("resultat-rafale.rendu.sous-titre", v)).contains("+31 200 SHCoins rendus"));
         assertTrue(plat(m.texte("resultat-rafale.perdu.sous-titre", v)).contains("perdu"));
-        assertTrue(plat(m.chat("succes.cascade-rafale-gagnee", v)).contains("+31 200 Monnaie (/money)"), "comme les autres lignes de gain");
-        assertTrue(plat(m.chat("succes.cascade-rafale-rendue", v)).contains("+31 200 Monnaie rendus (/money)"));
+        assertTrue(plat(m.chat("succes.cascade-rafale-gagnee", v)).contains("+31 200 SHCoins (/money)"), "comme les autres lignes de gain");
+        assertTrue(plat(m.chat("succes.cascade-rafale-rendue", v)).contains("+31 200 SHCoins rendus (/money)"));
         assertTrue(plat(m.chat("alerte.cascade-rafale-garde", v)).contains("dont 5 000 gardés pour vous"));
         assertEquals("", plat(m.chat("info.cascade-rafale-perdue", v)), "livrée muette : la perte se lit sous le viseur");
     }
@@ -176,7 +176,7 @@ class JeuCascadeTest {
 
     @Test void leChatDitLeGainVerseOuLaPartRenduEtGardeSiLeVersementEchoue() throws Exception {
         Messages m = messages();
-        assertTrue(plat(m.chat("succes.cascade-gagnee", VARIABLES)).contains("+2 000 Monnaie"));
+        assertTrue(plat(m.chat("succes.cascade-gagnee", VARIABLES)).contains("+2 000 SHCoins"));
         assertTrue(plat(m.chat("succes.cascade-rendue", VARIABLES)).contains("rendus sur 5 000"));
         assertTrue(plat(m.chat("alerte.cascade-gain-garde", VARIABLES)).contains("prochaine connexion"));
         assertEquals("", plat(m.chat("info.cascade-perdue", VARIABLES)), "livrée muette : la perte se lit sous le viseur");

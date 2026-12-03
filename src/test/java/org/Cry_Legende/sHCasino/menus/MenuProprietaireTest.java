@@ -68,17 +68,17 @@ class MenuProprietaireTest {
         Caisse pile = new Caisse(ILE, seuil), juste = new Caisse(ILE, seuil - 1);
 
         Component assez = MenuProprietaire.couverture(messages, pile, mise, max);
-        assertEquals("Il faut 25 000 en caisse pour une mise de 5 000", plat(assez));
+        assertEquals("Il faut 25 000 SHCoins pour une mise de 5 000", plat(assez));
         assertTrue(Etiquette.couverte(pile, mise, max));
         assertFalse(rouge(assez), "au seuil, la machine joue : pas de rouge");
 
         Component manque = MenuProprietaire.couverture(messages, juste, mise, max);
-        assertEquals("Il faut 25 000 en caisse pour une mise de 5 000", plat(manque));
+        assertEquals("Il faut 25 000 SHCoins pour une mise de 5 000", plat(manque));
         assertFalse(Etiquette.couverte(juste, mise, max));
         assertTrue(rouge(manque), "un centime dessous : rouge, comme « Caisse vide »");
 
         assertTrue(rouge(MenuProprietaire.couverture(messages, null, mise, max)), "une île sans caisse : rouge");
-        assertTrue(plat(MenuProprietaire.couverture(messages, pile, 100_000_000, 1_000)).startsWith("Il faut 10 000 000 en caisse"),
+        assertTrue(plat(MenuProprietaire.couverture(messages, pile, 100_000_000, 1_000)).startsWith("Il faut 10 000 000 SHCoins"),
                 "les milliers groupés par une espace");
     }
 
@@ -101,11 +101,11 @@ class MenuProprietaireTest {
         long jeton = 500_000;
 
         Component assez = MenuProprietaire.couvertureRoulette(messages, new Caisse(ILE, 36 * jeton), jeton, europeenne);
-        assertEquals("Il faut 180 000 en caisse pour un jeton sur Zéro", plat(assez));
+        assertEquals("Il faut 180 000 SHCoins pour un jeton sur Zéro", plat(assez));
         assertFalse(rouge(assez), "au seuil, le jeton passe");
 
         Component manque = MenuProprietaire.couvertureRoulette(messages, new Caisse(ILE, 36 * jeton - 1), jeton, europeenne);
-        assertEquals("Il faut 180 000 en caisse pour un jeton sur Zéro", plat(manque));
+        assertEquals("Il faut 180 000 SHCoins pour un jeton sur Zéro", plat(manque));
         assertTrue(rouge(manque), "un centime dessous : rouge");
         assertTrue(rouge(MenuProprietaire.couvertureRoulette(messages, null, jeton, europeenne)), "une île sans caisse : rouge");
     }

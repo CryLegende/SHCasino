@@ -144,7 +144,7 @@ class BoutiqueTest {
 
     private void rienNEstPris(Refus attendu, Boutique.Issue issue) {
         assertEquals(attendu, issue.refus());
-        assertEquals(1_200_000_000L, comptes.soldes.get(NINA), "la Monnaie est intacte");
+        assertEquals(1_200_000_000L, comptes.soldes.get(NINA), "la SHCoins est intacte");
         assertEquals(3, nina.eclats, "les éclats sont intacts");
         assertEquals(OptionalLong.of(600), nina.points);
         assertTrue(console.lancees.isEmpty(), "aucune commande lancée : " + console.lancees);
@@ -318,11 +318,11 @@ class BoutiqueTest {
     }
 
     @Test void uneLectureDePointsQuiLeveApresLesPaiementsRendToutDeSuite() {
-        // la vérification lit les points une fois ; la lecture d'avant la commande, après la Monnaie et les éclats pris, lève
+        // la vérification lit les points une fois ; la lecture d'avant la commande, après la SHCoins et les éclats pris, lève
         nina.lecturesAvantPanne = 1;
         Boutique.Issue issue = boutique.acheter(nina, MODELE);
         assertEquals(Refus.PAIEMENT, issue.refus());
-        assertEquals(1_200_000_000L, comptes.soldes.get(NINA), "la Monnaie est rendue");
+        assertEquals(1_200_000_000L, comptes.soldes.get(NINA), "la SHCoins est rendue");
         assertEquals(3, nina.eclats, "les éclats sont rendus");
         assertTrue(console.lancees.isEmpty(), "ni points retirés ni décoration donnée");
         assertTrue(ecrites.isEmpty());

@@ -52,7 +52,7 @@ class FicheGainsTest {
         assertEquals("minecraft:diamond", f.entrees().get(0).objet());
         for (FicheGains.Entree e : f.entrees()) {
             String texte = plat(e.nom()) + plat(e.description());
-            assertTrue(texte.contains("1 sur "), texte);
+            assertTrue(texte.contains("1 partie sur "), texte);
             assertFalse(texte.contains("{") || texte.contains(" : "), texte);
         }
         assertTrue(f.entrees().stream().anyMatch(e -> plat(e.description()).contains("troisième différent")));
@@ -90,18 +90,20 @@ class FicheGainsTest {
         assertEquals("à l'instant", FicheGains.ilYA(m, -5));
         assertTrue(plat(FicheGains.dernieres(m, List.of(), 0)).contains("Aucun gain"));
         String lignes = plat(FicheGains.dernieres(m, List.of(new Gagnants.Gain("LAPRAI", 25_000_000L, 0)), 3 * 60_000L));
-        assertEquals("LAPRAI +250 000 • il y a 3 min", lignes);
+        assertEquals("\n• LAPRAI +250 000 SHCoins • il y a 3 min", lignes);
     }
 
     @Test void leFichierDesGainsSeLitEtRefuseLesPlagesFausses() throws Exception {
         ConfigGains c = contenu.gains();
-        assertEquals(27, c.casesLignes().size());
-        assertEquals(9, c.casesLignes().get(0));
-        assertEquals(35, c.casesLignes().get(26));
+        assertEquals(21, c.casesLignes().size());
+        assertEquals(10, c.casesLignes().get(0));
+        assertEquals(List.of(10, 11, 12, 13, 14, 15, 16), c.casesLignes().subList(0, 7));
+        assertEquals(19, c.casesLignes().get(7));
+        assertEquals(34, c.casesLignes().get(20));
         String livre = new String(ContenuTest.jar(ConfigGains.FICHIER).readAllBytes(), StandardCharsets.UTF_8);
         for (String faux : List.of("\"9-45\"", "\"20-40\"", "\"abc\"", "\"35-9\"")) {
             YamlConfiguration y = new YamlConfiguration();
-            y.loadFromString(livre.replace("\"9-35\"", faux));
+            y.loadFromString(livre.replace("\"10-16, 19-25, 28-34\"", faux));
             IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ConfigGains.lire(y), faux);
             assertTrue(e.getMessage().contains("cases-lignes"), e.getMessage());
         }
@@ -109,7 +111,7 @@ class FicheGainsTest {
 
     @Test void lesTextesDeLaFicheSontLivres() {
         for (String cle : List.of("menus.gains.titre", "menus.gains.entete.nom", "menus.gains.dernieres.nom", "menus.gains.precedent.nom",
-                "menus.gains.suivant.nom", "menus.gains.fermer.nom", "menus.gains.liaison-symboles")) {
+                "menus.gains.suivant.nom", "menus.gains.boutique.nom", "menus.gains.liaison-symboles")) {
             assertFalse(contenu.messages().brut(cle, Map.of("nom", "X", "page", "1", "pages", "2")).isEmpty(), cle);
         }
     }
@@ -129,11 +131,11 @@ class FicheGainsTest {
         assertEquals(List.of("Bac 1 • ×11", "Bac 2 • ×3", "Bac 3 • ×1,2", "Bac 4 • ×0,7", "Bac 5 • ×0,4", "Bac 6 • ×0,7", "Bac 7 • ×1,2",
                 "Bac 8 • ×3", "Bac 9 • ×11"), noms);
         List<String> chances = f.entrees().stream().map(e -> plat(e.description())).toList();
-        assertTrue(chances.get(0).contains("0,39 %") && chances.get(0).contains("1 sur 256"), chances.get(0));
-        assertTrue(chances.get(1).contains("3,13 %") && chances.get(1).contains("1 sur 32"), chances.get(1));
+        assertTrue(chances.get(0).contains("0,39 %") && chances.get(0).contains("1 bille sur 256"), chances.get(0));
+        assertTrue(chances.get(1).contains("3,13 %") && chances.get(1).contains("1 bille sur 32"), chances.get(1));
         assertTrue(chances.get(2).contains("10,94 %"), chances.get(2));
         assertTrue(chances.get(3).contains("21,88 %"), chances.get(3));
-        assertTrue(chances.get(4).contains("27,34 %") && chances.get(4).contains("1 sur 4"), chances.get(4));
+        assertTrue(chances.get(4).contains("27,34 %") && chances.get(4).contains("1 bille sur 4"), chances.get(4));
         assertEquals(chances.get(0), chances.get(8), "les bacs se répondent de part et d'autre du centre");
         assertEquals(chances.get(3), chances.get(5));
     }
@@ -151,7 +153,7 @@ class FicheGainsTest {
         FicheGains.Fiche f = FicheGains.cascade(contenu.messages(), contenu.profilsCascade().get("risquee"), objetsCascade(contenu));
         String entete = plat(f.description());
         assertTrue(entete.contains("Rend 95 %"), entete);
-        assertTrue(entete.contains("1 partie sur 3 rend au moins la mise"), entete);
+        assertTrue(entete.contains("1 bille sur 3 rend au moins la mise"), entete);
         assertTrue(entete.contains("Plus gros gain ×27"), entete);
         assertTrue(plat(f.nom()).contains("Risquée"), plat(f.nom()));
         String tout = f.entrees().stream().map(e -> plat(e.nom()) + " " + plat(e.description())).reduce("", (a, b) -> a + "\n" + b);

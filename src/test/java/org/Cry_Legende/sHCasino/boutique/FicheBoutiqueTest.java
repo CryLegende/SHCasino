@@ -22,7 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Ce que la boutique écrit : le prix en vert ou en rouge, le temps avant le prochain achat, le texte de chaque refus. */
+/** Ce que la boutique écrit : le prix en vert ou en rouge, sans ce que le joueur a ni ce qui lui manque, le temps avant le
+ * prochain achat, le texte de chaque refus. */
 class FicheBoutiqueTest {
 
     static final long MINUTE = 60_000L, HEURE = 60 * MINUTE, JOUR = 24 * HEURE;
@@ -48,61 +49,65 @@ class FicheBoutiqueTest {
 
     // ---- le prix ----
 
-    @Test void unPaiementQuiSuffitSeLitEnVertAvecCeQueLeJoueurA() {
+    @Test void unPaiementQuiSuffitSeLitEnVertSansCeQueLeJoueurA() {
         List<Component> lignes = FicheBoutique.prix(m, PRIX, new PrixBoutique.Possession(1_200_000_000L, OptionalLong.of(800), 5));
         assertEquals(3, lignes.size());
-        assertEquals("10 000 000 Monnaie • vous en avez 12 000 000", plat(lignes.get(0)));
-        assertEquals("500 points de métier • vous en avez 800", plat(lignes.get(1)));
-        assertEquals("3 éclats d'écho • vous en avez 5", plat(lignes.get(2)));
+        assertEquals("• 10 000 000 SHCoins", plat(lignes.get(0)));
+        assertEquals("• 500 JobsPoints ☀", plat(lignes.get(1)));
+        assertEquals("• 3 éclats d'écho", plat(lignes.get(2)));
         for (Component ligne : lignes) {
-            assertTrue(codes(ligne).startsWith("&a"), codes(ligne));
+            assertTrue(codes(ligne).contains("&a"), codes(ligne));
             assertFalse(codes(ligne).contains("&c"), codes(ligne));
         }
     }
 
-    @Test void unPaiementQuiManqueSeLitEnRougeAvecCeQuiManque() {
+    @Test void unPaiementQuiManqueSeLitEnRougeSansCeQuiManque() {
         List<Component> lignes = FicheBoutique.prix(m, PRIX, new PrixBoutique.Possession(1_200_000_000L, OptionalLong.of(120), 1));
-        assertTrue(codes(lignes.get(0)).startsWith("&a"));
-        assertEquals("500 points de métier • vous en avez 120 • il manque 380", plat(lignes.get(1)));
-        assertEquals("3 éclats d'écho • vous en avez 1 • il manque 2", plat(lignes.get(2)));
-        assertTrue(codes(lignes.get(1)).startsWith("&c"), codes(lignes.get(1)));
-        assertTrue(codes(lignes.get(2)).startsWith("&c"), codes(lignes.get(2)));
+        assertTrue(codes(lignes.get(0)).contains("&a"));
+        assertEquals("• 500 JobsPoints ☀", plat(lignes.get(1)));
+        assertEquals("• 3 éclats d'écho", plat(lignes.get(2)));
+        assertTrue(codes(lignes.get(1)).contains("&c"), codes(lignes.get(1)));
+        assertTrue(codes(lignes.get(2)).contains("&c"), codes(lignes.get(2)));
     }
 
     @Test void lesUnitesSAccordentAuPrix() {
         PrixBoutique un = new PrixBoutique(0, 1, 1);
         List<Component> lignes = FicheBoutique.prix(m, un, new PrixBoutique.Possession(0, OptionalLong.of(0), 0));
-        assertEquals("1 point de métier • vous en avez 0 • il manque 1", plat(lignes.get(0)));
-        assertEquals("1 éclat d'écho • vous en avez 0 • il manque 1", plat(lignes.get(1)));
+        assertEquals("• 1 JobsPoint ☀", plat(lignes.get(0)));
+        assertEquals("• 1 éclat d'écho", plat(lignes.get(1)));
     }
 
-    @Test void desPointsIllisiblesSeDisentEnRougeSansChiffreDeManque() {
+    @Test void desPointsIllisiblesSeDisentEnRouge() {
         List<Component> lignes = FicheBoutique.prix(m, new PrixBoutique(0, 500, 0), new PrixBoutique.Possession(0, OptionalLong.empty(), 0));
         assertEquals(1, lignes.size());
-        assertEquals("500 points de métier • vos points ne se lisent pas", plat(lignes.get(0)));
-        assertTrue(codes(lignes.get(0)).startsWith("&c"));
+        assertEquals("• 500 JobsPoints ☀", plat(lignes.get(0)));
+        assertTrue(codes(lignes.get(0)).contains("&c"));
     }
 
     @Test void unPrixSansPaiementNAPasDeLignesNiDeTitreDePrix() {
         assertTrue(FicheBoutique.prix(m, new PrixBoutique(0, 0, 0), new PrixBoutique.Possession(0, OptionalLong.empty(), 0)).isEmpty());
         List<String> article = FicheBoutique.article(m, "casino_pile_ou_face", new PrixBoutique(0, 0, 0),
                 new PrixBoutique.Possession(0, OptionalLong.empty(), 0)).stream().map(FicheBoutiqueTest::plat).toList();
-        assertFalse(article.contains("Prix"), article.toString());
+        assertFalse(article.contains("Coûte"), article.toString());
     }
 
     @Test void unArticleDitCeQueCEstLePrixPuisDeCliquer() {
         List<String> lignes = FicheBoutique.article(m, "casino_pile_ou_face", PRIX,
                 new PrixBoutique.Possession(1_200_000_000L, OptionalLong.of(800), 5)).stream().map(FicheBoutiqueTest::plat).toList();
-        assertEquals("Table de duel, deux joueurs misent sur Pile ou sur Face.", lignes.get(0));
-        assertTrue(lignes.contains("Prix"), lignes.toString());
-        assertEquals("Clic pour acheter", lignes.get(lignes.size() - 1));
+        assertEquals("", lignes.get(0));
+        assertEquals("« Table de duel, deux joueurs", lignes.get(1));
+        assertEquals("misent sur Pile ou sur Face. »", lignes.get(2));
+        assertEquals(List.of("", "Coûte", "• 10 000 000 SHCoins", "• 500 JobsPoints ☀", "• 3 éclats d'écho", ""),
+                lignes.subList(3, 9));
+        assertEquals("(( Cliquez pour l'acheter ))", lignes.get(lignes.size() - 1));
+        assertFalse(lignes.stream().anyMatch(l -> l.contains("vous en avez") || l.contains("manque")), lignes.toString());
     }
 
-    @Test void chaqueModeleDuCasinoALeNomEtLaDescriptionDUneLigneDansLeFichierLivre() {
+    @Test void chaqueModeleDuCasinoALeNomEtLaDescriptionDansLeFichierLivre() {
         for (String modele : List.of("casino_machine_classique", "casino_machine_compacte", "casino_table_roulette", "casino_roulette_seule",
                 "casino_pile_ou_face", "casino_cascade_a", "casino_cascade_b")) {
             assertNotEquals(modele, FicheBoutique.nom(m, modele));
-            assertFalse(m.brut("menus.boutique.articles." + modele, Map.of()).isEmpty(), modele);
+            assertFalse(m.lignes("menus.boutique.articles." + modele, Map.of()).isEmpty(), modele);
         }
         assertEquals("casino_inconnu", FicheBoutique.nom(m, "casino_inconnu"));
     }
@@ -156,9 +161,9 @@ class FicheBoutiqueTest {
     @Test void unRefusDePaiementDitCeQuiManqueAuSingulierOuAuPluriel() {
         assertEquals("Il vous manque 2 éclats d'écho.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.ECLATS, 0, 2), 0, 1)));
         assertEquals("Il vous manque 1 éclat d'écho.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.ECLATS, 0, 1), 0, 1)));
-        assertEquals("Il vous manque 380 points de métier.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.POINTS, 0, 380), 0, 1)));
-        assertEquals("Il vous manque 1 point de métier.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.POINTS, 0, 1), 0, 1)));
-        assertEquals("Il vous manque 2 500 Monnaie.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.ARGENT, 0, 250_000), 0, 1)));
+        assertEquals("Il vous manque 380 JobsPoints ☀.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.POINTS, 0, 380), 0, 1)));
+        assertEquals("Il vous manque 1 JobsPoint ☀.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.POINTS, 0, 1), 0, 1)));
+        assertEquals("Il vous manque 2 500 SHCoins.", plat(FicheBoutique.refus(m, new Boutique.Issue(Refus.ARGENT, 0, 250_000), 0, 1)));
     }
 
     @Test void unAchatPermisNAPasDeTexteDeRefus() {

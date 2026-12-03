@@ -55,8 +55,7 @@ public final class MenuProprietaire extends Menu {
     /** Disposition du menu (cases, objets), dans le dossier du plugin ; les textes sont dans messages.yml. */
     public static final String FICHIER = "menus/proprietaire.yml";
     /** Les boutons que le fichier doit écrire. */
-    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "profil", "nom", "stats", "aide", "boutique",
-            "fermer");
+    public static final List<String> BOUTONS = List.of("infos", "ouverture", "mise", "caisse", "profil", "nom", "stats", "aide", "boutique");
 
     /** Un code de couleur ou de style écrit par un joueur (&a, &l, &#12ab34, §k…). */
     private static final Pattern CODE_COULEUR = Pattern.compile("(?i)[&§](?:#[0-9a-f]{6}|[0-9a-fk-orx])");
@@ -67,7 +66,7 @@ public final class MenuProprietaire extends Menu {
     private final Machine machine;
     /** Le bouton dont le dernier clic a été refusé, et la raison qu'il montre jusqu'au clic suivant dans le menu ; null sinon. */
     private String boutonRefuse;
-    private Component raison;
+    private List<Component> raison;
     /** Nombre de fois que le menu a été dessiné : dit si un clic l'a déjà redessiné. */
     private int dessins;
     /** Celui qui regarde le menu : les statistiques lues sur un autre fil s'y dessinent à leur retour. */
@@ -135,10 +134,7 @@ public final class MenuProprietaire extends Menu {
         Messages t = this.plugin.messages();
         Map<String, String> v = variables();
         vider();
-        ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c);
         boolean ouverte = this.machine.ouverte();
         // ce qu'il reste à faire pour que la machine joue : remplir la caisse, puis l'ouvrir
         EtapeSuivante etape = EtapeSuivante.de(caisseCouverte(), ouverte);
@@ -177,8 +173,6 @@ public final class MenuProprietaire extends Menu {
                 t.lignes("menus.proprietaire.aide.description", v)), e -> aide((Player) e.getWhoClicked()));
         poser(c.caseDe("boutique"), objetSimple(c.objet("boutique", "objet"), t.texte("menus.proprietaire.boutique.nom", v),
                 t.lignes("menus.proprietaire.boutique.description", v)), e -> boutique((Player) e.getWhoClicked()));
-        poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.proprietaire.fermer.nom", v), List.of()),
-                e -> e.getWhoClicked().closeInventory());
     }
 
     /** Les lignes d'un bouton, précédées de « Étape suivante » quand c'est lui qui est à faire. */
@@ -335,7 +329,7 @@ public final class MenuProprietaire extends Menu {
 
     /**
      * La description du bouton du profil : une ligne par profil permis, avec ce qu'il rend aux joueurs et, pour une machine à
-     * sous, une partie gagnante sur combien ; le profil de la machine est marqué.
+     * sous, une partie gagnante sur combien ; le profil de la machine est marqué. Le pied (ce que fait le clic) vient après.
      */
     private List<Component> descriptionProfil(List<String> permis) {
         Messages t = this.plugin.messages();
@@ -366,6 +360,7 @@ public final class MenuProprietaire extends Menu {
                     + (id.equals(this.machine.profil()) ? "-actuel" : "");
             lignes.add(t.texte(cle, Map.of("profil", nom, "retour", Etiquette.pourcent(retour), "sur", sur, "max", max)));
         }
+        lignes.addAll(t.lignes("menus.proprietaire.profil.pied", variables()));
         return lignes;
     }
 
@@ -468,7 +463,7 @@ public final class MenuProprietaire extends Menu {
             return lignes;
         }
         List<Component> toutes = new ArrayList<>(lignes.size() + 1);
-        toutes.add(this.raison);
+        toutes.addAll(this.raison);
         toutes.addAll(lignes);
         return toutes;
     }
@@ -486,8 +481,8 @@ public final class MenuProprietaire extends Menu {
     }
 
     /**
-     * La description du bouton de la caisse, avec sous sa première ligne (« Disponible ») ce que la caisse doit avoir pour
-     * que cette machine à sous joue à sa mise, ou pour qu'un jeton se pose sur cette roulette.
+     * La description du bouton de la caisse, puis ce que la caisse doit avoir pour que cette machine joue à sa mise, ou pour
+     * qu'un jeton se pose sur cette roulette, puis le pied (ce que fait le clic).
      */
     private List<Component> descriptionCaisse(List<Component> lignes) {
         Component couverture = null;
@@ -511,11 +506,11 @@ public final class MenuProprietaire extends Menu {
             String ligne = this.plugin.messages().brut("menus.proprietaire.caisse.commission-pile-ou-face", Map.of());
             couverture = ligne.isEmpty() ? null : this.plugin.messages().texte("menus.proprietaire.caisse.commission-pile-ou-face", Map.of());
         }
-        if (couverture == null) {
-            return lignes;
-        }
         List<Component> toutes = new ArrayList<>(lignes);
-        toutes.add(Math.min(1, toutes.size()), couverture);
+        if (couverture != null) {
+            toutes.add(couverture);
+        }
+        toutes.addAll(this.plugin.messages().lignes("menus.proprietaire.caisse.pied", variables()));
         return toutes;
     }
 
@@ -648,8 +643,8 @@ public final class MenuProprietaire extends Menu {
             return;
         }
         this.boutonRefuse = bouton;
-        this.raison = this.plugin.messages().texte(cle, Map.of("ouvertes", String.valueOf(issue.ouvertes()),
-                "max", String.valueOf(issue.max())));
+        this.raison = this.plugin.messages().texteCoupe(cle, Map.of("ouvertes", String.valueOf(issue.ouvertes()),
+                "max", String.valueOf(issue.max())), Messages.LARGEUR_INFOBULLE);
         dessiner();
         this.plugin.sons().jouer(joueur, "refus");
     }

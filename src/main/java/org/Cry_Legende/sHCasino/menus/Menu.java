@@ -58,6 +58,34 @@ public abstract class Menu implements InventoryHolder {
         this.actions.clear();
     }
 
+    /**
+     * Le cadre des menus du serveur : la vitre du fond sur tout le tour du menu, celle d'accent sur ses cases d'accent, le
+     * reste vide. Les boutons posés ensuite recouvrent les vitres de leur case. Les vitres n'ont pas d'infobulle.
+     */
+    protected void poserCadre(ConfigMenu config) {
+        ItemStack bord = vitre(config.fond());
+        int lignes = config.lignes();
+        for (int i = 0; i < lignes * 9; i++) {
+            int ligne = i / 9;
+            int colonne = i % 9;
+            if (ligne == 0 || ligne == lignes - 1 || colonne == 0 || colonne == 8) {
+                poser(i, bord, null);
+            }
+        }
+        ItemStack accent = vitre(config.accent());
+        for (int i : config.casesAccents()) {
+            poser(i, accent, null);
+        }
+    }
+
+    /** Une vitre de décor : sans nom ni infobulle. */
+    public static ItemStack vitre(org.bukkit.Material materiau) {
+        ItemStack vitre = ItemStack.of(materiau);
+        vitre.setData(io.papermc.paper.datacomponent.DataComponentTypes.TOOLTIP_DISPLAY,
+                io.papermc.paper.datacomponent.item.TooltipDisplay.tooltipDisplay().hideTooltip(true).build());
+        return vitre;
+    }
+
     /** Une liste montre 4 lignes de contenu, une ligne de vitre, puis la ligne des boutons. */
     public static final int PAR_PAGE = 36;
 

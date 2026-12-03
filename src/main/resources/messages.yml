@@ -57,24 +57,24 @@ succes:
   depuis-banque: "&7Caisse remplie de &a{montant} &7depuis la banque de l'île, elle contient &e{solde}&7."
   vers-banque: "&a{montant} &7versés dans la banque de l'île, la caisse contient &e{solde}&7."
   # {montant} = ce qui lui est versé
-  retrait: "&7Retiré de la caisse &8• &a+{montant} Monnaie &7(/money)"
+  retrait: "&7Retiré de la caisse &8• &a+{montant} SHCoins &7(/money)"
   # Fin d'une partie gagnée, une fois le gain versé. {symboles} = les trois symboles, {multiplicateur} = le multiple de la
   # mise, {gain} = ce qui est versé
-  partie-gagnee: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+  partie-gagnee: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   # Fin d'une manche de roulette gagnée, une fois le gain versé. {numero} = le numéro sorti et sa couleur, {gain} = ce qui est versé
-  manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
+  manche-gagnee: "&7Le &f{numero} &7sort &8• &a+{gain} SHCoins &7(/money)"
   # Duel gagné, une fois le gain versé. {cote} = le côté sorti, {adversaire} = le perdant, {gain} = ce qui est versé
-  duel-gagne: "&f{cote} &7sort, vous gagnez contre &f{adversaire} &8• &a+{gain} Monnaie &7(/money)"
+  duel-gagne: "&f{cote} &7sort, vous gagnez contre &f{adversaire} &8• &a+{gain} SHCoins &7(/money)"
   # Fin d'une Cascade, une fois le gain versé. {bac} = le bac où la bille est tombée (de 1 à 9), {multiplicateur} = son multiple de
   # la mise, {gain} = ce qui est versé, {mise}. cascade-gagnee quand le gain atteint la mise, cascade-rendue quand le bac n'en rend
   # qu'une part
-  cascade-gagnee: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
-  cascade-rendue: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus sur {mise} (/money)"
+  cascade-gagnee: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
+  cascade-rendue: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} SHCoins &7rendus sur {mise} (/money)"
   # Fin d'une rafale de billes (cascade.rafale), une seule ligne pour toutes les billes. {billes} = leur nombre, {mise} = ce
   # qu'elles ont coûté en tout, {gain} = ce qu'elles rendent en tout. cascade-rafale-gagnee quand le total atteint la mise
   # misée, cascade-rafale-rendue quand il n'en rend qu'une part
-  cascade-rafale-gagnee: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} Monnaie &7(/money)"
-  cascade-rafale-rendue: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} Monnaie &7rendus (/money)"
+  cascade-rafale-gagnee: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} SHCoins &7(/money)"
+  cascade-rafale-rendue: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} SHCoins &7rendus (/money)"
   # Une décoration achetée dans la boutique du casino. {nom} = son nom
   boutique-achat: "&7La décoration &f{nom} &7est dans votre inventaire."
   # /shcasino accueil. {joueur}
@@ -111,7 +111,7 @@ info:
   partie-perdue: ""
   # Aux joueurs présents sur l'île quand quelqu'un y fait un gros gain. {joueur} = le gagnant, {gain} = son gain,
   # {multiplicateur} = le multiple de la mise, {machine} = le nom de la machine
-  gros-gain-ile: "&e{joueur} &7gagne &a{gain} Monnaie &7sur &f{machine} &8• &7×{multiplicateur}"
+  gros-gain-ile: "&e{joueur} &7gagne &a{gain} SHCoins &7sur &f{machine} &8• &7×{multiplicateur}"
   # Fin d'une manche de roulette perdue (vide = rien dans le chat, le résultat se lit sous le viseur). {numero}
   manche-perdue: ""
   # Fin d'une Cascade qui ne rend rien (un bac à ×0), même principe. {bac}, {multiplicateur}, {mise}
@@ -119,16 +119,16 @@ info:
   # Fin d'une rafale de billes qui ne rend rien, même principe. {billes}, {mise}
   cascade-rafale-perdue: ""
   # Manche annulée (table fermée ou cassée, île supprimée, plugin arrêté) : les jetons reviennent. {montant} = ce qui est versé
-  jetons-rendus: "&7Manche annulée, vos jetons vous sont rendus &8• &a+{montant} Monnaie &7(/money)"
+  jetons-rendus: "&7Manche annulée, vos jetons vous sont rendus &8• &a+{montant} SHCoins &7(/money)"
   # Pile ou Face. Duel ouvert : {cote} = son côté, {mise}, {secondes} = le temps laissé à un adversaire
-  duel-ouvert: "&7Duel ouvert sur &f{cote} &7pour &e{mise} Monnaie&7, un adversaire a &e{secondes} s &7pour le relever."
+  duel-ouvert: "&7Duel ouvert sur &f{cote} &7pour &e{mise} SHCoins&7, un adversaire a &e{secondes} s &7pour le relever."
   # Duel perdu (vide = rien dans le chat, le résultat se lit sous le viseur). {cote}, {adversaire}
   duel-perdu: ""
   # La mise d'un duel revient. {montant} = ce qui est versé
-  duel-expire: "&7Personne n'a relevé votre défi, votre mise vous revient &8• &a+{montant} Monnaie &7(/money)"
-  duel-annule: "&7Duel annulé, votre mise vous revient &8• &a+{montant} Monnaie &7(/money)"
+  duel-expire: "&7Personne n'a relevé votre défi, votre mise vous revient &8• &a+{montant} SHCoins &7(/money)"
+  duel-annule: "&7Duel annulé, votre mise vous revient &8• &a+{montant} SHCoins &7(/money)"
   # Table fermée ou cassée, île supprimée, plugin arrêté
-  duel-ferme: "&7La table de votre duel a fermé, votre mise vous revient &8• &a+{montant} Monnaie &7(/money)"
+  duel-ferme: "&7La table de votre duel a fermé, votre mise vous revient &8• &a+{montant} SHCoins &7(/money)"
 
 alerte:
   # {cles} = les réglages que le fichier change et que seul un redémarrage prend en compte
@@ -141,20 +141,20 @@ alerte:
   # {montant} = ce qui est gardé pour le propriétaire
   retrait-garde: "&7Retrait de &e{montant} &7gardé pour vous, versé à votre prochaine connexion."
   # Fin d'une partie gagnée dont le gain n'a pas pu être versé tout de suite. {symboles}, {gain}
-  gain-garde: "&7{symboles} &8• &e{gain} Monnaie &7gardés pour vous, versés à votre prochaine connexion."
+  gain-garde: "&7{symboles} &8• &e{gain} SHCoins &7gardés pour vous, versés à votre prochaine connexion."
   # Gain de roulette pas versé tout de suite. {numero}, {gain}
-  manche-gain-garde: "&7Le &f{numero} &7sort &8• &e{gain} Monnaie &7gardés pour vous, versés à votre prochaine connexion."
+  manche-gain-garde: "&7Le &f{numero} &7sort &8• &e{gain} SHCoins &7gardés pour vous, versés à votre prochaine connexion."
   # Jetons rendus que l'économie n'a pas pu verser tout de suite. {montant}
-  jetons-gardes: "&e{montant} Monnaie &7de jetons gardés pour vous, versés à votre prochaine connexion."
+  jetons-gardes: "&e{montant} SHCoins &7de jetons gardés pour vous, versés à votre prochaine connexion."
   # Pile ou Face. Gain de duel pas versé tout de suite. {cote}, {adversaire}, {gain}
-  duel-gain-garde: "&f{cote} &7sort, vous gagnez contre &f{adversaire} &8• &e{gain} Monnaie &7gardés pour vous, versés à votre prochaine connexion."
+  duel-gain-garde: "&f{cote} &7sort, vous gagnez contre &f{adversaire} &8• &e{gain} SHCoins &7gardés pour vous, versés à votre prochaine connexion."
   # Mise rendue que l'économie n'a pas pu verser tout de suite. {montant}
-  duel-mise-gardee: "&e{montant} Monnaie &7de votre mise gardés pour vous, versés à votre prochaine connexion."
+  duel-mise-gardee: "&e{montant} SHCoins &7de votre mise gardés pour vous, versés à votre prochaine connexion."
   # Cascade : gain ou part de la mise pas versé tout de suite. {bac}, {multiplicateur}, {gain}
-  cascade-gain-garde: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e{gain} Monnaie &7gardés pour vous, versés à votre prochaine connexion."
+  cascade-gain-garde: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e{gain} SHCoins &7gardés pour vous, versés à votre prochaine connexion."
   # Fin d'une rafale de billes dont une part du gain n'a pas pu être versée tout de suite. {billes}, {mise}, {gain} = le total,
   # {gardes} = la part gardée
-  cascade-rafale-garde: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e{gain} Monnaie &7dont &e{gardes} &7gardés pour vous, versés à votre prochaine connexion."
+  cascade-rafale-garde: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e{gain} SHCoins &7dont &e{gardes} &7gardés pour vous, versés à votre prochaine connexion."
 
 erreur:
   # {min} et {max} = longueurs permises d'un nom de machine
@@ -188,7 +188,7 @@ erreur:
   max-ouvertes: "&7Votre île a déjà &c{ouvertes} &7machines ouvertes sur &c{max}&7, fermez-en une d'abord."
   partie-en-cours: "&7Attendez la fin de la partie en cours."
   jeu-indisponible: "&7Ce jeu n'est pas encore disponible."
-  solde-joueur: "&7Vous n'avez pas &c{montant} &7Monnaie."
+  solde-joueur: "&7Vous n'avez pas &c{montant} &7SHCoins."
   caisse-vide: "&7La caisse n'a rien de disponible."
   # Virements avec la banque de l'île
   banque-droit-retrait: "&7Votre rang ne peut pas &cretirer &7de la banque de l'île."
@@ -211,10 +211,10 @@ erreur:
   boutique-en-cours: "&7Votre achat précédent se termine, réessayez dans un instant."
   boutique-base: "&7La base de données ne répond pas, réessayez dans un instant."
   boutique-inventaire-plein: "&7Libérez une case de votre inventaire pour recevoir la décoration."
-  boutique-argent: "&7Il vous manque &c{manque} &7Monnaie."
-  boutique-points: "&7Il vous manque &c{manque} &7points de métier."
-  boutique-points-un: "&7Il vous manque &c1 &7point de métier."
-  boutique-points-illisibles: "&7Vos points de métier ne se lisent pas pour l'instant, réessayez dans un instant."
+  boutique-argent: "&7Il vous manque &c{manque} &7SHCoins."
+  boutique-points: "&7Il vous manque &c{manque} &7JobsPoints ☀."
+  boutique-points-un: "&7Il vous manque &c1 &7JobsPoint ☀."
+  boutique-points-illisibles: "&7Vos JobsPoints ne se lisent pas pour l'instant, réessayez dans un instant."
   boutique-eclats: "&7Il vous manque &c{manque} &7éclats d'écho."
   boutique-eclats-un: "&7Il vous manque &c1 &7éclat d'écho."
   # L'achat a échoué après les vérifications : tout a été rendu
@@ -233,7 +233,7 @@ refus:
   occupee: "&7Machine occupée"
   tour-en-cours: "&7Tour en cours"
   a-confirmer: "&eCliquez encore pour miser &6{mise}"
-  solde: "&7Il vous faut &c{mise} &7Monnaie pour jouer"
+  solde: "&7Il vous faut &c{mise} &7SHCoins pour jouer"
   caisse: "&cCaisse vide&7, la machine ne peut plus payer"
   # Roulette : le joueur a déjà posé tous les jetons permis sur cette manche (roulette.jetons-max-par-joueur)
   jetons-max: "&7Vous avez déjà posé tous vos jetons sur cette manche"
@@ -339,29 +339,29 @@ resultat:
     sous-titre: "&7{symboles} &8• &7perdu"
   gagne:
     titre: "&a&lGagné"
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   record:
     titre: "&6&lNouveau record"
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   # Une partie qui rend une part de la mise sans la rendre toute (un gain sous ×1, la machine à sous n'en a pas par défaut) : ce
   # n'est pas un gain, ni fête ni record
   rendu:
     titre: ""
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &e+{gain} SHCoins &7rendus"
   # Petit et beau gain : seulement la ligne, le gain s'écrit en grand au-dessus de la machine et les symboles gagnants
   # brillent au centre de l'écran (un titre les cacherait)
   petit:
     titre: ""
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   beau:
     titre: ""
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   gros:
     titre: "&6&lGros gain"
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   jackpot:
     titre: "&e&lJACKPOT"
-    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7{symboles} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
 
 # Le bandeau d'une partie gagnée, en grand au-dessus de la machine : la ligne de son palier (vide = seulement le gain), puis
 # le gain qui compte jusqu'à sa valeur. {gain}
@@ -383,26 +383,26 @@ resultat-cascade:
     sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &7perdu"
   rendu:
     titre: ""
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} Monnaie &7rendus sur {mise}"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &e+{gain} SHCoins &7rendus sur {mise}"
   gagne:
     titre: "&a&lGagné"
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   record:
     titre: "&6&lNouveau record"
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   # Petit et beau gain : seulement la ligne, le gain s'écrit en grand au-dessus de la machine
   petit:
     titre: ""
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   beau:
     titre: ""
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   gros:
     titre: "&6&lGros gain"
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
   jackpot:
     titre: "&e&lJACKPOT"
-    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Bac &f{bac} &8• &7×{multiplicateur} &8• &a+{gain} SHCoins &7(/money)"
 
 # La barre d'action pendant une rafale de billes (cascade.rafale), mise à jour à chaque bille lâchée et à chaque bille posée.
 # {billes} = les billes lâchées, {mise} = ce qu'elles ont coûté, {gain} = ce que rendent celles qui sont déjà tombées (jamais
@@ -418,10 +418,10 @@ resultat-rafale:
     sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &7perdu"
   rendu:
     titre: ""
-    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} Monnaie &7rendus"
+    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &e+{gain} SHCoins &7rendus"
   gagne:
     titre: ""
-    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&e{billes} &7billes &8• &7misé &e{mise} &8• &a+{gain} SHCoins &7(/money)"
 
 # Fin d'une manche de roulette sous le viseur de chaque joueur qui a misé. {numero} = le numéro sorti et sa couleur,
 # {gain} = ce qu'il gagne, jetons compris. Un titre vide ne montre que la ligne.
@@ -431,199 +431,262 @@ resultat-roulette:
     sous-titre: "&7Le &f{numero} &7sort &8• &7perdu"
   gagne:
     titre: "&a&lGagné"
-    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} SHCoins &7(/money)"
   record:
     titre: "&6&lNouveau record"
-    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} SHCoins &7(/money)"
   gros-gain:
     titre: "&6&lGros gain"
-    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&7Le &f{numero} &7sort &8• &a+{gain} SHCoins &7(/money)"
 
 # Fin d'un duel de Pile ou Face sous le viseur des deux joueurs. {cote} = le côté sorti, {gain}, {adversaire}. Un titre vide ne
 # montre que la ligne.
 resultat-pile-ou-face:
   gagne:
     titre: "&a&lGagné"
-    sous-titre: "&f{cote} &7sort &8• &a+{gain} Monnaie &7(/money)"
+    sous-titre: "&f{cote} &7sort &8• &a+{gain} SHCoins &7(/money)"
   perdu:
     titre: ""
     sous-titre: "&f{cote} &7sort &8• &7perdu contre &f{adversaire}"
 
+# Textes des menus. Un objet : son nom, puis sa description (lore) : une ligne vide, ce qu'il est entre « », une ligne vide,
+# ses valeurs, une ligne vide, puis ce que fait le clic entre (( )). Les sommes en SHCoins sont en vert.
 # Menu d'une machine pour qui la gère. {nom} = nom de la machine, {jeu} = son jeu, {mise} = sa mise, {solde} = la caisse de
 # l'île, {disponible} = ce que la caisse peut encore donner, {ouvertes} et {max} = machines ouvertes sur l'île et le plus
 # qu'elle puisse en ouvrir
 menus:
   proprietaire:
-    titre: "&8{nom}"
+    titre: "&8&lCasino &8| Réglages"
     infos:
-      nom: "&6&l{nom}"
+      nom: "&6{nom}"
       description:
-        - "&7{jeu} &8· &7mise &e{mise}"
-        - "&7Caisse de l'île &e{solde}"
+        - ""
+        - "&7{jeu} &8• &7mise de &a{mise} SHCoins"
+        - "&7Caisse de l'île &a{solde} SHCoins"
         - "&7Machines ouvertes sur l'île &e{ouvertes}&7/&e{max}"
       # Sous la fiche, quand la machine est ouverte : le propriétaire ne joue pas sur ses machines (sauf au Pile ou Face quand
       # pile-ou-face.membres-jouent le permet)
       proprietaire-ne-joue-pas:
-        - "&7Vous ne jouez pas sur vos machines, vos visiteurs y jouent."
+        - ""
+        - "&8&l« &7Vos visiteurs jouent sur vos"
+        - "&7machines, vous n'y jouez pas. &8&l»"
     # Ajoutée en tête du bouton de la prochaine étape, qui brille : la caisse tant qu'elle ne couvre pas la machine, puis l'ouverture
     etape-suivante: "&6▶ &eÉtape suivante"
     aide:
       nom: "&bComment ça marche"
       description:
-        - "&7Les quatre étapes pour mettre votre casino en route."
-        - "&8Clic pour les lire"
+        - ""
+        - "&8&l« &7Les quatre étapes pour mettre"
+        - "&7votre casino en route. &8&l»"
+        - ""
+        - "&7&o(( &b&oCliquez pour les lire &7&o))"
     boutique:
       nom: "&aBoutique du casino"
       description:
-        - "&7Des décorations de casino pour votre île."
-        - "&8Clic pour ouvrir"
+        - ""
+        - "&8&l« &7Les décorations du casino"
+        - "&7pour votre île. &8&l»"
+        - ""
+        - "&7&o(( &a&oCliquez pour l'ouvrir &7&o))"
     ouverture:
-      nom-ouverte: "&aOuverte aux visiteurs"
-      nom-fermee: "&cFermée"
+      nom-ouverte: "&aOuverture aux visiteurs"
+      nom-fermee: "&cOuverture aux visiteurs"
       description-ouverte:
-        - "&a&lACTIVÉ"
-        - "&7Les visiteurs jouent d'un clic droit."
-        - "&8Clic pour la fermer"
+        - ""
+        - "&8&l« &7Vos visiteurs jouent d'un"
+        - "&7clic droit sur la machine. &8&l»"
+        - ""
+        - "&a&lACTIVÉE"
+        - "&7&o(( &c&oCliquez pour l'éteindre &7&o))"
       description-fermee:
-        - "&c&lÉTEINT"
-        - "&7Fermée, c'est une simple décoration."
-        - "&8Clic pour l'ouvrir"
+        - ""
+        - "&8&l« &7Éteinte, la machine n'est"
+        - "&7qu'une décoration. &8&l»"
+        - ""
+        - "&c&lÉTEINTE"
+        - "&7&o(( &a&oCliquez pour l'activer &7&o))"
     mise:
-      nom: "&eMise &6{mise}"
+      nom: "&eMise de &a{mise} SHCoins"
       description:
-        - "&7Ce que paie un visiteur pour une partie."
-        - "&8Clic gauche pour la mise suivante"
-        - "&8Clic droit pour la précédente"
+        - ""
+        - "&8&l« &7Ce que paie un visiteur"
+        - "&7pour une partie. &8&l»"
+        - ""
+        - "&7&o(( &e&oClic gauche pour la mise suivante &7&o))"
+        - "&7&o(( &b&oClic droit pour la précédente &7&o))"
       # Pour une roulette, la mise est la valeur d'un jeton
-      nom-roulette: "&eJeton &6{mise}"
+      nom-roulette: "&eJeton de &a{mise} SHCoins"
       description-roulette:
-        - "&7Ce que vaut un jeton posé par un visiteur."
-        - "&8Clic gauche pour la valeur suivante"
-        - "&8Clic droit pour la précédente"
+        - ""
+        - "&8&l« &7Ce que vaut un jeton posé"
+        - "&7par un visiteur. &8&l»"
+        - ""
+        - "&7&o(( &e&oClic gauche pour la valeur suivante &7&o))"
+        - "&7&o(( &b&oClic droit pour la précédente &7&o))"
       # Pile ou Face : les mises activées et la commission se règlent dans un menu à part. {min}, {max-mise}, {nombre}, {total}, {commission}
       nom-pile-ou-face: "&eMises et commission"
       description-pile-ou-face:
-        - "&7Mises de &e{min} &7à &e{max-mise} &8({nombre} sur {total})"
+        - ""
+        - "&7Mises de &a{min} &7à &a{max-mise} SHCoins"
+        - "&e{nombre} &7mises activées sur &e{total}"
         - "&7Commission &e{commission}"
-        - "&8Clic pour les régler"
+        - ""
+        - "&7&o(( &e&oCliquez pour les régler &7&o))"
     caisse:
-      nom: "&6Caisse &e{solde}"
+      nom: "&6Caisse de l'île"
       description:
-        - "&7Disponible &a{disponible}"
-        - "&7Elle paie les gains de toutes les machines de l'île."
-        - "&8Clic pour déposer ou retirer"
-      # Sous la première ligne, pour une machine à sous : ce que la caisse doit avoir pour qu'elle joue à sa mise ({couverture},
-      # son plus gros gain possible). En rouge (couverture-manque) quand elle ne l'a pas : les visiteurs lisent alors
-      # « Caisse vide » sur la machine
-      couverture: "&7Il faut &e{couverture} &7en caisse pour une mise de &e{mise}"
-      couverture-manque: "&cIl faut {couverture} en caisse pour une mise de {mise}"
+        - ""
+        - "&8&l« &7Elle paie les gains de toutes"
+        - "&7les machines de l'île. &8&l»"
+        - ""
+        - "&7Solde &a{solde} SHCoins"
+        - "&7Disponible &a{disponible} SHCoins"
+      # Sous les valeurs, ce que fait le clic
+      pied:
+        - ""
+        - "&7&o(( &a&oCliquez pour déposer ou retirer &7&o))"
+      # Sous le solde, pour une machine à sous ou une Cascade : ce que la caisse doit avoir pour qu'elle joue à sa mise
+      # ({couverture}, son plus gros gain possible). En rouge (couverture-manque) quand elle ne l'a pas : les visiteurs lisent
+      # alors « Caisse vide » sur la machine
+      couverture: "&7Il faut &a{couverture} SHCoins &7pour une mise de &a{mise}"
+      couverture-manque: "&cIl faut {couverture} SHCoins pour une mise de {mise}"
       # Roulette : ce que la caisse doit avoir pour un jeton sur le type qui paie le plus. {couverture}, {type}. En rouge
       # (couverture-roulette-manque) quand elle ne l'a pas : un tel jeton est alors refusé
-      couverture-roulette: "&7Il faut &e{couverture} &7en caisse pour un jeton sur &f{type}"
-      couverture-roulette-manque: "&cIl faut {couverture} en caisse pour un jeton sur {type}"
+      couverture-roulette: "&7Il faut &a{couverture} SHCoins &7pour un jeton sur &f{type}"
+      couverture-roulette-manque: "&cIl faut {couverture} SHCoins pour un jeton sur {type}"
       # Pile ou Face : la caisse ne paie rien, elle reçoit la part du propriétaire de chaque duel
-      commission-pile-ou-face: "&7Elle reçoit votre part de chaque duel de Pile ou Face."
-    # {profil} = le nom du profil, {retour} = ce qu'il rend aux joueurs, {sur} = une partie gagnante sur combien (machine à sous)
+      commission-pile-ou-face: "&7Elle reçoit votre part de chaque duel."
+    # {profil} = le nom du profil, {retour} = ce qu'il rend aux joueurs, {sur} = une partie gagnante sur combien (machine à sous).
+    # Les lignes des profils viennent entre la description et le pied
     profil:
       nom: "&bProfil de jeu"
       description:
-        - "&7Ce que rend la machine aux joueurs."
-        - "&8Clic pour le profil suivant"
-      ligne: "&7{profil} &8• &7rend &a{retour} &8• &7gagne 1 partie sur &e{sur}"
-      ligne-actuel: "&a▶ &f{profil} &8• &7rend &a{retour} &8• &7gagne 1 partie sur &e{sur}"
-      ligne-roulette: "&7{profil} &8• &7rend &a{retour}"
-      ligne-roulette-actuel: "&a▶ &f{profil} &8• &7rend &a{retour}"
+        - ""
+        - "&8&l« &7Ce que la machine rend"
+        - "&7à vos visiteurs. &8&l»"
+        - ""
+      pied:
+        - ""
+        - "&7&o(( &e&oCliquez pour le profil suivant &7&o))"
+      ligne: "&8• &7{profil}, rend &a{retour}&7, gagne 1 partie sur &e{sur}"
+      ligne-actuel: "&a▶ &f{profil}&7, rend &a{retour}&7, gagne 1 partie sur &e{sur}"
+      ligne-roulette: "&8• &7{profil}, rend &a{retour}"
+      ligne-roulette-actuel: "&a▶ &f{profil}&7, rend &a{retour}"
       # Cascade : {max} = le plus gros gain du profil, en multiple de la mise
-      ligne-cascade: "&7{profil} &8• &7rend &a{retour} &8• &7jusqu'à &e×{max}"
-      ligne-cascade-actuel: "&a▶ &f{profil} &8• &7rend &a{retour} &8• &7jusqu'à &e×{max}"
+      ligne-cascade: "&8• &7{profil}, rend &a{retour}&7, jusqu'à &e×{max}"
+      ligne-cascade-actuel: "&a▶ &f{profil}&7, rend &a{retour}&7, jusqu'à &e×{max}"
     nom:
       nom: "&dNom de la machine"
       description:
-        - "&7Celui de l'étiquette et de ce menu."
-        - "&8Clic pour le changer, vide pour reprendre celui du modèle"
+        - ""
+        - "&8&l« &7Celui de son étiquette et"
+        - "&7de ce menu. Laissé vide, elle"
+        - "&7reprend celui du modèle. &8&l»"
+        - ""
+        - "&7&o(( &d&oCliquez pour le changer &7&o))"
     # {parties}, {mise} = ce qui a été misé, {gains} = ce qui a été reversé, {benefice} = ce que la caisse a gagné ou perdu,
-    # {gain} et {joueur} = le plus gros gain
+    # {gain} et {joueur} = le plus gros gain. La description, les 7 derniers jours, une ligne vide, depuis la pose, puis le pied
     stats:
       nom: "&6Statistiques"
+      description:
+        - ""
       entete-semaine: "&e7 derniers jours"
       entete-pose: "&eDepuis la pose"
-      aucune-partie: "&7Aucune partie"
-      parties: "&7{parties} parties &8• &7misé &e{mise}"
-      parties-un: "&71 partie &8• &7misé &e{mise}"
-      bilan-gagne: "&7Reversé &e{gains} &8• &7caisse &a+{benefice}"
-      bilan-perdu: "&7Reversé &e{gains} &8• &7caisse &c-{benefice}"
-      gros-gain: "&7Plus gros gain &e{gain} &8par &f{joueur}"
-      aucun-gain: "&7Aucun gain"
-      pied: "&8Clic pour relire"
+      aucune-partie: "&8• &7Aucune partie"
+      parties: "&8• &7{parties} parties, &a{mise} SHCoins &7misés"
+      parties-un: "&8• &71 partie, &a{mise} SHCoins &7misés"
+      bilan-gagne: "&8• &7Reversé &a{gains}&7, caisse &a+{benefice}"
+      bilan-perdu: "&8• &7Reversé &a{gains}&7, caisse &c-{benefice}"
+      gros-gain: "&8• &7Plus gros gain &a{gain} &7par &f{joueur}"
+      aucun-gain: "&8• &7Aucun gain"
+      pied:
+        - ""
+        - "&7&o(( &e&oCliquez pour les relire &7&o))"
       chargement:
-        - "&7Lecture en cours"
+        - ""
+        - "&7Lecture en cours..."
       indisponible:
-        - "&cLa base ne répond pas"
-        - "&8Clic pour réessayer"
-    fermer:
-      nom: "&cFermer le menu"
+        - ""
+        - "&cLa base ne répond pas."
+        - ""
+        - "&7&o(( &e&oCliquez pour réessayer &7&o))"
   # Fiche des gains, ouverte d'un clic droit accroupi. {nom} = nom de la machine
   gains:
-    titre: "&8Gains &7{nom}"
+    titre: "&8&lCasino &8| Gains"
     entete:
-      nom: "&6&l{nom}"
+      nom: "&6{nom}"
       # {retour} = ce que le profil rend en moyenne, {sur} = une partie gagnante sur combien
       description-sous:
+        - ""
         - "&7Rend &a{retour} &7des mises"
         - "&71 partie sur &e{sur} &7rapporte"
       description-roulette:
+        - ""
         - "&7Rend jusqu'à &a{retour} &7des mises"
         - "&7Chaque type paie le jeton compris"
       # {retour} = ce que le profil rend en moyenne, {sur} = une partie sur combien rend au moins la mise, {max} = le plus gros gain
       description-cascade:
+        - ""
         - "&7Rend &a{retour} &7des mises"
-        - "&71 partie sur &e{sur} &7rend au moins la mise"
+        - "&71 bille sur &e{sur} &7rend au moins la mise"
         - "&7Plus gros gain &a×{max}"
       # {commission} = la part des deux mises que garde la table
       description-duel:
+        - ""
         - "&7Commission de la table &e{commission}"
-        - "&7Le gagnant reçoit les deux mises moins la commission"
+        - "&7Le gagnant reçoit les deux mises,"
+        - "&7moins la commission"
     # {symboles} = les symboles, {multiple} = le multiple de la mise, {sur} = une partie sur combien la voit sortir
     ligne-sous:
       nom: "&f{symboles} &8• &a×{multiple}"
       description:
-        - "&71 sur &e{sur}"
+        - ""
+        - "&71 partie sur &e{sur}"
     ligne-sous-deux:
       nom: "&f{symboles} &8• &a×{multiple}"
       description:
-        - "&7Les deux premiers rouleaux, le troisième différent"
-        - "&71 sur &e{sur}"
+        - ""
+        - "&7Les deux premiers rouleaux,"
+        - "&7le troisième différent"
+        - "&71 partie sur &e{sur}"
     # Cascade, un bac par entrée. {bac} = son numéro (de 1, le premier à gauche, à 9), {multiple} = ce qu'il paie en multiple de la mise,
     # {chance} = sa chance en pourcent, {sur} = une partie sur combien y fait tomber la bille. Sous ×1, le bac rend une part de la mise
     ligne-cascade:
       nom: "&fBac {bac} &8• &a×{multiple}"
       description:
-        - "&7Chance &e{chance} &8• &71 sur &e{sur}"
+        - ""
+        - "&7Chance &e{chance} &8• &71 bille sur &e{sur}"
     ligne-cascade-rendu:
       nom: "&fBac {bac} &8• &e×{multiple}"
       description:
-        - "&7Chance &e{chance} &8• &71 sur &e{sur}"
+        - ""
+        - "&7Chance &e{chance} &8• &71 bille sur &e{sur}"
         - "&7Rend une part de la mise"
     # {type}, {multiplicateur} = ce que paie un jeton, jeton compris, {numeros}, {retour}
     ligne-roulette:
       nom: "&f{type} &8• &a×{multiplicateur}"
       description:
+        - ""
         - "&7Numéros &f{numeros}"
         - "&7Rend &a{retour}"
     # {mise}, {gain} = ce que reçoit le gagnant, {commission}
     ligne-duel:
-      nom: "&eMise &6{mise}"
+      nom: "&eMise de &a{mise} SHCoins"
       description:
-        - "&7Le gagnant reçoit &a{gain}"
+        - ""
+        - "&7Le gagnant reçoit &a{gain} SHCoins"
         - "&7Commission &e{commission}"
     liaison-symboles: " &8· &f"
     numeros-nombre: "{n} numéros"
-    # Les derniers gains de la machine depuis le démarrage du serveur. {joueur}, {gain}, {depuis}
+    # Les derniers gains de la machine depuis le démarrage du serveur : la description, puis un gain par ligne. {joueur}, {gain}, {depuis}
     dernieres:
       nom: "&6Derniers gains"
+      description:
+        - ""
       aucun:
-        - "&7Aucun gain pour l'instant"
-      ligne: "&f{joueur} &a+{gain} &8• &7{depuis}"
+        - ""
+        - "&7Aucun gain pour l'instant."
+      ligne: "&8• &f{joueur} &a+{gain} SHCoins &8• &7{depuis}"
     depuis:
       maintenant: "à l'instant"
       secondes: "il y a {n} s"
@@ -631,55 +694,73 @@ menus:
       heures: "il y a {n} h"
       jours: "il y a {n} j"
     precedent:
-      nom: "&ePage précédente &8({page}/{pages})"
+      nom: "&ePage précédente &7({page}/{pages})"
     suivant:
-      nom: "&ePage suivante &8({page}/{pages})"
-    fermer:
-      nom: "&cFermer la fiche"
+      nom: "&ePage suivante &7({page}/{pages})"
     boutique:
       nom: "&aBoutique du casino"
       description:
-        - "&7Des décorations de casino pour votre île."
-        - "&8Clic pour ouvrir"
+        - ""
+        - "&8&l« &7Les décorations du casino"
+        - "&7pour votre île. &8&l»"
+        - ""
+        - "&7&o(( &a&oCliquez pour l'ouvrir &7&o))"
   # Boutique du casino. Les prix et la limite sont dans config.yml (boutique), les cases dans menus/boutique.yml
   boutique:
-    titre: "&8Boutique du casino"
+    titre: "&8&lCasino &8| Boutique"
     entete:
-      nom: "&6&lBoutique du casino"
+      nom: "&6Boutique du casino"
       description:
-        - "&7Les décorations du casino pour votre île."
-        - "&7Posez-les, remplissez la caisse et ouvrez-les."
+        - ""
+        - "&8&l« &7Les décorations du casino pour"
+        - "&7votre île. Posez-les, remplissez"
+        - "&7la caisse et ouvrez-les. &8&l»"
       # Une ligne par limite écrite dans config.yml (boutique.limite), la ligne d'une limite à 0 ne se montre pas. {n}, {periode}
-      limite-joueur: "&7Par joueur &e{n} &7tous les &e{periode}"
-      limite-ile: "&7Par île &e{n} &7tous les &e{periode}"
-    # En tête, quand rien n'empêche d'acheter ; sinon le texte du refus (erreur.boutique-*) prend sa place
+      limite-joueur: "&e{n} &7achat par joueur tous les &e{periode}"
+      limite-ile: "&e{n} &7achat par île tous les &e{periode}"
+    # En bas de l'en-tête, quand rien n'empêche d'acheter ; sinon le texte du refus (erreur.boutique-*) prend sa place
     statut-ok: "&aVous pouvez acheter une décoration."
     # {nom} = nom de la décoration (noms.modeles)
     article:
-      nom: "&6&l{nom}"
+      nom: "&c{nom} &7(&c✯✯✯✯&7)"
       pied:
-        - "&8Clic pour acheter"
-    # Ce qu'est chaque décoration, une ligne ; une décoration absente d'ici n'a pas de description
+        - "&7&o(( &a&oCliquez pour l'acheter &7&o))"
+    # Ce qu'est chaque décoration ; une décoration absente d'ici n'a pas de description
     articles:
-      casino_machine_classique: "&7Machine à sous à trois rouleaux."
-      casino_machine_compacte: "&7Machine à sous à trois rouleaux, format compact."
-      casino_table_roulette: "&7Table de roulette européenne, les joueurs misent sur le tapis."
-      casino_roulette_seule: "&7Roulette européenne, la roue seule."
-      casino_pile_ou_face: "&7Table de duel, deux joueurs misent sur Pile ou sur Face."
-      casino_cascade_a: "&7Cascade néon, la bille tombe dans l'un des neuf bacs."
-      casino_cascade_b: "&7Cascade foraine, la bille tombe dans l'un des neuf bacs."
-    # Une ligne par paiement du prix, verte quand le joueur peut payer et rouge sinon. {prix}, {possede}, {manque}, {unite}
+      casino_machine_classique:
+        - "&8&l« &7Machine à sous à trois"
+        - "&7rouleaux. &8&l»"
+      casino_machine_compacte:
+        - "&8&l« &7Machine à sous à trois"
+        - "&7rouleaux, format compact. &8&l»"
+      casino_table_roulette:
+        - "&8&l« &7Table de roulette européenne,"
+        - "&7les joueurs misent sur le tapis. &8&l»"
+      casino_roulette_seule:
+        - "&8&l« &7Roulette européenne,"
+        - "&7la roue seule. &8&l»"
+      casino_pile_ou_face:
+        - "&8&l« &7Table de duel, deux joueurs"
+        - "&7misent sur Pile ou sur Face. &8&l»"
+      casino_cascade_a:
+        - "&8&l« &7Cascade néon, la bille tombe"
+        - "&7dans l'un des neuf bacs. &8&l»"
+      casino_cascade_b:
+        - "&8&l« &7Cascade foraine, la bille tombe"
+        - "&7dans l'un des neuf bacs. &8&l»"
+    # Le prix : prix.titre, puis une ligne par paiement, verte quand le joueur peut payer et rouge sinon. {prix}, {unite}
+    # ({possede} et {manque} aussi)
     prix:
       titre:
-        - "&7Prix"
-      ok: "&a{prix} {unite} &8• &7vous en avez &a{possede}"
-      manque: "&c{prix} {unite} &8• &7vous en avez &c{possede} &8• &7il manque &c{manque}"
-      # Les points de métier ne se lisent pas (PlaceholderAPI ou son placeholder absent)
-      illisible: "&c{prix} {unite} &8• &7vos points ne se lisent pas"
+        - "&7Coûte"
+      ok: "&8• &a{prix} {unite}"
+      manque: "&8• &c{prix} {unite}"
+      # Les JobsPoints ne se lisent pas (PlaceholderAPI ou son placeholder absent)
+      illisible: "&8• &c{prix} {unite}"
     unites:
-      argent: "Monnaie"
-      point: "point de métier"
-      points: "points de métier"
+      argent: "SHCoins"
+      point: "JobsPoint ☀"
+      points: "JobsPoints ☀"
       eclat: "éclat d'écho"
       eclats: "éclats d'écho"
     # Le temps avant le prochain achat, arrondi vers le haut. {j}, {h}, {m}
@@ -692,163 +773,207 @@ menus:
       jours: "{j} j"
       jours-heures: "{j} j {h} h"
     retour:
-      nom: "&eRetour"
-    fermer:
-      nom: "&cFermer la boutique"
+      nom: "&c⤾ Retour &7(Clic)"
   # Tapis de mise. {nom} = nom de la table, {secondes} = décompte, {jeton} = valeur d'un jeton, {jetons} = ses jetons,
   # {max} = le plus de jetons permis, {jetons-table} = jetons de tous les joueurs, {type} = type de mise,
   # {multiplicateur} = ce que paie un jeton gagnant, jeton compris, {gain} = ce que rendent ses jetons si un numéro du type sort,
   # {barre} = la barre qui se vide pendant les mises (vide au repos : sa ligne ne se montre alors pas)
   tapis:
-    titre: "&8{nom}"
+    titre: "&8&lCasino &8| Roulette"
     entete:
       nom-attente: "&6Posez un jeton pour lancer la manche"
       nom-mises: "&6Mises ouvertes &e{secondes} s"
       description:
-        - "&7Jeton &e{jeton}"
+        - ""
+        - "&7Jeton de &a{jeton} SHCoins"
         - "&7Vos jetons &e{jetons}&7/&e{max}"
-        - "&7Sur la table &e{jetons-table} &7jetons"
+        - "&e{jetons-table} &7jetons sur la table"
         - "{barre}"
-        - "&8À 0, rien ne va plus et la bille part"
+        - ""
+        - "&8&l« &7À 0, rien ne va plus"
+        - "&7et la bille part. &8&l»"
     mise:
-      nom: "&f{type} &8· &a×{multiplicateur}"
+      nom: "&f{type} &8• &a×{multiplicateur}"
       description:
+        - ""
         - "&7Paie &a×{multiplicateur} &7le jeton, jeton compris"
-        - "&8Clic gauche pour poser un jeton"
+        - ""
+        - "&7&o(( &a&oClic gauche pour poser un jeton &7&o))"
       description-jetons:
+        - ""
         - "&7Paie &a×{multiplicateur} &7le jeton, jeton compris"
-        - "&7Vos jetons &e{jetons} &8· &7si ça sort &a+{gain}"
-        - "&8Clic gauche pour poser un jeton"
-        - "&8Clic droit pour le reprendre"
+        - "&7Vos jetons &e{jetons} &8• &7si ça sort &a+{gain} SHCoins"
+        - ""
+        - "&7&o(( &a&oClic gauche pour poser un jeton &7&o))"
+        - "&7&o(( &c&oClic droit pour le reprendre &7&o))"
     # Écrit sur le bouton cliqué quand la caisse ne couvre pas ce jeton
     refus-caisse: "&cLa caisse ne couvre pas un jeton de plus ici"
     # Écrit sur le bouton cliqué quand les réglages de la table ont changé depuis que le joueur les a lus (rien n'est pris)
     refus-reglages: "&cLes réglages de la table viennent de changer, regardez avant de miser"
-    fermer:
-      nom: "&cFermer le menu"
   # Menu d'un visiteur. {nom} = nom de la table, {commission}, {attente} = secondes d'attente d'un adversaire, {joueur} = qui a
   # ouvert le duel, {cote} = son côté, {autre} = le côté libre, {mise}, {gain} = ce que reçoit le gagnant, {secondes} = le temps qui reste,
   # {barre} = la barre qui se vide (vide hors d'un duel ouvert : sa ligne ne se montre alors pas)
   pile-ou-face:
-    titre: "&8{nom}"
+    titre: "&8&lCasino &8| Pile ou Face"
     # Écrit sur le côté cliqué quand les réglages de la table ont changé depuis que le joueur les a lus (rien n'est pris)
     refus-reglages: "&cLes réglages de la table viennent de changer, regardez avant de miser"
     entete:
-      nom-choix: "&6&lPile ou Face"
+      nom-choix: "&6Pile ou Face"
       description-choix:
-        - "&7Choisissez votre mise, puis votre côté."
-        - "&7Un autre joueur prend l'autre côté et la pièce décide."
-        - "&7Le gagnant reçoit les deux mises moins &e{commission}&7."
-        - "&8Sans adversaire en {attente} s, votre mise vous revient."
+        - ""
+        - "&8&l« &7Choisissez votre mise, puis votre"
+        - "&7côté. Un autre joueur prend l'autre"
+        - "&7côté et la pièce décide. &8&l»"
+        - ""
+        - "&7Le gagnant reçoit les deux mises,"
+        - "&7moins &e{commission}&7."
+        - "&7Sans adversaire en &e{attente} s&7,"
+        - "&7votre mise vous revient."
       nom-accepter: "&6Défi de &f{joueur}"
       description-accepter:
-        - "&7Il a pris &f{cote} &7pour &e{mise}&7."
-        - "&7Misez la même somme sur &f{autre}&7, la pièce décide."
-        - "&7Le gagnant reçoit &a{gain}&7."
+        - ""
+        - "&7Il a pris &f{cote} &7pour &a{mise} SHCoins&7."
+        - "&7Misez autant sur &f{autre}&7,"
+        - "&7la pièce décide."
+        - "&7Le gagnant reçoit &a{gain} SHCoins&7."
         - "{barre}"
-        - "&8Encore {secondes} s pour relever le défi"
-      nom-caisse: "&6&lContre la caisse"
+        - "&7Encore &e{secondes} s &7pour relever le défi"
+      nom-caisse: "&6Contre la caisse"
       description-caisse:
-        - "&7Choisissez votre mise, puis votre côté."
-        - "&7La pièce tombe tout de suite."
-        - "&7Si votre côté sort, la caisse vous paie &a×{paie} &7votre mise."
+        - ""
+        - "&8&l« &7Choisissez votre mise, puis votre"
+        - "&7côté. La pièce tombe tout de suite. &8&l»"
+        - ""
+        - "&7Si votre côté sort, la caisse"
+        - "&7vous paie &a×{paie} &7votre mise."
       nom-mien: "&6Votre duel attend un adversaire"
       description-mien:
-        - "&7Vous avez pris &f{cote} &7pour &e{mise}&7."
+        - ""
+        - "&7Vous avez pris &f{cote} &7pour &a{mise} SHCoins&7."
         - "{barre}"
-        - "&8Encore {secondes} s, sinon votre mise vous revient"
+        - "&7Encore &e{secondes} s&7, sinon votre mise vous revient"
     mise:
-      nom: "&e{mise}"
-      nom-choisie: "&a&l{mise}"
+      nom: "&a{mise} SHCoins"
+      nom-choisie: "&a&l{mise} SHCoins"
       description:
-        - "&8Clic pour miser cette somme"
+        - ""
+        - "&7&o(( &a&oCliquez pour miser cette somme &7&o))"
       description-choisie:
-        - "&aVotre mise"
+        - ""
+        - "&a✔ Votre mise"
     cote:
       nom: "&fPrendre &l{cote}"
       description:
-        - "&7Mise &e{mise}"
-        - "&7Si &f{cote} &7sort, vous recevez &a{gain}"
-        - "&8Clic pour ouvrir le duel"
+        - ""
+        - "&7Mise de &a{mise} SHCoins"
+        - "&7Si &f{cote} &7sort, vous recevez &a{gain} SHCoins"
+        - ""
+        - "&7&o(( &a&oCliquez pour ouvrir le duel &7&o))"
       description-accepter:
-        - "&7Mise &e{mise}"
-        - "&7Si &f{cote} &7sort, vous recevez &a{gain}"
-        - "&8Clic pour relever le défi"
+        - ""
+        - "&7Mise de &a{mise} SHCoins"
+        - "&7Si &f{cote} &7sort, vous recevez &a{gain} SHCoins"
+        - ""
+        - "&7&o(( &a&oCliquez pour relever le défi &7&o))"
       description-caisse:
-        - "&7Mise &e{mise}"
-        - "&7Si &f{cote} &7sort, la caisse vous paie &a{gain}"
-        - "&8Clic pour lancer la pièce"
+        - ""
+        - "&7Mise de &a{mise} SHCoins"
+        - "&7Si &f{cote} &7sort, la caisse vous paie &a{gain} SHCoins"
+        - ""
+        - "&7&o(( &a&oCliquez pour lancer la pièce &7&o))"
       nom-pris: "&8{cote} &7pris par &f{joueur}"
       nom-mien: "&a{cote}&7, votre côté"
       nom-libre: "&8{cote}&7, en attente d'un adversaire"
     annuler:
       nom: "&cAnnuler mon duel"
       description:
-        - "&7Votre mise de &e{mise} &7vous revient."
-    fermer:
-      nom: "&cFermer le menu"
+        - ""
+        - "&7Votre mise de &a{mise} SHCoins &7vous revient."
+        - ""
+        - "&7&o(( &c&oCliquez pour annuler &7&o))"
     # Les deux façons de jouer, montrées quand la table propose aussi le jeu contre la caisse. {paie}
     mode-duel:
       nom: "&7Duel"
       nom-choisi: "&a&lDuel"
       description:
-        - "&7Contre un autre joueur, qui prend l'autre côté."
-        - "&8Clic pour jouer en duel"
+        - ""
+        - "&8&l« &7Contre un autre joueur, qui"
+        - "&7prend l'autre côté. &8&l»"
+        - ""
+        - "&7&o(( &a&oCliquez pour jouer en duel &7&o))"
     mode-caisse:
       nom: "&7Contre la caisse"
       nom-choisi: "&a&lContre la caisse"
       description:
-        - "&7Seul, la pièce tombe tout de suite."
-        - "&7La caisse paie &a×{paie} &7si votre côté sort."
-        - "&8Clic pour jouer contre la caisse"
+        - ""
+        - "&8&l« &7Seul, la pièce tombe tout de suite."
+        - "&7La caisse paie &a×{paie} &7si votre côté sort. &8&l»"
+        - ""
+        - "&7&o(( &a&oCliquez pour jouer contre la caisse &7&o))"
     # Montré seulement à qui gère le casino de l'île
     gerer:
       nom: "&6Gérer la table"
       description:
-        - "&7Ouverture, mises, commission et caisse"
-        - "&8Clic pour ouvrir le menu de la table"
+        - ""
+        - "&8&l« &7Ouverture, mises, commission"
+        - "&7et caisse de la table. &8&l»"
+        - ""
+        - "&7&o(( &e&oCliquez pour ouvrir ses réglages &7&o))"
   # Réglages d'une table pour qui la gère. {taxe} = la taxe du serveur, {commission}, {part} = ce que garde la caisse
   reglages-pile-ou-face:
-    titre: "&8{nom}"
+    titre: "&8&lCasino &8| Mises et commission"
     entete:
-      nom: "&6&lMises et commission"
+      nom: "&6Mises et commission"
       description:
-        - "&7Les visiteurs misent une des sommes activées."
-        - "&7La commission est prise sur les deux mises du gagnant"
-        - "&7et va dans la caisse de l'île, moins la taxe du serveur."
+        - ""
+        - "&8&l« &7Les visiteurs misent une des sommes"
+        - "&7activées. La commission est prise sur"
+        - "&7les deux mises du gagnant et va dans la"
+        - "&7caisse de l'île, moins la taxe du serveur. &8&l»"
     mise:
-      nom-activee: "&a{mise}"
-      nom-eteinte: "&c{mise}"
+      nom-activee: "&a{mise} SHCoins"
+      nom-eteinte: "&c{mise} SHCoins"
       description-activee:
-        - "&a&lACTIVÉ"
-        - "&8Clic pour l'éteindre"
+        - ""
+        - "&a&lACTIVÉE"
+        - "&7&o(( &c&oCliquez pour l'éteindre &7&o))"
       description-eteinte:
-        - "&c&lÉTEINT"
-        - "&8Clic pour l'activer"
+        - ""
+        - "&c&lÉTEINTE"
+        - "&7&o(( &a&oCliquez pour l'activer &7&o))"
     commission:
       nom: "&eCommission &6{commission}"
       description:
-        - "&7Prise sur les deux mises de chaque duel."
-        - "&7Votre caisse garde &e{part}&7, la taxe du serveur &e{taxe}&7."
-        - "&8Clic gauche pour la suivante"
-        - "&8Clic droit pour la précédente"
+        - ""
+        - "&8&l« &7Prise sur les deux mises"
+        - "&7de chaque duel. &8&l»"
+        - ""
+        - "&7Votre caisse garde &e{part}"
+        - "&7La taxe du serveur prend &e{taxe}"
+        - ""
+        - "&7&o(( &e&oClic gauche pour la suivante &7&o))"
+        - "&7&o(( &b&oClic droit pour la précédente &7&o))"
     # Le jeu contre la caisse de la table, allumé ou éteint. {paie}
     contre-caisse:
       nom-active: "&aContre la caisse"
       nom-eteinte: "&cContre la caisse"
       description-active:
+        - ""
+        - "&8&l« &7Les joueurs jouent seuls contre"
+        - "&7votre caisse, qui paie &a×{paie}"
+        - "&7quand leur côté sort. &8&l»"
+        - ""
         - "&a&lACTIVÉ"
-        - "&7Les joueurs peuvent jouer seuls contre votre caisse."
-        - "&7Elle paie &a×{paie} &7quand leur côté sort."
-        - "&8Clic pour l'éteindre"
+        - "&7&o(( &c&oCliquez pour l'éteindre &7&o))"
       description-eteinte:
+        - ""
+        - "&8&l« &7Seuls les duels entre joueurs"
+        - "&7se jouent ici. &8&l»"
+        - ""
         - "&c&lÉTEINT"
-        - "&7Seuls les duels entre joueurs se jouent ici."
-        - "&8Clic pour l'activer"
+        - "&7&o(( &a&oCliquez pour l'activer &7&o))"
     retour:
-      nom: "&7Retour"
-    fermer:
-      nom: "&cFermer le menu"
+      nom: "&c⤾ Retour &7(Clic)"
 
 # Fenêtre de la caisse : deux lignes de titre, puis l'état de la caisse ({solde} et {disponible})
 dialogue:
@@ -976,6 +1101,6 @@ journal:
   # {qui} = le staff, {joueur} = le joueur dont on règle la caisse, {ile}, {montant}, {solde} = le solde ensuite
   admin-ajout: "Caisse de l'île {ile} ({joueur}) augmentée de {montant} par {qui}, solde {solde}."
   admin-retrait: "Caisse de l'île {ile} ({joueur}) diminuée de {montant} par {qui}, solde {solde}."
-  # Un achat de la boutique du casino, dans le fichier « achats ». {joueur}, {ile}, {modele}, {argent} = Monnaie, {points} = points de
+  # Un achat de la boutique du casino, dans le fichier « achats ». {joueur}, {ile}, {modele}, {argent} = SHCoins, {points} = points de
   # métier, {eclats} = éclats d'écho, {id} = numéro de l'achat
-  achat: "{joueur} achète {modele} pour l'île {ile}, {argent} Monnaie, {points} points de métier, {eclats} éclats d'écho (achat {id})"
+  achat: "{joueur} achète {modele} pour l'île {ile}, {argent} SHCoins, {points} JobsPoints, {eclats} éclats d'écho (achat {id})"

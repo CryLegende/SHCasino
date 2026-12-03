@@ -40,7 +40,7 @@ class SuiviAchatsTest {
         suivi.accept(new Operation.AchatBoutique(42, NINA, ILE, "casino_cascade_a", 1_000_000_000L, 500, 3, 5));
         assertEquals(List.of("achats"), fichiers);
         String ligne = lignes.get(0);
-        for (String attendu : List.of("Nina", ILE.toString(), "casino_cascade_a", "10 000 000", "500 points de métier", "3 éclats d'écho", "42")) {
+        for (String attendu : List.of("Nina", ILE.toString(), "casino_cascade_a", "10 000 000", "500 JobsPoints", "3 éclats d'écho", "42")) {
             assertTrue(ligne.contains(attendu), attendu + " dans " + ligne);
         }
         assertFalse(ligne.contains("{"), ligne);

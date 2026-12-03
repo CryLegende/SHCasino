@@ -30,8 +30,11 @@ class ConfigBoutiqueTest {
 
     @Test void leMenuLivreAUneCasePourChacuneDesSeptDecorations() throws Exception {
         ConfigBoutique c = ConfigBoutique.lire(livre());
-        assertEquals(List.of(10, 11, 12, 13, 14, 15, 16), c.casesArticles());
-        assertEquals(4, c.menu().lignes());
+        assertEquals(List.of(20, 21, 22, 23, 24, 30, 32), c.casesArticles());
+        assertEquals(5, c.menu().lignes());
+        assertEquals(40, c.menu().caseDe("retour"));
+        assertEquals(Material.PAPER, c.menu().objet("retour", "objet"));
+        assertEquals(-1, c.menu().caseDe("fermer"));
         assertEquals(4, c.menu().caseDe("entete"));
         assertEquals(Material.GOLD_BLOCK, c.objetDe("casino_machine_classique"));
         assertEquals(Material.GOLD_NUGGET, c.objetDe("casino_pile_ou_face"));
@@ -45,7 +48,7 @@ class ConfigBoutiqueTest {
 
     @Test void lesObjetsDesDecorationsAbsentsDuFichierDuServeurViennentDeLaCopieLivree() throws Exception {
         YamlConfiguration serveur = new YamlConfiguration();
-        serveur.set("lignes", 4);
+        serveur.set("lignes", 5);
         serveur.set("fond", "BLACK_STAINED_GLASS_PANE");
         serveur.set("cases-articles", "10-16");
         serveur.set("objet-article", "DIAMOND_BLOCK");
@@ -60,20 +63,20 @@ class ConfigBoutiqueTest {
 
     @Test void chaqueRefusNommeLaCle() throws Exception {
         YamlConfiguration horsMenu = livre();
-        horsMenu.set("cases-articles", "10-40");
-        assertEquals("cases-articles écrit « 10-40 », une plage va de 0 à 35", refus(horsMenu));
+        horsMenu.set("cases-articles", "10-50");
+        assertEquals("cases-articles écrit « 10-50 », une case va de 0 à 44", refus(horsMenu));
 
         YamlConfiguration surBouton = livre();
-        surBouton.set("cases-articles", "20-28");
-        assertEquals("cases-articles écrit « 20-28 », la case 27 est déjà celle d'un bouton", refus(surBouton));
+        surBouton.set("cases-articles", "20-24, 36-44");
+        assertEquals("cases-articles écrit « 20-24, 36-44 », la case 40 est déjà celle d'un bouton", refus(surBouton));
 
         YamlConfiguration illisible = livre();
         illisible.set("cases-articles", "dix");
-        assertEquals("cases-articles écrit « dix », une plage comme 10-16 est attendue", refus(illisible));
+        assertEquals("cases-articles écrit « dix », des cases comme 20-24, 30, 32 sont attendues", refus(illisible));
 
         YamlConfiguration absente = livre();
         absente.set("cases-articles", null);
-        assertEquals("cases-articles écrit «  », une plage comme 10-16 est attendue", refus(absente));
+        assertEquals("cases-articles n'écrit aucune case, des cases comme 20-24, 30, 32 sont attendues", refus(absente));
 
         YamlConfiguration inverse = livre();
         inverse.set("cases-articles", "16-10");

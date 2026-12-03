@@ -8,24 +8,28 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Vue figée d'un menu simple (menus/*.yml) : lignes, fond, et pour chaque bouton sa case, ses objets (objet,
- * objet-active, objet-eteint, objet-maximum…) et ses autres réglages écrits en texte (une commande…). Les boutons
- * attendus sont donnés par le menu qui lit le fichier.
+ * Vue figée d'un menu simple (menus/*.yml) : lignes, vitres (fond sur le tour du menu, accent sur ses cases d'accent), et
+ * pour chaque bouton sa case, ses objets (objet, objet-active, objet-eteint, objet-maximum…) et ses autres réglages écrits en
+ * texte (une commande…). Les boutons attendus sont donnés par le menu qui lit le fichier.
  */
 public final class ConfigMenu {
 
     private final int lignes;
     private final Material fond;
     private final Material separateur;
+    private final Material accent;
+    private final List<Integer> casesAccents;
     private final Map<String, Integer> cases;
     private final Map<String, Map<String, Material>> objets;
     private final Map<String, Map<String, String>> options;
 
-    private ConfigMenu(int lignes, Material fond, Material separateur, Map<String, Integer> cases, Map<String, Map<String, Material>> objets,
-                       Map<String, Map<String, String>> options) {
+    private ConfigMenu(int lignes, Material fond, Material separateur, Material accent, List<Integer> casesAccents,
+                       Map<String, Integer> cases, Map<String, Map<String, Material>> objets, Map<String, Map<String, String>> options) {
         this.lignes = lignes;
         this.fond = fond;
         this.separateur = separateur;
+        this.accent = accent;
+        this.casesAccents = casesAccents;
         this.cases = cases;
         this.objets = objets;
         this.options = options;
@@ -43,6 +47,10 @@ public final class ConfigMenu {
         }
         Material fond = materiau(c.getString("fond"), "fond");
         Material separateur = materiau(c.getString("separateur", "GRAY_STAINED_GLASS_PANE"), "separateur");
+        Material accent = materiau(c.getString("accent", "GRAY_STAINED_GLASS_PANE"), "accent");
+        // une vitre d'accent n'est qu'un décor : celle qui tombe hors d'un menu raccourci par le serveur est ignorée
+        List<Integer> casesAccents = cases("cases-accents", c.getString("cases-accents", ""), 54).stream()
+                .filter(i -> i < lignes * 9).toList();
         Map<String, Integer> cases = new HashMap<>();
         Map<Integer, String> occupees = new HashMap<>();
         Map<String, Map<String, Material>> objets = new HashMap<>();
@@ -81,38 +89,60 @@ public final class ConfigMenu {
             }
             objets.put(bouton, Map.copyOf(variantes));
         }
-        return new ConfigMenu(lignes, fond, separateur, Map.copyOf(cases), Map.copyOf(objets), Map.copyOf(options));
+        return new ConfigMenu(lignes, fond, separateur, accent, casesAccents, Map.copyOf(cases), Map.copyOf(objets),
+                Map.copyOf(options));
     }
 
     /**
-     * Les cases d'une plage écrite « 10-16 » sous la clé {@code cle} : de la première à la dernière, bornes comprises. Refuse,
-     * en nommant la clé, une plage illisible, hors du menu ou qui passe sur la case d'un bouton de {@code boutons}.
+     * Les cases écrites sous la clé {@code cle} : des numéros et des plages séparés par des virgules (« 20-24, 30, 32 »), dans
+     * l'ordre écrit, chacune une fois. Vide quand rien n'est écrit. Refuse, en nommant la clé, un morceau illisible ou une case
+     * hors d'un menu de {@code taille} cases.
      */
-    public List<Integer> plage(String cle, String ecrit, List<String> boutons) {
-        String plage = ecrit == null ? "" : ecrit.trim();
-        int tiret = plage.indexOf('-', 1);
-        int debut;
-        int fin;
-        try {
-            debut = Integer.parseInt(plage.substring(0, tiret).trim());
-            fin = Integer.parseInt(plage.substring(tiret + 1).trim());
-        } catch (RuntimeException illisible) {
-            throw new IllegalArgumentException(cle + " écrit « " + plage + " », une plage comme 10-16 est attendue");
+    public static List<Integer> cases(String cle, String ecrit, int taille) {
+        String texte = ecrit == null ? "" : ecrit.trim();
+        if (texte.isEmpty()) {
+            return List.of();
         }
-        int taille = this.lignes * 9;
-        if (debut < 0 || fin < debut || fin >= taille) {
-            throw new IllegalArgumentException(cle + " écrit « " + plage + " », une plage va de 0 à " + (taille - 1));
-        }
-        List<Integer> cases = new java.util.ArrayList<>();
-        for (int i = debut; i <= fin; i++) {
-            for (String bouton : boutons) {
-                if (caseDe(bouton) == i) {
-                    throw new IllegalArgumentException(cle + " écrit « " + plage + " », la case " + i + " est déjà celle d'un bouton");
-                }
+        java.util.LinkedHashSet<Integer> cases = new java.util.LinkedHashSet<>();
+        for (String morceau : texte.split(",")) {
+            String m = morceau.trim();
+            int tiret = m.indexOf('-', 1);
+            int debut;
+            int fin;
+            try {
+                debut = Integer.parseInt((tiret < 0 ? m : m.substring(0, tiret)).trim());
+                fin = tiret < 0 ? debut : Integer.parseInt(m.substring(tiret + 1).trim());
+            } catch (RuntimeException illisible) {
+                throw new IllegalArgumentException(cle + " écrit « " + texte + " », des cases comme 20-24, 30, 32 sont attendues");
             }
-            cases.add(i);
+            if (debut < 0 || fin < debut || fin >= taille) {
+                throw new IllegalArgumentException(cle + " écrit « " + texte + " », une case va de 0 à " + (taille - 1));
+            }
+            for (int i = debut; i <= fin; i++) {
+                cases.add(i);
+            }
         }
         return List.copyOf(cases);
+    }
+
+    /**
+     * Les cases écrites sous la clé {@code cle} (« 10-16 », « 20-24, 30, 32 »), dans l'ordre écrit. Refuse, en nommant la clé,
+     * des cases illisibles, absentes, hors du menu ou sur la case d'un bouton de {@code boutons}.
+     */
+    public List<Integer> plage(String cle, String ecrit, List<String> boutons) {
+        List<Integer> cases = cases(cle, ecrit, this.lignes * 9);
+        if (cases.isEmpty()) {
+            throw new IllegalArgumentException(cle + " n'écrit aucune case, des cases comme 20-24, 30, 32 sont attendues");
+        }
+        for (int i : cases) {
+            for (String bouton : boutons) {
+                if (caseDe(bouton) == i) {
+                    throw new IllegalArgumentException(cle + " écrit « " + ecrit.trim() + " », la case " + i
+                            + " est déjà celle d'un bouton");
+                }
+            }
+        }
+        return cases;
     }
 
     public int lignes() {
@@ -121,6 +151,16 @@ public final class ConfigMenu {
 
     public Material fond() {
         return this.fond;
+    }
+
+    /** La vitre d'accent, posée sur {@link #casesAccents()}. */
+    public Material accent() {
+        return this.accent;
+    }
+
+    /** Les cases de la vitre d'accent (celles du menu) ; un bouton posé sur l'une d'elles la recouvre. */
+    public List<Integer> casesAccents() {
+        return this.casesAccents;
     }
 
     /** La ligne de vitre entre le contenu d'une liste et ses boutons. */

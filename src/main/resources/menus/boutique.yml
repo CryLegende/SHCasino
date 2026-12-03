@@ -1,12 +1,15 @@
 # ======================================================================== #
 # Menu de la boutique du casino : un clic sur « Boutique du casino » dans le menu d'une machine ou sur sa fiche des gains
 # l'ouvre. Les textes sont dans messages.yml (menus.boutique), les prix et la limite dans config.yml (boutique). Cases de 0
-# (en haut à gauche) à lignes * 9 - 1 (en bas à droite). Une case par décoration de modeles.yml, dans l'ordre du fichier, sur
-# les cases de cases-articles (une décoration sans case n'est pas vendue).
+# (en haut à gauche) à lignes * 9 - 1 (en bas à droite). La vitre du fond fait le tour du menu, celle d'accent se pose sur
+# cases-accents (des numéros et des plages : « 3, 5, 10-11 »), les autres cases restent vides. Une case par décoration de
+# modeles.yml, dans l'ordre du fichier, sur les cases de cases-articles (une décoration sans case n'est pas vendue).
 # ======================================================================== #
 
-lignes: 4
+lignes: 5
 fond: BLACK_STAINED_GLASS_PANE
+accent: GRAY_STAINED_GLASS_PANE
+cases-accents: "3, 5, 10, 11, 15, 16, 18, 26, 28, 34, 39, 41"
 
 boutons:
   # Ce qu'est la boutique, la limite, et ce qui permet ou empêche d'acheter maintenant
@@ -15,15 +18,11 @@ boutons:
     objet: GOLD_INGOT
   # Revient au menu d'où le joueur vient (le menu de la machine, ou sa fiche des gains)
   retour:
-    case: 27
-    objet: ARROW
-  # Fermer le menu
-  fermer:
-    case: 35
-    objet: BARRIER
+    case: 40
+    objet: PAPER
 
-# Les cases des décorations, de la première à la dernière : une plage « 10-16 » (de la case 10 à la case 16)
-cases-articles: "10-16"
+# Les cases des décorations, dans l'ordre de modeles.yml : des numéros et des plages (« 20-24, 30, 32 »)
+cases-articles: "20-24, 30, 32"
 # Objet d'une décoration qui n'a pas le sien ci-dessous
 objet-article: GOLD_BLOCK
 # Objet de chaque décoration, par nom de modèle

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Vue figée de menus/tapis.yml, le tapis de mise d'une roulette : ses lignes, son fond et ses boutons (en-tête, fermer), la
+ * Vue figée de menus/tapis.yml, le tapis de mise d'une roulette : ses lignes, ses vitres et son en-tête, la
  * case et l'objet de chaque type de mise, et les cases libres où se posent les types que le fichier ne place pas.
  *
  * @param cases          la case de chaque type de mise écrit sous {@code mises}
@@ -21,7 +21,7 @@ public record ConfigTapis(ConfigMenu menu, Map<String, Integer> cases, Map<Strin
                           Material objetParDefaut) {
 
     /** Les boutons que le fichier doit écrire. */
-    public static final List<String> BOUTONS = List.of("entete", "fermer");
+    public static final List<String> BOUTONS = List.of("entete");
 
     public ConfigTapis {
         cases = Map.copyOf(cases);

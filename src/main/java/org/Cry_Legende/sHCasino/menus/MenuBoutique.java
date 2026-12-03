@@ -18,8 +18,8 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * La boutique du casino : une case par décoration du casino (nom, ce qu'elle est, prix en vert ou en rouge selon ce que le
- * joueur a), et en haut ce qui empêche ou permet d'acheter. Tout joueur l'ouvre depuis le menu d'une machine ou la fiche de ses
+ * La boutique du casino : une case par décoration du casino (nom, ce qu'elle est, chaque part du prix en vert quand le joueur
+ * l'a, en rouge sinon), et en haut ce qui empêche ou permet d'acheter. Tout joueur l'ouvre depuis le menu d'une machine ou la fiche de ses
  * gains. Un clic sur une décoration ouvre une fenêtre de confirmation, qui montre le prix une dernière fois ; son bouton
  * « Acheter » revérifie tout avant de rien prendre. Un clic refusé dit pourquoi dans le chat, avec le son « refus ». Fil du
  * serveur.
@@ -50,10 +50,7 @@ public final class MenuBoutique extends Menu {
         ConfigBoutique c = this.plugin.menuBoutique();
         Boutique boutique = this.plugin.boutique();
         vider();
-        ItemStack fond = objetSimple(c.menu().fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.menu().lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c.menu());
         AcheteurBukkit acheteur = new AcheteurBukkit(this.plugin, this.joueur);
         poser(c.menu().caseDe("entete"), objetSimple(c.menu().objet("entete", "objet"), t.texte("menus.boutique.entete.nom", Map.of()),
                 entete(boutique, acheteur)), null);
@@ -70,8 +67,6 @@ public final class MenuBoutique extends Menu {
             this.plugin.sons().jouer(this.joueur, "navigation");
             this.retour.accept(this.joueur);
         });
-        poser(c.menu().caseDe("fermer"), objetSimple(c.menu().objet("fermer", "objet"), t.texte("menus.boutique.fermer.nom", Map.of()),
-                List.of()), e -> e.getWhoClicked().closeInventory());
     }
 
     /** L'en-tête : ce qu'est la boutique, la limite, puis ce qui permet ou empêche d'acheter pour ce joueur maintenant. */
@@ -80,6 +75,9 @@ public final class MenuBoutique extends Menu {
         List<Component> lignes = new ArrayList<>(t.lignes("menus.boutique.entete.description", Map.of()));
         LimitesAchats.Fenetre fenetre = boutique.reglages().limite();
         String periode = FicheBoutique.delai(t, fenetre.dureeMs());
+        if (fenetre.parJoueur() > 0 || fenetre.parIle() > 0) {
+            lignes.add(Component.empty());
+        }
         if (fenetre.parJoueur() > 0) {
             lignes.add(t.texte("menus.boutique.entete.limite-joueur", Map.of("n", String.valueOf(fenetre.parJoueur()), "periode", periode)));
         }
@@ -91,8 +89,9 @@ public final class MenuBoutique extends Menu {
         }
         lignes.add(Component.empty());
         Boutique.Issue issue = boutique.verifier(acheteur, this.modeles.get(0));
-        Component statut = FicheBoutique.refus(t, issue, System.currentTimeMillis(), fenetre.dureeMs());
-        lignes.add(statut != null ? statut : t.texte("menus.boutique.statut-ok", Map.of()));
+        lignes.addAll(issue.ok() ? t.texteCoupe("menus.boutique.statut-ok", Map.of(), Messages.LARGEUR_INFOBULLE)
+                : t.texteCoupe(FicheBoutique.cle(t, issue), FicheBoutique.variables(t, issue, System.currentTimeMillis(),
+                fenetre.dureeMs()), Messages.LARGEUR_INFOBULLE));
         return lignes;
     }
 

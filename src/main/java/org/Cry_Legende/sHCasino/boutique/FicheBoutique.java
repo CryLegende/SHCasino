@@ -11,7 +11,7 @@ import java.util.Map;
 
 /**
  * Ce que la boutique dit : le nom et la description d'une décoration, les lignes du prix (en vert quand le joueur peut payer,
- * en rouge avec ce qui lui manque sinon), le temps avant le prochain achat et le texte de chaque refus. Les textes sont dans
+ * en rouge sinon), le temps avant le prochain achat et le texte de chaque refus. Les textes sont dans
  * messages.yml ; ne touche ni le serveur ni la base, donc se vérifie sans eux.
  */
 public final class FicheBoutique {
@@ -26,8 +26,8 @@ public final class FicheBoutique {
     }
 
     /**
-     * Les lignes du prix : une par paiement que le prix demande, « 10 000 000 Monnaie, vous avez 12 000 000 » en vert ou « 3
-     * éclats d'écho, vous en avez 1, il manque 2 » en rouge. Des points qui ne se lisent pas le disent en rouge aussi.
+     * Les lignes du prix : une par paiement que le prix demande, « 10 000 000 SHCoins » en vert quand le joueur peut le payer, en
+     * rouge sinon (des points qui ne se lisent pas aussi). Les textes reçoivent aussi {possede} et {manque}.
      */
     public static List<Component> prix(Messages m, PrixBoutique prix, PrixBoutique.Possession possession) {
         List<Component> lignes = new ArrayList<>();
@@ -56,22 +56,27 @@ public final class FicheBoutique {
     }
 
     /**
-     * Le lore d'un article : sa description d'une ligne (messages.yml, menus.boutique.articles.&lt;modèle&gt;, rien quand elle
-     * n'y est pas), le prix et ce que le joueur a, puis la ligne qui dit de cliquer.
+     * Le lore d'un article : sa description (messages.yml, menus.boutique.articles.&lt;modèle&gt;, une ligne ou une liste, rien
+     * quand elle n'y est pas), le prix, puis ce que fait le clic ; une ligne vide avant chaque partie.
      */
     public static List<Component> article(Messages m, String modele, PrixBoutique prix, PrixBoutique.Possession possession) {
         List<Component> lignes = new ArrayList<>();
-        String description = m.brut("menus.boutique.articles." + modele, Map.of());
+        String cle = "menus.boutique.articles." + modele;
+        List<Component> description = m.lignes(cle, Map.of());
+        if (description.isEmpty() && !m.brut(cle, Map.of()).isEmpty()) {
+            description = List.of(m.texte(cle, Map.of()));
+        }
         if (!description.isEmpty()) {
-            lignes.add(m.texte("menus.boutique.articles." + modele, Map.of()));
             lignes.add(Component.empty());
+            lignes.addAll(description);
         }
         List<Component> lignesPrix = prix(m, prix, possession);
         if (!lignesPrix.isEmpty()) {
+            lignes.add(Component.empty());
             lignes.addAll(m.lignes("menus.boutique.prix.titre", Map.of()));
             lignes.addAll(lignesPrix);
-            lignes.add(Component.empty());
         }
+        lignes.add(Component.empty());
         lignes.addAll(m.lignes("menus.boutique.article.pied", Map.of()));
         return List.copyOf(lignes);
     }

@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Vue figée de menus/gains.yml, la fiche des gains : le menu (en-tête, pages, derniers gains, fermer), les cases où se posent
+ * Vue figée de menus/gains.yml, la fiche des gains : le menu (en-tête, pages, derniers gains, boutique), les cases où se posent
  * les gains page après page, et l'objet d'un type de mise de roulette et d'une mise de Pile ou Face.
  *
  * @param menu          la disposition et les objets des boutons
@@ -22,7 +22,7 @@ public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material o
                           List<Material> objetsCascade) {
 
     public static final String FICHIER = "menus/gains.yml";
-    public static final List<String> BOUTONS = List.of("entete", "precedent", "dernieres", "suivant", "boutique", "fermer");
+    public static final List<String> BOUTONS = List.of("entete", "precedent", "dernieres", "suivant", "boutique");
 
     /** Les objets du bac d'une Cascade qu'un fichier doit écrire : un par distance au centre, du centre au bord. */
     public static final int OBJETS_CASCADE = 5;
@@ -43,37 +43,8 @@ public record ConfigGains(ConfigMenu menu, List<Integer> casesLignes, Material o
      */
     public static ConfigGains lire(ConfigurationSection c) {
         ConfigMenu menu = ConfigMenu.lire(c, BOUTONS);
-        return new ConfigGains(menu, cases(c.getString("cases-lignes"), menu), materiau(c.getString("objet-roulette"), "objet-roulette"),
+        return new ConfigGains(menu, menu.plage("cases-lignes", c.getString("cases-lignes"), BOUTONS), materiau(c.getString("objet-roulette"), "objet-roulette"),
                 materiau(c.getString("objet-duel"), "objet-duel"), objetsCascade(c));
-    }
-
-    private static List<Integer> cases(String ecrit, ConfigMenu menu) {
-        String plage = ecrit == null ? "" : ecrit.trim();
-        int tiret = plage.indexOf('-', 1);
-        int debut;
-        int fin;
-        try {
-            debut = Integer.parseInt(plage.substring(0, tiret).trim());
-            fin = Integer.parseInt(plage.substring(tiret + 1).trim());
-        } catch (RuntimeException illisible) {
-            throw new IllegalArgumentException("cases-lignes écrit « " + plage + " », une plage comme 9-35 est attendue");
-        }
-        int taille = menu.lignes() * 9;
-        if (debut < 0 || fin < debut || fin >= taille) {
-            throw new IllegalArgumentException("cases-lignes écrit « " + plage + " », une plage va de 0 à " + (taille - 1));
-        }
-        Set<Integer> prises = new HashSet<>();
-        for (String bouton : BOUTONS) {
-            prises.add(menu.caseDe(bouton));
-        }
-        List<Integer> cases = new ArrayList<>();
-        for (int i = debut; i <= fin; i++) {
-            if (prises.contains(i)) {
-                throw new IllegalArgumentException("cases-lignes écrit « " + plage + " », la case " + i + " est déjà celle d'un bouton");
-            }
-            cases.add(i);
-        }
-        return cases;
     }
 
     private static List<Material> objetsCascade(ConfigurationSection c) {

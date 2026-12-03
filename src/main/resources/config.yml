@@ -18,7 +18,7 @@
 #                                   Le nom du serveur (serveur) et la section base-de-donnees demandent un redémarrage.
 #   info                            Fiche de la machine ou de la roulette visée.
 #   cashbox <joueur> [add|remove <montant>]
-#                                   Caisse de l'île d'un joueur : la lire, y ajouter ou en retirer de la Monnaie.
+#                                   Caisse de l'île d'un joueur : la lire, y ajouter ou en retirer des SHCoins.
 #   close                           Ferme la machine ou la roulette visée.
 #   pause | resume                  Coupe ou rouvre toutes les parties du serveur ; celles en cours se terminent.
 #   fete <palier>                   Joue la fête d'un palier sur la machine à sous ou la Cascade visée, sans argent.
@@ -80,7 +80,7 @@ jouer:
 machines:
   # Nombre de machines et de roulettes ouvertes en même temps sur une île
   max-ouvertes-par-ile: 12
-  # Mises proposées, de la plus petite à la plus grande, en Monnaie
+  # Mises proposées, de la plus petite à la plus grande, en SHCoins
   mises:
     - "1 000"
     - "5 000"
@@ -452,7 +452,7 @@ roulette:
     fin-secondes: 5
 
 pile-ou-face:
-  # Mises qu'un propriétaire peut activer sur ses tables de Pile ou Face, de la plus petite à la plus grande, en Monnaie
+  # Mises qu'un propriétaire peut activer sur ses tables de Pile ou Face, de la plus petite à la plus grande, en SHCoins
   # (7 au plus) ; une table neuve les active toutes
   mises:
     - "1 000"
@@ -583,7 +583,7 @@ suivi:
 
 # Boutique du casino : les décorations du casino (modeles.yml) s'achètent depuis le menu d'une machine ou sa fiche des gains. Le
 # joueur doit avoir une île et y gérer le casino (chef, ou droit d'île « Gérer le casino »). Un achat est tout payé ou rien : les
-# éclats, la Monnaie, puis les points de métier, puis la décoration est donnée ; ce qui échoue rend tout. Chaque achat est écrit
+# éclats, les SHCoins, puis les JobsPoints, puis la décoration est donnée ; ce qui échoue rend tout. Chaque achat est écrit
 # dans la table achats et dans le fichier « achats » de SHLogs. Les textes sont dans messages.yml (menus.boutique) et la
 # disposition dans menus/boutique.yml.
 boutique:
@@ -591,7 +591,7 @@ boutique:
   actif: true
   # Ce que coûte une décoration. Un montant à 0 retire ce paiement du prix.
   prix:
-    # Monnaie, écrite comme une mise (« 10 000 000 »)
+    # SHCoins, écrits comme une mise (« 10 000 000 »)
     argent: "10 000 000"
     # Points de métier (SHJobs)
     points: 500
@@ -609,7 +609,7 @@ boutique:
     par-joueur: 1
     # Achats permis à une île pendant cette durée (0 = aucune limite)
     par-ile: 1
-  # Les points de métier de SHJobs : le casino ne dépend pas de son code. Ils se lisent par PlaceholderAPI (sans lui, ou si le
+  # Les JobsPoints de SHJobs : le casino ne dépend pas de son code. Ils se lisent par PlaceholderAPI (sans lui, ou si le
   # placeholder ne rend pas un nombre, le paiement en points compte comme manquant) et se prennent par une commande de la console.
   # Ces trois réglages ne servent que si le prix demande des points.
   points:

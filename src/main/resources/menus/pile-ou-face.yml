@@ -2,58 +2,60 @@
 # Menus du Pile ou Face. duel : le menu qu'un visiteur ouvre d'un clic droit sur une table ouverte, pour choisir sa mise
 # et son côté, relever le défi d'un autre ou annuler le sien. reglages : les mises activées et la commission de la table,
 # ouvert depuis son menu par qui la gère. Les textes sont dans messages.yml (menus.pile-ou-face et
-# menus.reglages-pile-ou-face). Cases de 0 (en haut à gauche) à 26 (en bas à droite).
+# menus.reglages-pile-ou-face). Cases de 0 (en haut à gauche) à lignes * 9 - 1 (en bas à droite). La vitre du fond fait
+# le tour du menu, celle d'accent se pose sur cases-accents (des numéros et des plages : « 3, 5, 10-11 »), les autres
+# cases restent vides.
 # ======================================================================== #
 
 duel:
-  lignes: 3
+  lignes: 5
   fond: BLACK_STAINED_GLASS_PANE
+  accent: GRAY_STAINED_GLASS_PANE
+  cases-accents: "3, 5, 10, 16, 28, 34, 39, 41"
   boutons:
     # Les règles, ou le duel qui attend un adversaire et le temps qui lui reste
     entete:
       case: 4
       objet: GOLD_INGOT
-    # Prendre Pile : ouvrir un duel, ou relever celui d'un autre
-    pile:
-      case: 20
-      objet: BLACK_CONCRETE
-    # Prendre Face
-    face:
-      case: 24
-      objet: RED_CONCRETE
-    # Annuler son propre duel, la mise revient (montré seulement à celui qui l'a ouvert)
-    annuler:
-      case: 22
-      objet: ORANGE_DYE
-    # Fermer le menu
-    fermer:
-      case: 26
-      objet: BARRIER
-    # Vers le menu de la table (ouverture, mises, commission, caisse), montré seulement à qui gère le casino de l'île
-    gerer:
-      case: 18
-      objet: COMPARATOR
     # Jouer en duel contre un autre joueur, ou contre la caisse de l'île (montrés quand la table propose les deux)
     mode-duel:
-      case: 2
+      case: 11
       objet: IRON_SWORD
     mode-caisse:
-      case: 6
+      case: 15
       objet: CHEST
+    # Prendre Pile : ouvrir un duel, ou relever celui d'un autre
+    pile:
+      case: 29
+      objet: BLACK_CONCRETE
+    # Annuler son propre duel, la mise revient (montré seulement à celui qui l'a ouvert)
+    annuler:
+      case: 31
+      objet: ORANGE_DYE
+    # Prendre Face
+    face:
+      case: 33
+      objet: RED_CONCRETE
+    # Vers le menu de la table (ouverture, mises, commission, caisse), montré seulement à qui gère le casino de l'île
+    gerer:
+      case: 40
+      objet: COMPARATOR
   # Une case par mise activée, dans l'ordre de pile-ou-face.mises de config.yml (7 cases, autant que de mises possibles)
   cases-mises:
-    - 10
-    - 11
-    - 12
-    - 13
-    - 14
-    - 15
-    - 16
+    - 19
+    - 20
+    - 21
+    - 22
+    - 23
+    - 24
+    - 25
   objet-mise: GOLD_NUGGET
 
 reglages:
-  lignes: 3
+  lignes: 4
   fond: BLACK_STAINED_GLASS_PANE
+  accent: GRAY_STAINED_GLASS_PANE
+  cases-accents: "3, 5, 30, 32"
   boutons:
     # Ce que règlent ces boutons
     entete:
@@ -61,21 +63,17 @@ reglages:
       objet: BOOK
     # Commission prise sur chaque duel, clic gauche la suivante, clic droit la précédente
     commission:
-      case: 22
+      case: 20
       objet: GOLD_INGOT
-    # Retour au menu de la table
-    retour:
-      case: 18
-      objet: PAPER
     # Le jeu contre la caisse : un interrupteur qui prend la couleur de son état
     contre-caisse:
       case: 24
       objet-active: LIME_DYE
       objet-eteint: RED_DYE
-    # Fermer le menu
-    fermer:
-      case: 26
-      objet: BARRIER
+    # Retour au menu de la table
+    retour:
+      case: 31
+      objet: PAPER
   # Une case par mise de pile-ou-face.mises : un interrupteur qui prend la couleur de son état, objet-active quand la mise
   # est activée, objet-eteint sinon
   cases-mises:

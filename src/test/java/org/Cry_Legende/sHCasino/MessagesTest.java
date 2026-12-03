@@ -174,7 +174,7 @@ class MessagesTest {
                 "reserve", "4 000");
         for (String cle : List.of("noms.machine-a-sous", "noms.roulette", "noms.machine", "menus.proprietaire.titre",
                 "menus.proprietaire.infos.nom", "menus.proprietaire.ouverture.nom-ouverte", "menus.proprietaire.ouverture.nom-fermee",
-                "menus.proprietaire.mise.nom", "menus.proprietaire.caisse.nom", "menus.proprietaire.fermer.nom",
+                "menus.proprietaire.mise.nom", "menus.proprietaire.caisse.nom", "menus.proprietaire.boutique.nom",
                 "dialogue.caisse.champ", "dialogue.caisse.deposer", "dialogue.caisse.retirer", "dialogue.caisse.annuler",
                 "succes.depot", "succes.retrait", "alerte.retrait-plafonne", "alerte.retrait-plafonne-reserve", "alerte.retrait-garde",
                 "erreur.max-ouvertes",
@@ -269,8 +269,8 @@ class MessagesTest {
     @Test
     void lInterrupteurDOuvertureDitSonEtatEnCouleur(@TempDir File dossier) throws Exception {
         Messages m = depuis(dossier, "{}\n");
-        assertEquals("&a&lACTIVÉ", m.liste("menus.proprietaire.ouverture.description-ouverte").get(0));
-        assertEquals("&c&lÉTEINT", m.liste("menus.proprietaire.ouverture.description-fermee").get(0));
+        assertEquals("&a&lACTIVÉE", m.liste("menus.proprietaire.ouverture.description-ouverte").get(4));
+        assertEquals("&c&lÉTEINTE", m.liste("menus.proprietaire.ouverture.description-fermee").get(4));
     }
 
     @Test
@@ -326,7 +326,7 @@ class MessagesTest {
                 "info.jetons-rendus", "alerte.manche-gain-garde", "alerte.jetons-gardes", "menus.proprietaire.mise.nom-roulette",
                 "menus.proprietaire.caisse.couverture-roulette", "menus.proprietaire.caisse.couverture-roulette-manque",
                 "menus.tapis.titre", "menus.tapis.entete.nom-attente", "menus.tapis.entete.nom-mises", "menus.tapis.mise.nom",
-                "menus.tapis.refus-caisse", "menus.tapis.refus-reglages", "menus.tapis.fermer.nom")) {
+                "menus.tapis.refus-caisse", "menus.tapis.refus-reglages")) {
             String texte = m.brut(cle, v);
             assertFalse(texte.isEmpty(), cle);
             assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
@@ -336,9 +336,9 @@ class MessagesTest {
             assertFalse(m.liste(cle).isEmpty(), cle);
         }
         assertEquals("", m.brut("info.manche-perdue", v), "la manche perdue se lit sous le viseur, pas dans le chat");
-        assertTrue(m.brut("succes.manche-gagnee", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("succes.manche-gagnee", v));
+        assertTrue(m.brut("succes.manche-gagnee", v).endsWith("&8• &a+25 000 SHCoins &7(/money)"), m.brut("succes.manche-gagnee", v));
         assertTrue(m.brut("succes.manche-gagnee", v).contains("17 noir"));
-        assertTrue(m.brut("info.jetons-rendus", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("info.jetons-rendus", v));
+        assertTrue(m.brut("info.jetons-rendus", v).endsWith("&8• &a+25 000 SHCoins &7(/money)"), m.brut("info.jetons-rendus", v));
         assertTrue(m.brut("menus.proprietaire.mise.nom-roulette", Map.of("mise", "5 000")).contains("Jeton"));
         String couverture = m.brut("menus.proprietaire.caisse.couverture-roulette", Map.of("couverture", "180 000", "type", "Zéro"));
         assertTrue(couverture.contains("180 000") && couverture.contains("Zéro"), couverture);
@@ -392,7 +392,7 @@ class MessagesTest {
         }
         for (String issue : List.of("gagne", "record", "gros-gain")) {
             String ligne = m.brut("resultat-roulette." + issue + ".sous-titre", v);
-            assertTrue(ligne.endsWith("&8• &a+25 000 Monnaie &7(/money)"), ligne);
+            assertTrue(ligne.endsWith("&8• &a+25 000 SHCoins &7(/money)"), ligne);
             assertEquals(ligne.indexOf("(/money)"), ligne.lastIndexOf("(/money)"), "une seule fois : " + ligne);
             assertTrue(ligne.contains("17 noir"), ligne);
         }
@@ -444,7 +444,7 @@ class MessagesTest {
             assertFalse(texte.contains(" : "), "pas de « label : texte » dans " + cle + " : " + texte);
             assertTrue(texte.contains("Or Or Or"), cle + " : " + texte);
         }
-        assertTrue(m.brut("succes.partie-gagnee", v).endsWith("&8• &a+25 000 Monnaie &7(/money)"), m.brut("succes.partie-gagnee", v));
+        assertTrue(m.brut("succes.partie-gagnee", v).endsWith("&8• &a+25 000 SHCoins &7(/money)"), m.brut("succes.partie-gagnee", v));
         assertEquals("", m.brut("info.partie-perdue", v), "livrée muette");
         assertEquals("", PlainTextComponentSerializer.plainText().serialize(m.chat("info.partie-perdue", v)));
         Messages ramenee = depuis(dossier, "info:\n  partie-perdue: \"&7{symboles} &8• &7perdu\"\n");
@@ -476,7 +476,7 @@ class MessagesTest {
             if (!issue.equals("perdu")) {
                 // petit et beau ne montrent que leur ligne : le gain s'écrit en grand au-dessus de la machine
                 assertEquals(issue.equals("petit") || issue.equals("beau"), m.brut("resultat." + issue + ".titre", v).isEmpty(), issue);
-                assertTrue(ligne.endsWith("&8• &a+25 000 Monnaie &7(/money)"), ligne);
+                assertTrue(ligne.endsWith("&8• &a+25 000 SHCoins &7(/money)"), ligne);
             }
         }
         assertEquals("", m.brut("resultat.perdu.titre", v), "une partie perdue ne montre que sa ligne");
@@ -567,6 +567,18 @@ class MessagesTest {
     }
 
     /** Le vouvoiement se lit vraiment dans des textes qu'on tutoyait avant : refus, erreurs, menus, fenêtre de la caisse. */
+    /** Une phrase longue d'infobulle se coupe aux espaces, sans dépasser la largeur, et chaque ligne garde la couleur en cours. */
+    @Test
+    void unTexteCoupeGardeSaCouleurEtNeDepassePasLaLargeur() {
+        assertEquals(List.of("&7Il vous faut une île pour acheter", "&7une décoration du casino."),
+                Messages.couper("&7Il vous faut une île pour acheter une décoration du casino.", 36));
+        assertEquals(List.of("&7Vous avez déjà acheté une", "&7décoration, la prochaine se", "&7débloque &edans 6 j 23 h&7."),
+                Messages.couper("&7Vous avez déjà acheté une décoration, la prochaine se débloque &edans 6 j 23 h&7.", 30));
+        assertEquals(List.of("&aCourt."), Messages.couper("&aCourt.", 36));
+        assertEquals(List.of("&7un &edeux", "&etrois"), Messages.couper("&7un &edeux trois", 8));
+        assertEquals(List.of(), Messages.couper("", 36));
+    }
+
     @Test
     void lesTextesDuCasinoVouvoient(@TempDir File dossier) throws Exception {
         Messages m = depuis(dossier, "{}\n");
@@ -579,8 +591,8 @@ class MessagesTest {
         assertTrue(m.brut("info.resume-connexion", Map.of()).contains("Pendant votre absence"));
         assertTrue(m.brut("alerte.retrait-garde", Map.of()).contains("gardé pour vous, versé à votre prochaine connexion"));
         assertTrue(m.brut("sous-titres.pas-au-sol", Map.of()).contains("Posez-la au sol"));
-        assertTrue(m.liste("menus.pile-ou-face.entete.description-choix").get(0).contains("Choisissez votre mise, puis votre côté"));
-        assertTrue(m.liste("menus.tapis.mise.description-jetons").get(1).contains("Vos jetons"));
+        assertTrue(m.liste("menus.pile-ou-face.entete.description-choix").get(1).contains("Choisissez votre mise, puis votre"));
+        assertTrue(m.liste("menus.tapis.mise.description-jetons").get(2).contains("Vos jetons"));
         assertTrue(m.liste("dialogue.caisse.titre").get(1).contains("toutes vos machines"));
     }
 
@@ -609,10 +621,9 @@ class MessagesTest {
                 "menus.pile-ou-face.entete.nom-accepter", "menus.pile-ou-face.entete.nom-mien", "menus.pile-ou-face.mise.nom",
                 "menus.pile-ou-face.mise.nom-choisie", "menus.pile-ou-face.cote.nom", "menus.pile-ou-face.cote.nom-pris",
                 "menus.pile-ou-face.cote.nom-mien", "menus.pile-ou-face.cote.nom-libre", "menus.pile-ou-face.annuler.nom",
-                "menus.pile-ou-face.fermer.nom", "menus.pile-ou-face.refus-reglages", "menus.reglages-pile-ou-face.titre", "menus.reglages-pile-ou-face.entete.nom",
+                "menus.pile-ou-face.refus-reglages", "menus.reglages-pile-ou-face.titre", "menus.reglages-pile-ou-face.entete.nom",
                 "menus.reglages-pile-ou-face.mise.nom-activee", "menus.reglages-pile-ou-face.mise.nom-eteinte",
-                "menus.reglages-pile-ou-face.commission.nom", "menus.reglages-pile-ou-face.retour.nom",
-                "menus.reglages-pile-ou-face.fermer.nom");
+                "menus.reglages-pile-ou-face.commission.nom", "menus.reglages-pile-ou-face.retour.nom");
         for (String cle : cles) {
             String texte = messages.brut(cle, Map.of());
             assertFalse(texte.isEmpty(), cle);
@@ -635,7 +646,7 @@ class MessagesTest {
         assertEquals("", messages.brut("info.duel-perdu", Map.of()));
         assertEquals("", messages.brut("resultat-pile-ou-face.perdu.titre", Map.of()));
         // un gain finit par la ligne de la monnaie, une seule fois
-        String fin = "&8• &a+25 000 Monnaie &7(/money)";
+        String fin = "&8• &a+25 000 SHCoins &7(/money)";
         for (String cle : List.of("succes.duel-gagne", "info.duel-expire", "info.duel-annule", "info.duel-ferme",
                 "resultat-pile-ou-face.gagne.sous-titre")) {
             Map<String, String> v = Map.of("gain", "25 000", "montant", "25 000", "cote", "Face", "adversaire", "BOB");
@@ -643,9 +654,9 @@ class MessagesTest {
             assertTrue(texte.endsWith(fin), cle + " : " + texte);
             assertEquals(texte.indexOf(fin), texte.lastIndexOf(fin), cle);
         }
-        // les interrupteurs : vert « ACTIVÉ », rouge « ÉTEINT »
-        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-activee").get(0).equals("&a&lACTIVÉ"));
-        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-eteinte").get(0).equals("&c&lÉTEINT"));
+        // les interrupteurs : vert « ACTIVÉE », rouge « ÉTEINTE » (une mise)
+        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-activee").get(1).equals("&a&lACTIVÉE"));
+        assertTrue(messages.liste("menus.reglages-pile-ou-face.mise.description-eteinte").get(1).equals("&c&lÉTEINTE"));
         assertTrue(messages.brut("menus.reglages-pile-ou-face.mise.nom-activee", Map.of("mise", "5 000")).startsWith("§a")
                 || messages.brut("menus.reglages-pile-ou-face.mise.nom-activee", Map.of("mise", "5 000")).startsWith("&a"));
         assertTrue(messages.brut("menus.reglages-pile-ou-face.mise.nom-eteinte", Map.of("mise", "5 000")).startsWith("&c")

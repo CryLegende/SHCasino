@@ -41,7 +41,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DuelsTest {
 
     static final UUID ILE = new UUID(1, 1), A = new UUID(2, 1), B = new UUID(2, 2), C = new UUID(2, 3), CHEF = new UUID(3, 1);
-    /** La mise : 5 000 Monnaie. */
+    /** La mise : 5 000 SHCoins. */
     static final long M = 500_000;
     static final long DEPART = 100_000_000;
     static final List<Long> PERMISES = List.of(100_000L, 500_000L, 2_500_000L);

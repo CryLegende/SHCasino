@@ -6,7 +6,7 @@ import java.util.OptionalLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-/** Les points de métier lus par PlaceholderAPI : un nombre, ou rien (le paiement en points compte alors comme manquant). */
+/** Les JobsPoints ☀ lus par PlaceholderAPI : un nombre, ou rien (le paiement en points compte alors comme manquant). */
 class PointsMetierTest {
 
     @Test void unNombreSeLitAvecOuSansEspaces() {

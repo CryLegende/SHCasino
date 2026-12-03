@@ -37,11 +37,12 @@ class ConfigTapisTest {
     void leTapisLivreSeLit() throws Exception {
         ConfigTapis tapis = ConfigTapis.lire(livre());
         assertEquals(5, tapis.menu().lignes());
-        assertEquals(Material.GREEN_STAINED_GLASS_PANE, tapis.menu().fond());
+        assertEquals(Material.BLACK_STAINED_GLASS_PANE, tapis.menu().fond());
+        assertEquals(Material.GREEN_STAINED_GLASS_PANE, tapis.menu().accent());
+        assertEquals(List.of(3, 5, 39, 41), tapis.menu().casesAccents());
         assertEquals(4, tapis.menu().caseDe("entete"));
         assertEquals(Material.CLOCK, tapis.menu().objet("entete", "objet"));
-        assertEquals(40, tapis.menu().caseDe("fermer"));
-        assertEquals(Material.BARRIER, tapis.menu().objet("fermer", "objet"));
+        assertEquals(-1, tapis.menu().caseDe("fermer"));
         Map<String, Integer> cases = Map.of("zero", 10, "douzaine-1", 12, "douzaine-2", 13, "douzaine-3", 14, "manque", 19,
                 "rouge", 20, "pair", 21, "impair", 23, "noir", 24, "passe", 25);
         for (String type : EUROPEENNE) {

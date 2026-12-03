@@ -59,9 +59,10 @@ class ContenuTest {
         assertEquals(3, contenu.repos().size());
         assertEquals(7, contenu.modeles().size());
         assertTrue(contenu.profilsCascade().containsKey(contenu.settings().profilCascadeParDefaut()));
-        assertEquals(26, contenu.menuProprietaire().caseDe("fermer"));
-        assertEquals(40, contenu.tapis().menu().caseDe("fermer"));
-        assertEquals(20, contenu.pileOuFace().duel().caseDe("pile"));
+        assertEquals(40, contenu.menuProprietaire().caseDe("boutique"));
+        assertEquals(-1, contenu.menuProprietaire().caseDe("fermer"));
+        assertEquals(4, contenu.tapis().menu().caseDe("entete"));
+        assertEquals(29, contenu.pileOuFace().duel().caseDe("pile"));
         assertTrue(contenu.messages().brut("console.pret", java.util.Map.of("machines", "0", "caisses", "0", "gains", "0"))
                 .contains("base : oui, machines : 0, caisses : 0, gains dus : 0"));
     }
@@ -167,7 +168,7 @@ class ContenuTest {
     @Test
     void unMenuIllisibleNommeSonFichier(@TempDir File dossier) throws Exception {
         copierLivres(dossier);
-        remplacer(dossier, MenuProprietaire.FICHIER, "case: 13", "case: 11");
+        remplacer(dossier, MenuProprietaire.FICHIER, "case: 22", "case: 24");
         Exception e = assertThrows(Exception.class, () -> Contenu.lire(dossier, ContenuTest::jar));
         assertTrue(e.getMessage().contains(MenuProprietaire.FICHIER), e.getMessage());
         assertTrue(e.getMessage().contains("boutons.mise.case"), e.getMessage());
@@ -189,7 +190,7 @@ class ContenuTest {
         YamlConfiguration ecrit = YamlConfiguration.loadConfiguration(menu);
         ecrit.set("boutons.caisse", null);
         ecrit.save(menu);
-        assertEquals(15, Contenu.lire(dossier, ContenuTest::jar).menuProprietaire().caseDe("caisse"));
+        assertEquals(20, Contenu.lire(dossier, ContenuTest::jar).menuProprietaire().caseDe("caisse"));
     }
 
     @Test
@@ -232,9 +233,9 @@ class ContenuTest {
         Contenu contenu = Contenu.lire(dossier, ContenuTest::jar);
         assertEquals(500, contenu.settings().boutique().prix().points());
         assertEquals(10, contenu.settings().accueil().delaiPoseTicks());
-        assertEquals(3, contenu.menuProprietaire().caseDe("aide"));
-        assertEquals(5, contenu.menuProprietaire().caseDe("boutique"));
-        assertEquals(36, contenu.gains().menu().caseDe("boutique"));
+        assertEquals(13, contenu.menuProprietaire().caseDe("aide"));
+        assertEquals(40, contenu.menuProprietaire().caseDe("boutique"));
+        assertEquals(44, contenu.gains().menu().caseDe("boutique"));
         assertEquals(7, contenu.boutique().casesArticles().size());
         assertTrue(contenu.messages().brut("menus.boutique.titre", java.util.Map.of()).contains("Boutique"));
     }

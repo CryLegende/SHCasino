@@ -1,20 +1,20 @@
 # ======================================================================== #
 # Tapis de mise d'une roulette : le menu qu'un visiteur ouvre d'un clic droit sur une table ouverte. Les textes sont dans
-# messages.yml (menus.tapis). Cases de 0 (en haut à gauche) à 44 (en bas à droite).
+# messages.yml (menus.tapis). Cases de 0 (en haut à gauche) à lignes * 9 - 1 (en bas à droite). La vitre du fond fait le
+# tour du menu, celle d'accent (le vert du tapis) se pose sur cases-accents (des numéros et des plages : « 3, 5, 39-41 »),
+# les autres cases restent vides.
 # ======================================================================== #
 
 lignes: 5
-fond: GREEN_STAINED_GLASS_PANE
+fond: BLACK_STAINED_GLASS_PANE
+accent: GREEN_STAINED_GLASS_PANE
+cases-accents: "3, 5, 39, 41"
 
 boutons:
   # Décompte de la manche, valeur d'un jeton et jetons posés
   entete:
     case: 4
     objet: CLOCK
-  # Fermer le menu
-  fermer:
-    case: 40
-    objet: BARRIER
 
 # Une case et un objet par type de mise de jeux/roulette.yml
 mises:

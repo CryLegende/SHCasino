@@ -57,7 +57,7 @@ class RetoursTest {
     @Test void unRefusMontreSaRaisonEtJoueLeSonRefus(@TempDir File dossier) throws Exception {
         Fixture f = fixture(dossier);
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "5 000"));
-        assertEquals("Il vous faut 5 000 Monnaie pour jouer", texte(f.joueur().titres.get(0)));
+        assertEquals("Il vous faut 5 000 SHCoins pour jouer", texte(f.joueur().titres.get(0)));
         assertEquals(List.of("ENTITY_VILLAGER_NO"), f.joueur().sons.stream().map(FauxJoueur.Entendu::son).toList());
     }
 
@@ -161,7 +161,7 @@ class RetoursTest {
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
         assertEquals(2, f.joueur().titres.size());
-        assertEquals("Il vous faut 25 000 Monnaie pour jouer", texte(f.joueur().titres.get(1)));
+        assertEquals("Il vous faut 25 000 SHCoins pour jouer", texte(f.joueur().titres.get(1)));
         f.ms()[0] += 100;
         f.retours().refus(f.joueur().joueur, Refus.SOLDE, Map.of("mise", "25 000"));
         assertEquals(2, f.joueur().titres.size(), "le même texte, encore à l'écran, ne se remontre pas");
@@ -191,11 +191,11 @@ class RetoursTest {
     @Test void unResultatResteAffichePlusLongtempsQuUnRefus(@TempDir File dossier) throws Exception {
         Fixture f = fixture(dossier);
         f.retours().resultat(f.joueur().joueur, net.kyori.adventure.text.Component.text("Gagné"),
-                net.kyori.adventure.text.Component.text("Diamant Diamant Diamant • ×5 • +25 000 Monnaie (/money)"));
+                net.kyori.adventure.text.Component.text("Diamant Diamant Diamant • ×5 • +25 000 SHCoins (/money)"));
         assertEquals(1, f.joueur().titres.size());
         Title titre = f.joueur().titres.get(0);
         assertEquals("Gagné", PlainTextComponentSerializer.plainText().serialize(titre.title()));
-        assertEquals("Diamant Diamant Diamant • ×5 • +25 000 Monnaie (/money)", texte(titre));
+        assertEquals("Diamant Diamant Diamant • ×5 • +25 000 SHCoins (/money)", texte(titre));
         assertEquals(java.time.Duration.ZERO, titre.times().fadeIn());
         assertEquals(java.time.Duration.ofMillis(2500), titre.times().stay());
         assertEquals(java.time.Duration.ofMillis(500), titre.times().fadeOut());

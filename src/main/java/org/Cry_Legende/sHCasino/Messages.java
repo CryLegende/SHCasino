@@ -86,6 +86,84 @@ public final class Messages {
         return texte.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.FALSE);
     }
 
+    /** Largeur des lignes coupées d'une infobulle, en caractères visibles. */
+    public static final int LARGEUR_INFOBULLE = 36;
+
+    /**
+     * Un texte coupé aux espaces en lignes d'au plus {@code largeur} caractères visibles, pour une infobulle où une phrase
+     * longue sortirait de l'écran. Chaque ligne reprend la couleur et le style en cours à la fin de la précédente.
+     */
+    public List<Component> texteCoupe(String cle, Map<String, String> variables, int largeur) {
+        return couper(brut(cle, variables), largeur).stream().map(Messages::depuisTexte).toList();
+    }
+
+    static List<String> couper(String texte, int largeur) {
+        List<String> lignes = new ArrayList<>();
+        if (texte.isEmpty()) {
+            return lignes;
+        }
+        StringBuilder ligne = new StringBuilder();
+        int visibles = 0;
+        boolean vide = true;
+        String enCours = "";
+        for (String mot : texte.split(" ", -1)) {
+            int n = visibles(mot);
+            if (!vide && visibles + 1 + n > largeur) {
+                lignes.add(ligne.toString());
+                ligne = new StringBuilder(enCours);
+                visibles = 0;
+                vide = true;
+            }
+            if (!vide) {
+                ligne.append(' ');
+                visibles++;
+            }
+            ligne.append(mot);
+            visibles += n;
+            vide = false;
+            enCours = codes(enCours, mot);
+        }
+        if (!vide) {
+            lignes.add(ligne.toString());
+        }
+        return lignes;
+    }
+
+    /** Les codes & en cours après ce morceau : une couleur efface les styles d'avant, un style s'ajoute, &r efface tout. */
+    private static String codes(String enCours, String morceau) {
+        String codes = enCours;
+        for (int i = 0; i + 1 < morceau.length(); i++) {
+            if (morceau.charAt(i) != '&') {
+                continue;
+            }
+            char c = Character.toLowerCase(morceau.charAt(i + 1));
+            if ("0123456789abcdef".indexOf(c) >= 0) {
+                codes = "&" + c;
+                i++;
+            } else if ("klmno".indexOf(c) >= 0) {
+                codes = codes + "&" + c;
+                i++;
+            } else if (c == 'r') {
+                codes = "";
+                i++;
+            }
+        }
+        return codes;
+    }
+
+    private static int visibles(String morceau) {
+        int n = 0;
+        for (int i = 0; i < morceau.length(); i++) {
+            if (morceau.charAt(i) == '&' && i + 1 < morceau.length()
+                    && "0123456789abcdefklmnor".indexOf(Character.toLowerCase(morceau.charAt(i + 1))) >= 0) {
+                i++;
+                continue;
+            }
+            n++;
+        }
+        return n;
+    }
+
     /** Texte déjà rempli avec ses codes &, jamais en italique. */
     public static Component depuisTexte(String texte) {
         return droit(LEGACY.deserialize(texte));

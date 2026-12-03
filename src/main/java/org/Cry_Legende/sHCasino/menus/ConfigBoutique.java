@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Vue figée de menus/boutique.yml, le menu de la boutique du casino : le menu (en-tête, retour, fermer), les cases où se posent
+ * Vue figée de menus/boutique.yml, le menu de la boutique du casino : le menu (en-tête, retour), les cases où se posent
  * les décorations, et l'objet qui représente chacune.
  *
  * @param menu            la disposition et les objets des boutons
@@ -22,7 +22,7 @@ import java.util.Set;
 public record ConfigBoutique(ConfigMenu menu, List<Integer> casesArticles, Material objetArticle, Map<String, Material> objetsArticles) {
 
     public static final String FICHIER = "menus/boutique.yml";
-    public static final List<String> BOUTONS = List.of("entete", "retour", "fermer");
+    public static final List<String> BOUTONS = List.of("entete", "retour");
 
     public ConfigBoutique {
         casesArticles = List.copyOf(casesArticles);

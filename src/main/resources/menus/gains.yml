@@ -1,11 +1,15 @@
 # ======================================================================== #
-# Fiche des gains d'une machine, d'une roulette, d'une Cascade ou d'une table de Pile ou Face : un clic droit accroupi sur une machine ouverte
-# (visiteurs et propriétaire) l'ouvre. Les textes sont dans messages.yml (menus.gains). Cases de 0 (en haut à gauche) à
-# lignes * 9 - 1 (en bas à droite). Les gains de la machine remplissent cases-lignes, page après page.
+# Fiche des gains d'une machine, d'une roulette, d'une Cascade ou d'une table de Pile ou Face : un clic droit accroupi sur une
+# machine ouverte (visiteurs et propriétaire) l'ouvre. Les textes sont dans messages.yml (menus.gains). Cases de 0 (en haut
+# à gauche) à lignes * 9 - 1 (en bas à droite). La vitre du fond fait le tour du menu, celle d'accent se pose sur
+# cases-accents (des numéros et des plages : « 3, 5, 39-41 »), les autres cases restent vides. Les gains de la machine
+# remplissent cases-lignes, page après page.
 # ======================================================================== #
 
 lignes: 5
 fond: BLACK_STAINED_GLASS_PANE
+accent: GRAY_STAINED_GLASS_PANE
+cases-accents: "3, 5, 39, 41"
 
 boutons:
   # Ce que rend la machine, ou la commission de la table
@@ -14,7 +18,7 @@ boutons:
     objet: GOLD_INGOT
   # Page précédente des gains (montrée seulement quand il y a plusieurs pages)
   precedent:
-    case: 37
+    case: 39
     objet: ARROW
   # Les derniers gains de la machine, depuis le dernier redémarrage du serveur
   dernieres:
@@ -22,19 +26,15 @@ boutons:
     objet: BOOK
   # Page suivante des gains
   suivant:
-    case: 43
+    case: 41
     objet: ARROW
   # La boutique du casino, ouverte à tous depuis la fiche d'une machine
   boutique:
-    case: 36
-    objet: EMERALD
-  # Fermer la fiche
-  fermer:
     case: 44
-    objet: BARRIER
+    objet: EMERALD
 
-# Les cases des gains, de la première à la dernière : une plage « 9-35 » (de la case 9 à la case 35)
-cases-lignes: "9-35"
+# Les cases des gains, dans l'ordre : des numéros et des plages (« 10-16, 19-25 »)
+cases-lignes: "10-16, 19-25, 28-34"
 # Objet d'un type de mise de roulette (une machine à sous montre l'objet de son symbole)
 objet-roulette: RED_CONCRETE
 # Objet d'une mise de Pile ou Face

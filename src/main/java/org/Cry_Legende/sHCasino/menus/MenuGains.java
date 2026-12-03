@@ -76,10 +76,7 @@ public final class MenuGains extends Menu {
         Messages t = this.plugin.messages();
         ConfigMenu c = this.config.menu();
         vider();
-        ItemStack fond = objetSimple(c.fond(), Component.text(" "), List.of());
-        for (int i = 0; i < c.lignes() * 9; i++) {
-            poser(i, fond, null);
-        }
+        poserCadre(c);
         poser(c.caseDe("entete"), objetSimple(c.objet("entete", "objet"), this.fiche.nom(), this.fiche.description()), null);
         List<FicheGains.Entree> entrees = this.fiche.entrees();
         List<Integer> cases = this.config.casesLignes();
@@ -103,8 +100,6 @@ public final class MenuGains extends Menu {
         }
         poser(c.caseDe("boutique"), objetSimple(c.objet("boutique", "objet"), t.texte("menus.gains.boutique.nom", Map.of()),
                 t.lignes("menus.gains.boutique.description", Map.of())), e -> boutique((Player) e.getWhoClicked()));
-        poser(c.caseDe("fermer"), objetSimple(c.objet("fermer", "objet"), t.texte("menus.gains.fermer.nom", Map.of()), List.of()),
-                e -> e.getWhoClicked().closeInventory());
     }
 
     /** Clic sur « Boutique du casino » : la boutique, dont le bouton retour rouvre cette fiche. */
